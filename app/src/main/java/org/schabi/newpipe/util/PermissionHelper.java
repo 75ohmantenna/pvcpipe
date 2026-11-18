@@ -27,9 +27,6 @@ public final class PermissionHelper {
 
     public static boolean checkPostNotificationsPermission(final Activity activity,
                                                            final int requestCode) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            return true;
-        }
         if (ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS)
                 == PackageManager.PERMISSION_GRANTED) {
             return true;

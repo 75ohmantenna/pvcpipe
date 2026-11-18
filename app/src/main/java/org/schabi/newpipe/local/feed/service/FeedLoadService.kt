@@ -26,12 +26,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
-import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
 import io.reactivex.rxjava3.core.Flowable
 import io.reactivex.rxjava3.disposables.Disposable
@@ -96,15 +94,11 @@ class FeedLoadService : Service() {
         loadingDisposable = refresh.result
             .observeOn(AndroidSchedulers.mainThread())
             .doOnSubscribe {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notificationBuilder.build(),
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                    )
-                } else {
-                    startForeground(NOTIFICATION_ID, notificationBuilder.build())
-                }
+                startForeground(
+                    NOTIFICATION_ID,
+                    notificationBuilder.build(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
             }
             .subscribe { _, error: Throwable? ->
                 // explicitly mark error as nullable
@@ -222,11 +216,10 @@ class FeedLoadService : Service() {
                 }
             }
         }
-        ContextCompat.registerReceiver(
-            this,
+        registerReceiver(
             broadcastReceiver,
             IntentFilter(ACTION_CANCEL),
-            ContextCompat.RECEIVER_NOT_EXPORTED
+            Context.RECEIVER_NOT_EXPORTED
         )
     }
 }

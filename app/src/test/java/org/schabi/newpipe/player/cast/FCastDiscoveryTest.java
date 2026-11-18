@@ -44,6 +44,7 @@ public class FCastDiscoveryTest {
     private MockedStatic<Looper> loopers;
     private MockedConstruction<Handler> handlers;
     private NsdManager.DiscoveryListener browser;
+    private NsdManager.ResolveListener resolver;
     private FCastDiscovery discovery;
 
     @Before
@@ -61,6 +62,10 @@ public class FCastDiscoveryTest {
             browser = call.getArgument(2);
             return null;
         }).when(nsd).discoverServices(anyString(), anyInt(), any());
+        doAnswer(call -> {
+            resolver = call.getArgument(1);
+            return null;
+        }).when(nsd).resolveService(any(), any());
         doAnswer(call -> {
             final NsdServiceInfo service = call.getArgument(0);
             trackers.put(service.getServiceName(), call.getArgument(2));
@@ -84,9 +89,7 @@ public class FCastDiscoveryTest {
             }
         });
         // The local Android stub has no runtime SDK. Select the API 34+ tracking path explicitly.
-        final Field tracking = FCastDiscovery.class.getDeclaredField("tracksServiceInfo");
-        tracking.setAccessible(true);
-        tracking.setBoolean(discovery, true);
+        setTracking(true);
         discovery.start();
     }
 
@@ -182,6 +185,32 @@ public class FCastDiscoveryTest {
         assertEquals(1, errors.size());
         tracker.onServiceUpdated(resolved("Living room", 3, "late-fingerprint"));
         assertTrue(devices.isEmpty());
+    }
+
+    @Test
+    public void legacyResolutionPublishesResolvedIdentityAndWithdrawsItOnBrowseLoss()
+            throws Exception {
+        setTracking(false);
+        browser.onServiceFound(service("Living room"));
+        assertTrue(trackers.isEmpty());
+        assertTrue(devices.isEmpty());
+
+        final NsdServiceInfo result = resolved("Living room", 2, "legacy-fingerprint");
+        final InetAddress address = result.getHostAddresses().get(0);
+        when(result.getHost()).thenReturn(address);
+        resolver.onServiceResolved(result);
+        assertDevice("Living room", "192.0.2.2", "legacy-fingerprint");
+
+        browser.onServiceLost(service("Living room"));
+        resolver.onServiceResolved(result);
+        assertTrue(devices.isEmpty());
+        assertTrue(errors.isEmpty());
+    }
+
+    private void setTracking(final boolean trackingEnabled) throws Exception {
+        final Field tracking = FCastDiscovery.class.getDeclaredField("tracksServiceInfo");
+        tracking.setAccessible(true);
+        tracking.setBoolean(discovery, trackingEnabled);
     }
 
     private NsdManager.ServiceInfoCallback find(final String name) {

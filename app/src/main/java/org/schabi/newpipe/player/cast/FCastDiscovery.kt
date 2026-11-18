@@ -1,5 +1,6 @@
 package org.schabi.newpipe.player.cast
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
@@ -29,6 +30,8 @@ class FCastDiscovery(context: Context, private val listener: Listener) : AutoClo
     private val nsd = this.context.getSystemService(NsdManager::class.java)
     private val main = Handler(Looper.getMainLooper())
 
+    // Keep the legacy resolver until the tracking API is verified on a physical receiver LAN.
+    @SuppressLint("UnnecessaryVersionCheck")
     @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private val tracksServiceInfo = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
     private val services = linkedMapOf<String, Service>()
