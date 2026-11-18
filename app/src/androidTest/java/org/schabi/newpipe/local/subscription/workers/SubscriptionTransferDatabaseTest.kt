@@ -101,6 +101,38 @@ class SubscriptionTransferDatabaseTest {
     }
 
     @Test
+    fun exportRoundTripPreservesTheSourceOrderOfNewSubscriptions() = runBlocking {
+        val original = insertOriginal()
+        val destination = ByteArrayOutputStream()
+        val sourceItems = subscriptionItems(4)
+        val sourceOrder = listOf(4, 1, 3, 2).map { sourceItems[it - 1] }
+        val source = transfer(sourceOrder, destination)
+        assertEquals(SubscriptionTransfer.Outcome.Success(4), source.`import`(SubscriptionImportInput.PreviousExportMode(INPUT)) { })
+        assertEquals(original.uid, database.subscriptionDAO().getSubscription(1, channelUrl(1)).blockingGet()!!.uid)
+        assertEquals(SubscriptionTransfer.Outcome.Success(4), source.export(OUTPUT) { })
+        val archive = destination.toByteArray()
+        val exported = ByteArrayInputStream(archive).use(ImportExportJsonHelper::readFrom)
+        assertEquals(listOf(1, 4, 3, 2).map(::channelUrl), exported.map { it.url })
+        assertEquals(listOf("updated-1", "updated-4", "updated-3", "updated-2"), exported.map { it.name })
+
+        Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build().use { restored ->
+            val dao = restored.subscriptionDAO()
+            val existing = dao.upsertAll(listOf(SubscriptionEntity(serviceId = 1, url = channelUrl(3), name = "existing"))).single()
+            val manager = SubscriptionManager(restored)
+            val operations = object : SubscriptionTransfer.AndroidOperations(context, manager) {
+                override fun openInput(url: String): InputStream = ByteArrayInputStream(archive)
+
+                override suspend fun extract(item: SubscriptionItem): Pair<ChannelInfo, ChannelTabInfo?> = extracted(item)
+            }
+            val restore = SubscriptionTransfer(operations)
+            assertEquals(SubscriptionTransfer.Outcome.Success(4), restore.`import`(SubscriptionImportInput.PreviousExportMode(INPUT)) { })
+            val stored = manager.subscriptions().blockingFirst().sortedBy { it.uid }
+            assertEquals(existing.uid, stored.first().uid)
+            assertEquals(listOf(3, 1, 4, 2).map(::channelUrl), stored.map { it.url })
+        }
+    }
+
+    @Test
     fun duplicateEntriesAcrossBatchBoundaryCountProcessedChannelsNotStoredRows() = runBlocking {
         val original = insertOriginal()
         val duplicate = subscriptionItems(1).single()

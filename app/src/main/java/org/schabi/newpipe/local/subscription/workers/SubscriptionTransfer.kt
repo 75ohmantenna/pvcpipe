@@ -197,6 +197,7 @@ class SubscriptionTransfer internal constructor(
         }
 
         override suspend fun snapshot(): List<SubscriptionItem> = manager.subscriptions().awaitFirst()
+            .sortedBy { it.uid }
             .map { SubscriptionItem(it.serviceId, it.url ?: "", it.name ?: "") }
 
         override fun store(channels: List<Pair<ChannelInfo, ChannelTabInfo?>>) {
