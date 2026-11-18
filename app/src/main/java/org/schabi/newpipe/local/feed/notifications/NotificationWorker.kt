@@ -6,23 +6,26 @@ import android.content.pm.ServiceInfo
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.work.Constraints
+import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import androidx.work.rxjava3.RxWorker
-import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
-import io.reactivex.rxjava3.core.Single
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.schabi.newpipe.App
 import org.schabi.newpipe.R
 import org.schabi.newpipe.error.ErrorInfo
 import org.schabi.newpipe.error.ErrorUtil
 import org.schabi.newpipe.error.UserAction
+import org.schabi.newpipe.local.feed.service.FeedErrorContext
 import org.schabi.newpipe.local.feed.service.FeedLoadManager
 import org.schabi.newpipe.local.feed.service.FeedRefresh
 
@@ -33,7 +36,7 @@ import org.schabi.newpipe.local.feed.service.FeedRefresh
 class NotificationWorker(
     appContext: Context,
     workerParams: WorkerParameters
-) : RxWorker(appContext, workerParams) {
+) : CoroutineWorker(appContext, workerParams) {
 
     private val foregroundNotificationId = allocateForegroundNotificationId()
 
@@ -42,51 +45,44 @@ class NotificationWorker(
     }
     private val feedLoadManager = FeedLoadManager(appContext)
 
-    @Volatile
-    private var activeRefresh: FeedRefresh? = null
-
-    @Volatile
-    private var stopped = false
-
-    override fun createWork(): Single<Result> = if (areNotificationsEnabled(applicationContext)) {
-        val refresh = feedLoadManager.createRefresh(
-            ignoreOutdatedThreshold = true,
-            groupId = FeedLoadManager.GROUP_NOTIFICATION_ENABLED
-        )
-        activeRefresh = refresh
-        if (stopped) {
-            refresh.cancel()
-        }
-        refresh.result
-            .doOnSubscribe { showLoadingFeedForegroundNotification() }
-            .observeOn(AndroidSchedulers.mainThread())
-            .map { summaries ->
-                summaries.forEach { summary ->
-                    notificationHelper.displayNewStreamsNotifications(summary)
+    override suspend fun doWork(): Result {
+        if (!areNotificationsEnabled(applicationContext)) return Result.success()
+        return try {
+            showLoadingFeedForegroundNotification()
+            val errors = feedLoadManager.refresh(
+                groupId = FeedLoadManager.GROUP_NOTIFICATION_ENABLED,
+                ignoreOutdatedThreshold = true,
+                notify = { summary ->
+                    withContext(Dispatchers.Main) {
+                        notificationHelper.displayNewStreamsNotifications(summary)
+                    }
                 }
+            )
+            val storageErrors = errors.filterIsInstance<FeedRefresh.StorageException>()
+            if (storageErrors.isEmpty()) {
                 Result.success()
-            }
-            .doOnError { throwable ->
-                Log.e(TAG, "Error while displaying streams notifications", throwable)
+            } else {
+                val details = FeedErrorContext(storageErrors)
                 ErrorUtil.createNotification(
                     applicationContext,
-                    ErrorInfo(throwable, UserAction.NEW_STREAMS_NOTIFICATIONS, "main worker")
+                    ErrorInfo(storageErrors, UserAction.NEW_STREAMS_NOTIFICATIONS, details.request, details.serviceId)
                 )
+                Result.failure()
             }
-            .onErrorReturnItem(Result.failure())
-    } else {
-        // the user can disable streams notifications in the device's app settings
-        Single.just(Result.success())
-    }
-
-    override fun onStopped() {
-        stopped = true
-        activeRefresh?.cancel()
-        super.onStopped()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Error while displaying streams notifications", e)
+            ErrorUtil.createNotification(
+                applicationContext,
+                ErrorInfo(e, UserAction.NEW_STREAMS_NOTIFICATIONS, "main worker")
+            )
+            Result.failure()
+        }
     }
 
     @SuppressLint("InlinedApi") // WorkManager handles the service type on older APIs.
-    private fun showLoadingFeedForegroundNotification() {
+    private suspend fun showLoadingFeedForegroundNotification() {
         val notification = NotificationCompat.Builder(
             applicationContext,
             applicationContext.getString(R.string.notification_channel_id)
@@ -97,7 +93,7 @@ class NotificationWorker(
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentTitle(applicationContext.getString(R.string.feed_notification_loading))
             .build()
-        setForegroundAsync(
+        setForeground(
             ForegroundInfo(foregroundNotificationId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         )
     }
@@ -111,6 +107,7 @@ class NotificationWorker(
 
         private val TAG = NotificationWorker::class.java.simpleName
         private const val WORK_TAG = App.PACKAGE_NAME + "_streams_notifications"
+        private const val IMMEDIATE_WORK_NAME = WORK_TAG + "_now"
 
         private fun areNotificationsEnabled(context: Context) = NotificationHelper.areNewStreamsNotificationsEnabled(context) &&
             NotificationHelper.areNotificationsEnabledOnDevice(context)
@@ -175,8 +172,9 @@ class NotificationWorker(
         fun runNow(context: Context) {
             val request = OneTimeWorkRequestBuilder<NotificationWorker>()
                 .addTag(WORK_TAG)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            WorkManager.getInstance(context).enqueue(request)
+            WorkManager.getInstance(context).enqueueUniqueWork(IMMEDIATE_WORK_NAME, ExistingWorkPolicy.KEEP, request)
         }
 
         /**

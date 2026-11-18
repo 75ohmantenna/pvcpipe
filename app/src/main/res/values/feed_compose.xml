@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="compose_feed_screen" type="id" />
+    <item name="compose_subscriptions_screen" type="id" />
+    <string name="feed_refresh_action">Refresh feed</string>
+    <string name="feed_cancel_refresh_action">Cancel refresh</string>
+    <string name="feed_empty_visible">No feed items to show</string>
+    <string name="feed_group_selector">Feed group</string>
+    <string name="feed_stream_actions">Stream actions</string>
+    <string name="subscriptions_no_matches">No matching subscriptions</string>
+    <string name="subscriptions_display_options">Display options</string>
+    <string name="subscriptions_order_service">Group by service</string>
+    <string name="subscriptions_order_added">Import and addition order</string>
+    <string name="subscriptions_order_manual">Manual order</string>
+    <string name="subscriptions_reorder_action">Change subscription order</string>
+    <string name="subscriptions_reorder_groups">Reorder groups</string>
+    <string name="subscriptions_channel_actions">Channel actions</string>
+    <string name="subscriptions_edit_group">Edit group</string>
+    <string name="subscriptions_add_group">New group</string>
+    <string name="subscriptions_filter_service">Filter by service</string>
+    <string name="subscriptions_sort_order">Sort order</string>
+    <string name="subscriptions_empty_import">Import subscriptions or subscribe to a channel to get started</string>
+    <string name="subscriptions_load_error">Could not load subscriptions</string>
+    <string name="subscriptions_filter_service_key" translatable="false">subscriptions_filter_service</string>
+    <string name="subscriptions_sort_order_key" translatable="false">subscriptions_sort_order</string>
+    <string name="subscriptions_manual_order_key" translatable="false">subscriptions_manual_order</string>
+    <string name="subscriptions_group_grid_key" translatable="false">subscriptions_group_grid</string>
+</resources>

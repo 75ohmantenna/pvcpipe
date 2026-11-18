@@ -1,184 +1,69 @@
 package org.schabi.newpipe.local.feed
 
 import android.app.Application
-import android.content.Context
-import androidx.core.content.edit
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
-import io.reactivex.rxjava3.core.Flowable
-import io.reactivex.rxjava3.functions.Function7
-import io.reactivex.rxjava3.processors.BehaviorProcessor
-import io.reactivex.rxjava3.schedulers.Schedulers
 import java.time.OffsetDateTime
-import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import org.schabi.newpipe.App
-import org.schabi.newpipe.R
+import org.schabi.newpipe.NewPipeDatabase
 import org.schabi.newpipe.database.feed.model.FeedGroupEntity
 import org.schabi.newpipe.database.stream.StreamWithState
-import org.schabi.newpipe.local.feed.item.StreamItem
-import org.schabi.newpipe.local.feed.service.FeedEventManager
-import org.schabi.newpipe.local.feed.service.FeedEventManager.Event.ErrorResultEvent
-import org.schabi.newpipe.local.feed.service.FeedEventManager.Event.IdleEvent
-import org.schabi.newpipe.local.feed.service.FeedEventManager.Event.ProgressEvent
-import org.schabi.newpipe.local.feed.service.FeedEventManager.Event.SuccessResultEvent
-import org.schabi.newpipe.settings.SettingsPreferences
-import org.schabi.newpipe.util.DEFAULT_THROTTLE_TIMEOUT
 
-class FeedViewModel(
-    private val application: Application,
-    groupId: Long = FeedGroupEntity.GROUP_ALL_ID,
-    initialShowPlayedItems: Boolean,
-    initialShowPartiallyPlayedItems: Boolean,
-    initialShowFutureItems: Boolean
-) : ViewModel() {
-    private val feedDatabaseManager = FeedDatabaseManager(application)
+internal class FeedViewModel(application: Application, groupId: Long) : ViewModel() {
+    private val database = NewPipeDatabase.getInstance(application)
+    private val dao = database.feedDAO()
+    val display = FeedDisplayPreferences(application)
+    private val timeGeneration = MutableStateFlow(0L)
+    private val all = groupId == FeedGroupEntity.GROUP_ALL_ID
 
-    private val showPlayedItems = BehaviorProcessor.create<Boolean>()
-    private val showPlayedItemsFlowable = showPlayedItems
-        .startWithItem(initialShowPlayedItems)
-        .distinctUntilChanged()
-
-    private val showPartiallyPlayedItems = BehaviorProcessor.create<Boolean>()
-    private val showPartiallyPlayedItemsFlowable = showPartiallyPlayedItems
-        .startWithItem(initialShowPartiallyPlayedItems)
-        .distinctUntilChanged()
-
-    private val showFutureItems = BehaviorProcessor.create<Boolean>()
-    private val showFutureItemsFlowable = showFutureItems
-        .startWithItem(initialShowFutureItems)
-        .distinctUntilChanged()
-
-    private val mutableStateLiveData = MutableLiveData<FeedState>()
-    val stateLiveData: LiveData<FeedState> = mutableStateLiveData
-
-    private var combineDisposable = Flowable
-        .combineLatest(
-            FeedEventManager.events(groupId),
-            showPlayedItemsFlowable,
-            showPartiallyPlayedItemsFlowable,
-            showFutureItemsFlowable,
-            feedDatabaseManager.notLoadedCount(groupId),
-            feedDatabaseManager.oldestSubscriptionUpdate(groupId),
-            feedDatabaseManager.contentChanges(),
-
-            Function7 {
-                    t1: FeedEventManager.Envelope,
-                    t2: Boolean,
-                    t3: Boolean,
-                    t4: Boolean,
-                    t5: Long,
-                    t6: List<OffsetDateTime?>,
-                    _: Any
-                ->
-                return@Function7 CombineResultEventHolder(t1, t2, t3, t4, t5, t6.firstOrNull())
-            }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val streams = combine(
+        display.preferences.observeDisplay(display::visibility),
+        timeGeneration
+    ) { filter, _ -> filter }.flatMapLatest { filter ->
+        dao.observeStreams(
+            groupId,
+            filter.watched,
+            filter.partiallyWatched,
+            uploadDateBefore = null,
+            hideUpcoming = !filter.upcoming
         )
-        .throttleLatest(DEFAULT_THROTTLE_TIMEOUT, TimeUnit.MILLISECONDS)
-        .subscribeOn(Schedulers.io())
-        .observeOn(Schedulers.io())
-        .map { (envelope, showPlayedItems, showPartiallyPlayedItems, showFutureItems, notLoadedCount, oldestUpdate) ->
-            val event = envelope.event
-            val streamItems = if (event is SuccessResultEvent || event is IdleEvent) {
-                feedDatabaseManager
-                    .getStreams(groupId, showPlayedItems, showPartiallyPlayedItems, showFutureItems)
-                    .blockingGet(arrayListOf())
-            } else {
-                arrayListOf()
-            }
-
-            CombineResultDataHolder(envelope, streamItems, notLoadedCount, oldestUpdate)
-        }
-        .observeOn(AndroidSchedulers.mainThread())
-        .subscribe { (envelope, listFromDB, notLoadedCount, oldestUpdate) ->
-            // Work queued by throttleLatest/observeOn must not render an older run.
-            if (!FeedEventManager.isCurrent(envelope)) return@subscribe
-            val event = envelope.event
-            mutableStateLiveData.value =
-                when (event) {
-                    is IdleEvent -> FeedState.LoadedState(listFromDB.map { e -> StreamItem(e) }, oldestUpdate, notLoadedCount, listOf())
-                    is ProgressEvent -> FeedState.ProgressState(event.currentProgress, event.maxProgress, event.progressMessage)
-                    is SuccessResultEvent -> FeedState.LoadedState(listFromDB.map { e -> StreamItem(e) }, oldestUpdate, notLoadedCount, event.itemsErrors)
-                    is ErrorResultEvent -> FeedState.ErrorState(event.error)
-                }
-
-            if (event is ErrorResultEvent || event is SuccessResultEvent) {
-                FeedEventManager.acknowledge(envelope)
-            }
-        }
-
-    override fun onCleared() {
-        super.onCleared()
-        combineDisposable.dispose()
     }
 
-    private data class CombineResultEventHolder(
-        val t1: FeedEventManager.Envelope,
-        val t2: Boolean,
-        val t3: Boolean,
-        val t4: Boolean,
-        val t5: Long,
-        val t6: OffsetDateTime?
+    private val oldest = if (all) dao.observeOldestSubscriptionUpdateFromAll() else dao.observeOldestSubscriptionUpdate(groupId)
+    private val notLoaded = if (all) dao.observeNotLoadedCount() else dao.observeNotLoadedCountForGroup(groupId)
+
+    val content = combine(streams, oldest, notLoaded, database.feedGroupDAO().observeAll()) { rows, date, count, groups ->
+        Content(rows, date, count, groups, loading = false)
+    }.catch { emit(Content(loading = false, error = it)) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Content())
+
+    fun advanceTimeFilter() {
+        if (!display.visibility().upcoming) timeGeneration.update { it + 1 }
+    }
+
+    data class Content(
+        val rows: List<StreamWithState> = emptyList(),
+        val oldest: OffsetDateTime? = null,
+        val notLoaded: Long = 0,
+        val groups: List<FeedGroupEntity> = emptyList(),
+        val loading: Boolean = true,
+        val error: Throwable? = null
     )
-
-    private data class CombineResultDataHolder(
-        val t1: FeedEventManager.Envelope,
-        val t2: List<StreamWithState>,
-        val t3: Long,
-        val t4: OffsetDateTime?
-    )
-
-    fun setSaveShowPlayedItems(showPlayedItems: Boolean) {
-        this.showPlayedItems.onNext(showPlayedItems)
-        SettingsPreferences.get(application).edit {
-            putBoolean(application.getString(R.string.feed_show_watched_items_key), showPlayedItems)
-        }
-    }
-
-    fun getShowPlayedItemsFromPreferences() = getShowPlayedItemsFromPreferences(application)
-
-    fun setSaveShowPartiallyPlayedItems(showPartiallyPlayedItems: Boolean) {
-        this.showPartiallyPlayedItems.onNext(showPartiallyPlayedItems)
-        SettingsPreferences.get(application).edit {
-            putBoolean(application.getString(R.string.feed_show_partially_watched_items_key), showPartiallyPlayedItems)
-        }
-    }
-
-    fun getShowPartiallyPlayedItemsFromPreferences() = getShowPartiallyPlayedItemsFromPreferences(application)
-
-    fun setSaveShowFutureItems(showFutureItems: Boolean) {
-        this.showFutureItems.onNext(showFutureItems)
-        SettingsPreferences.get(application).edit {
-            putBoolean(application.getString(R.string.feed_show_future_items_key), showFutureItems)
-        }
-    }
-
-    fun getShowFutureItemsFromPreferences() = getShowFutureItemsFromPreferences(application)
 
     companion object {
-        private fun getShowPlayedItemsFromPreferences(context: Context) = SettingsPreferences.get(context)
-            .getBoolean(context.getString(R.string.feed_show_watched_items_key), true)
-
-        private fun getShowPartiallyPlayedItemsFromPreferences(context: Context) = SettingsPreferences.get(context)
-            .getBoolean(context.getString(R.string.feed_show_partially_watched_items_key), true)
-
-        private fun getShowFutureItemsFromPreferences(context: Context) = SettingsPreferences.get(context)
-            .getBoolean(context.getString(R.string.feed_show_future_items_key), true)
-
-        fun getFactory(context: Context, groupId: Long) = viewModelFactory {
-            initializer {
-                FeedViewModel(
-                    App.instance,
-                    groupId,
-                    // Read initial value from preferences
-                    getShowPlayedItemsFromPreferences(context.applicationContext),
-                    getShowPartiallyPlayedItemsFromPreferences(context.applicationContext),
-                    getShowFutureItemsFromPreferences(context.applicationContext)
-                )
-            }
+        fun factory(groupId: Long) = viewModelFactory {
+            initializer { FeedViewModel(App.instance, groupId) }
         }
     }
 }

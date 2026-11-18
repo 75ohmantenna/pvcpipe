@@ -8,10 +8,8 @@ import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.util.image.ImageStrategy
 
 /**
- * Instances of this class might stay around in memory for some time while fetching the feed,
- * because [FeedRefresh] buffers results before database insertion. Therefore this class should
- * contain as little data as possible to avoid out of memory errors. In particular, avoid storing whole
- * [ChannelInfo] objects, as they might contain raw JSON info in ready channel tabs link handlers.
+ * The refresh holds a bounded number of payloads while writing individual subscriptions.
+ * Store only the metadata we persist. [ChannelInfo] can retain the raw JSON of its tab handlers.
  */
 data class FeedUpdateInfo(
     val uid: Long,
@@ -48,12 +46,4 @@ data class FeedUpdateInfo(
         streams = streams,
         errors = errors
     )
-
-    /**
-     * Integer id, can be used as notification id, etc.
-     */
-    val pseudoId: Int
-        get() = url.hashCode()
-
-    lateinit var newStreams: List<StreamInfoItem>
 }

@@ -6,18 +6,17 @@
 package org.schabi.newpipe.local.feed.service
 
 import android.content.Context
-import android.content.SharedPreferences
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import androidx.test.platform.app.InstrumentationRegistry
-import io.reactivex.rxjava3.schedulers.Schedulers
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
-import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,12 +37,8 @@ import org.schabi.newpipe.local.subscription.SubscriptionManager
 class FeedRefreshDatabaseTest {
     private lateinit var context: Context
     private lateinit var database: AppDatabase
-    private lateinit var preferences: SharedPreferences
+    private lateinit var storage: FeedLoadManager.AndroidOperations
     private lateinit var preferencesName: String
-    private lateinit var releaseFetch: CountDownLatch
-    private lateinit var terminal: CountDownLatch
-    private val events = ConcurrentLinkedQueue<FeedEventManager.Event>()
-    private var started = false
 
     @Before
     fun setUp() {
@@ -52,168 +47,94 @@ class FeedRefreshDatabaseTest {
             .allowMainThreadQueries()
             .build()
         preferencesName = "feed-refresh-integration-${UUID.randomUUID()}"
-        preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
-        releaseFetch = CountDownLatch(1)
-        terminal = CountDownLatch(1)
+        storage = FeedLoadManager.AndroidOperations(
+            context,
+            context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE),
+            SubscriptionManager(database),
+            FeedDatabaseManager(database)
+        )
     }
 
     @After
     fun tearDown() {
-        // Release an extraction even if an assertion fails while it is blocked.
-        releaseFetch.countDown()
-        if (started) {
-            terminal.await(10, TimeUnit.SECONDS)
-        }
         database.close()
-        preferences.edit().clear().commit()
         context.deleteSharedPreferences(preferencesName)
     }
 
     @Test
-    fun serviceDestructionCommitsPartialBatchAndReplayDoesNotWriteAgain() {
-        val subscriptions = insertSubscriptions(12)
-        val reachedFifth = CountDownLatch(1)
-        val fetched = ConcurrentLinkedQueue<Long>()
-        val fetchCount = AtomicInteger()
-        val refresh = refresh { subscription ->
-            fetched.add(subscription.uid)
-            if (fetchCount.incrementAndGet() == 5) {
-                reachedFifth.countDown()
-                check(releaseFetch.await(10, TimeUnit.SECONDS)) { "Extraction was not released" }
+    fun canceledRefreshLeavesCommittedChannelAndRetrySelectsOnlyUnfinishedChannels() = runBlocking {
+        withTimeout(10_000) {
+            val subscriptions = insertSubscriptions(8)
+            val waiting = CompletableDeferred<Long>()
+            val requestedAt = OffsetDateTime.now(ZoneOffset.UTC)
+            var firstId: Long? = null
+            val run = launch {
+                refresh(requestedAt) { subscription ->
+                    if (firstId == null) {
+                        firstId = subscription.uid
+                        update(subscription)
+                    } else {
+                        awaitCancellation()
+                    }
+                }.refresh { progress ->
+                    if (progress is FeedRefresh.Progress.Loading && progress.current == 1) {
+                        waiting.complete(checkNotNull(firstId))
+                    }
+                }
             }
-            update(subscription)
+            val committedId = waiting.await()
+            run.cancelAndJoin()
+            assertEquals(1, rowCount("streams"))
+            assertEquals(1, rowCount("feed"))
+            assertEquals(1, updatedSubscriptionCount())
+            assertEquals("updated-$committedId", database.subscriptionDAO().getSubscription(committedId).name)
+            val retried = mutableListOf<Long>()
+            val errors = refresh(requestedAt) { subscription ->
+                retried += subscription.uid
+                update(subscription)
+            }.refresh()
+            assertTrue(errors.isEmpty())
+            assertEquals(subscriptions.map { it.uid }.toSet() - committedId, retried.toSet())
+            assertEquals(8, rowCount("streams"))
+            assertEquals(8, rowCount("feed"))
+            assertEquals(8, updatedSubscriptionCount())
         }
-
-        // Inject the active run and observers into a cold foreground host. Do not invoke creation
-        // or startup, which would involve application-wide storage and notifications.
-        val service = FeedLoadService()
-        val progressObserver = refresh.progress.subscribe { }
-        started = true
-        val observer = refresh.result.test()
-        setField(service, "feedRefresh", refresh)
-        setField(service, "loadingDisposable", observer)
-        setField(service, "notificationDisposable", progressObserver)
-        assertTrue("The fifth extraction must be in flight", reachedFifth.await(10, TimeUnit.SECONDS))
-        assertEquals(0, rowCount("streams"))
-        assertEquals(0, rowCount("feed"))
-
-        InstrumentationRegistry.getInstrumentation().runOnMainSync { service.onDestroy() }
-        assertTrue("Destroyed hosts must detach result observation", observer.isDisposed)
-        assertTrue("Destroyed hosts must detach progress observation", progressObserver.isDisposed)
-        releaseFetch.countDown()
-
-        assertTrue("Accepted results must finish persisting", terminal.await(10, TimeUnit.SECONDS))
-        val replay = refresh.result.timeout(10, TimeUnit.SECONDS).blockingGet()
-        assertEquals(5, replay.size)
-        assertEquals(5, fetchCount.get())
-        assertEquals(5, rowCount("streams"))
-        assertEquals(5, rowCount("feed"))
-        assertEquals(5, updatedSubscriptionCount())
-        assertEquals(1, events.filterIsInstance<FeedEventManager.Event.SuccessResultEvent>().size)
-        assertTrue(events.filterIsInstance<FeedEventManager.Event.ErrorResultEvent>().isEmpty())
-        assertTrue(replay.all { it.newStreams.size == 1 })
-
-        val completedIds = fetched.toSet()
-        assertEquals(completedIds.map { streamUrl(it) }.toSet(), replay.flatMap { it.newStreams }.map { it.url }.toSet())
-        assertEquals(subscriptions.filter { it.uid in completedIds }.map { it.url }.toSet(), replay.map { it.url }.toSet())
-        subscriptions.forEach { original ->
-            val stored = database.subscriptionDAO().getSubscription(original.uid)
-            if (original.uid in completedIds) {
-                assertEquals("updated-${original.uid}", stored.name)
-                assertEquals("new description", stored.description)
-                assertEquals(42L, stored.subscriberCount)
-                assertTrue(database.streamDAO().exists(original.serviceId, streamUrl(original.uid)))
-            } else {
-                assertEquals(original.name, stored.name)
-                assertFalse(database.streamDAO().exists(original.serviceId, streamUrl(original.uid)))
-            }
-        }
-
-        // Repeated observation must not repeat the accepted refresh or its database writes.
-        assertEquals(replay, refresh.result.timeout(10, TimeUnit.SECONDS).blockingGet())
-        assertEquals(5, fetchCount.get())
-        assertEquals(5, rowCount("streams"))
-        assertEquals(5, rowCount("feed"))
-        assertEquals(1, events.filterIsInstance<FeedEventManager.Event.SuccessResultEvent>().size)
     }
 
     @Test
-    fun batchFailureRollsBackEarlierStreamsFeedLinksAndMetadataAndPublishesOneError() {
+    fun removedSubscriptionIsNotRestoredAndCannotRollBackOtherChannels() = runBlocking {
         val subscriptions = insertSubscriptions(3)
-        val fetchCount = AtomicInteger()
-        var deletedId = -1L
-        val refresh = refresh { subscription ->
-            if (fetchCount.incrementAndGet() == 3) {
-                // All subscriptions were selected already. Remove the final result's subscription
-                // so actual storage fails after processing the earlier results in the same batch.
-                deletedId = subscription.uid
-                database.subscriptionDAO().delete(subscription)
-            }
+        val removed = subscriptions.last()
+        val errors = refresh { subscription ->
+            if (subscription.uid == removed.uid) database.subscriptionDAO().delete(subscription)
             update(subscription)
-        }
-
-        started = true
-        refresh.result.test()
-            .awaitDone(10, TimeUnit.SECONDS)
-            .assertError { true }
-            .assertNoValues()
-        assertTrue("The storage error must be published", terminal.await(10, TimeUnit.SECONDS))
-        assertEquals(3, fetchCount.get())
-        assertEquals(0, rowCount("streams"))
-        assertEquals(0, rowCount("feed"))
-        assertEquals(0, rowCount("feed_last_updated"))
+        }.refresh()
+        assertTrue(errors.isEmpty())
         assertEquals(2, rowCount("subscriptions"))
-        subscriptions.filter { it.uid != deletedId }.forEach { original ->
-            val stored = database.subscriptionDAO().getSubscription(original.uid)
-            assertEquals(original.name, stored.name)
-            assertEquals(original.description, stored.description)
-            assertEquals(original.subscriberCount, stored.subscriberCount)
+        assertEquals(2, rowCount("feed"))
+        assertEquals(2, rowCount("streams"))
+        assertEquals(2, updatedSubscriptionCount())
+        assertFalse(database.streamDAO().exists(removed.serviceId, streamUrl(removed.uid)))
+        subscriptions.dropLast(1).forEach {
+            assertEquals("updated-${it.uid}", database.subscriptionDAO().getSubscription(it.uid).name)
         }
-        assertEquals(1, events.filterIsInstance<FeedEventManager.Event.ErrorResultEvent>().size)
-        assertTrue(events.filterIsInstance<FeedEventManager.Event.SuccessResultEvent>().isEmpty())
-
-        refresh.result.test()
-            .awaitDone(10, TimeUnit.SECONDS)
-            .assertError { true }
-            .assertNoValues()
-        assertEquals(3, fetchCount.get())
-        assertEquals(0, rowCount("streams"))
-        assertEquals(1, events.filterIsInstance<FeedEventManager.Event.ErrorResultEvent>().size)
     }
 
-    private fun refresh(fetch: (SubscriptionEntity) -> FeedUpdateInfo): FeedRefresh {
-        val real = FeedLoadManager.AndroidOperations(
-            context,
-            preferences,
-            SubscriptionManager(database),
-            FeedDatabaseManager(database)
+    private fun refresh(
+        requestedAt: OffsetDateTime = OffsetDateTime.now(ZoneOffset.UTC),
+        fetch: suspend (SubscriptionEntity) -> FeedUpdateInfo
+    ): FeedRefresh = FeedRefresh(object : FeedRefresh.Operations {
+        override suspend fun subscriptions() = storage.subscriptions(
+            FeedGroupEntity.GROUP_ALL_ID,
+            requestedAt
         )
-        val operations = object : FeedRefresh.Operations by real {
-            override fun fetch(
-                subscriptionEntity: SubscriptionEntity,
-                useFeedExtractor: Boolean
-            ): FeedUpdateInfo = fetch(subscriptionEntity)
-        }
-        return FeedRefresh(
-            groupId = FeedGroupEntity.GROUP_ALL_ID,
-            outdatedThreshold = OffsetDateTime.now(ZoneOffset.UTC),
-            useFeedExtractor = false,
-            operations = operations,
-            processingDescription = "processing",
-            // Room emits the cold subscription query on its own executor. Trampoline schedulers
-            // then keep extraction ordering deterministic without replacing global Rx schedulers.
-            io = Schedulers.trampoline(),
-            main = Schedulers.trampoline(),
-            postEvent = { event ->
-                events.add(event)
-                if (event is FeedEventManager.Event.SuccessResultEvent ||
-                    event is FeedEventManager.Event.ErrorResultEvent
-                ) {
-                    terminal.countDown()
-                }
-            }
-        )
-    }
+
+        override suspend fun fetch(subscription: SubscriptionEntity) = fetch.invoke(subscription)
+
+        override suspend fun persist(subscription: SubscriptionEntity, result: Result<FeedUpdateInfo>) = storage.persist(subscription, result)
+
+        override suspend fun trim() = storage.trim()
+    })
 
     private fun insertSubscriptions(count: Int): List<SubscriptionEntity> {
         return database.subscriptionDAO().upsertAll(
@@ -274,10 +195,4 @@ class FeedRefreshDatabaseTest {
     }
 
     private fun streamUrl(subscriptionId: Long) = "https://example.com/watch/$subscriptionId"
-
-    private fun setField(service: FeedLoadService, name: String, value: Any) {
-        FeedLoadService::class.java.getDeclaredField(name).apply {
-            isAccessible = true
-        }.set(service, value)
-    }
 }

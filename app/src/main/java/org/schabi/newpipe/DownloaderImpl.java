@@ -12,6 +12,7 @@ import org.schabi.newpipe.extractor.downloader.Downloader;
 import org.schabi.newpipe.extractor.downloader.Request;
 import org.schabi.newpipe.extractor.downloader.Response;
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException;
+import org.schabi.newpipe.util.CancellableExtraction;
 import org.schabi.newpipe.util.InfoCache;
 
 import java.io.IOException;
@@ -26,6 +27,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import okhttp3.Call;
 import okhttp3.HttpUrl;
 import okhttp3.Interceptor;
 import okhttp3.OkHttpClient;
@@ -254,9 +256,9 @@ public final class DownloaderImpl extends Downloader {
             requestBuilder.addHeader("Referer", mediaReferer);
         }
 
-        try (
-                okhttp3.Response response = client.newCall(requestBuilder.build()).execute()
-        ) {
+        final Call call = client.newCall(requestBuilder.build());
+        CancellableExtraction.startCall(call);
+        try (okhttp3.Response response = call.execute()) {
             final String latestUrl = response.request().url().toString();
             if (response.code() == 429 && ErrorInfo.isCaptchaSupportedUrl(latestUrl)) {
                 throw new ReCaptchaException("reCaptcha Challenge requested", latestUrl);
@@ -273,6 +275,8 @@ public final class DownloaderImpl extends Downloader {
                     response.headers().toMultimap(),
                     responseBodyToReturn,
                     latestUrl);
+        } finally {
+            CancellableExtraction.endCall(call);
         }
     }
 

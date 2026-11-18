@@ -19,15 +19,8 @@
 
 package org.schabi.newpipe.local.feed
 
-import android.annotation.SuppressLint
-import android.app.Activity
-import android.content.Context
-import android.content.Intent
 import android.content.SharedPreferences
-import android.graphics.Typeface
-import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
-import android.os.Parcelable
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.Menu
@@ -35,444 +28,341 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import androidx.appcompat.app.AlertDialog
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.content.edit
 import androidx.core.os.bundleOf
-import androidx.core.view.isVisible
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
-import androidx.recyclerview.widget.GridLayoutManager
-import androidx.recyclerview.widget.RecyclerView
-import com.xwray.groupie.GroupieAdapter
-import com.xwray.groupie.Item
-import com.xwray.groupie.OnItemClickListener
-import com.xwray.groupie.OnItemLongClickListener
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.schedulers.Schedulers
 import java.time.OffsetDateTime
-import java.util.function.Consumer
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.reactive.asFlow
+import org.schabi.newpipe.BaseFragment
 import org.schabi.newpipe.NewPipeDatabase
 import org.schabi.newpipe.R
 import org.schabi.newpipe.database.feed.model.FeedGroupEntity
+import org.schabi.newpipe.database.stream.StreamWithState
 import org.schabi.newpipe.database.subscription.SubscriptionEntity
-import org.schabi.newpipe.databinding.FragmentFeedBinding
 import org.schabi.newpipe.error.ErrorInfo
 import org.schabi.newpipe.error.ErrorUtil
 import org.schabi.newpipe.error.UserAction
 import org.schabi.newpipe.extractor.exceptions.AccountTerminatedException
 import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
-import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import org.schabi.newpipe.extractor.stream.StreamType
 import org.schabi.newpipe.extractor.utils.Utils.isNullOrEmpty
-import org.schabi.newpipe.fragments.BaseStateFragment
-import org.schabi.newpipe.info_list.ItemViewMode
 import org.schabi.newpipe.info_list.dialog.InfoItemDialog
-import org.schabi.newpipe.ktx.animate
-import org.schabi.newpipe.ktx.animateHideRecyclerViewAllowingScrolling
-import org.schabi.newpipe.ktx.slideUp
-import org.schabi.newpipe.local.feed.item.StreamItem
 import org.schabi.newpipe.local.feed.service.FeedErrorContext
-import org.schabi.newpipe.local.feed.service.FeedLoadService
+import org.schabi.newpipe.local.feed.service.FeedEventManager
+import org.schabi.newpipe.local.feed.service.FeedEventManager.Event
+import org.schabi.newpipe.local.feed.service.FeedLoadState
 import org.schabi.newpipe.local.feed.service.FeedRefresh
+import org.schabi.newpipe.local.feed.service.FeedRefreshWorker
 import org.schabi.newpipe.local.subscription.SubscriptionManager
 import org.schabi.newpipe.settings.SettingsPreferences
-import org.schabi.newpipe.util.DeviceUtils
+import org.schabi.newpipe.ui.feed.FeedActions
+import org.schabi.newpipe.ui.feed.FeedGroupChoice
+import org.schabi.newpipe.ui.feed.FeedLayout
+import org.schabi.newpipe.ui.feed.FeedProgress
+import org.schabi.newpipe.ui.feed.FeedRow
+import org.schabi.newpipe.ui.feed.FeedScreen
+import org.schabi.newpipe.ui.feed.FeedScreenLabels
+import org.schabi.newpipe.ui.feed.FeedScreenState
+import org.schabi.newpipe.ui.feed.FeedVisibilityDialog
 import org.schabi.newpipe.util.Localization
 import org.schabi.newpipe.util.NavigationHelper
-import org.schabi.newpipe.util.ThemeHelper.getGridSpanCountStreams
-import org.schabi.newpipe.util.ThemeHelper.getItemViewMode
-import org.schabi.newpipe.util.ThemeHelper.resolveDrawable
-import org.schabi.newpipe.util.ThemeHelper.shouldUseGridLayout
+import org.schabi.newpipe.util.PvcAppTheme
+import org.schabi.newpipe.util.ServiceHelper
+import org.schabi.newpipe.util.StreamTypeUtil
 
-class FeedFragment : BaseStateFragment<FeedState>() {
-    private var _feedBinding: FragmentFeedBinding? = null
-    private val feedBinding get() = _feedBinding!!
-
-    private val disposables = CompositeDisposable()
-
+class FeedFragment : BaseFragment() {
+    private val viewDisposables = CompositeDisposable()
     private lateinit var viewModel: FeedViewModel
+    private val groupId get() = arguments?.getLong(KEY_GROUP_ID, FeedGroupEntity.GROUP_ALL_ID)
+        ?: FeedGroupEntity.GROUP_ALL_ID
+    private val groupName get() = arguments?.getString(KEY_GROUP_NAME).orEmpty()
 
-    var listState: Parcelable? = null
-
-    private var groupId = FeedGroupEntity.GROUP_ALL_ID
-    private var groupName = ""
-    private var oldestSubscriptionUpdate: OffsetDateTime? = null
-
-    private lateinit var groupAdapter: GroupieAdapter
-
-    private var onSettingsChangeListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
-    private var updateListViewModeOnResume = false
-    private var isRefreshing = false
+    private var content by mutableStateOf(FeedViewModel.Content())
+    private var load by mutableStateOf<FeedLoadState?>(null)
+    private var showFilters by mutableStateOf(false)
+    private var refreshError by mutableStateOf(false)
+    private var layout by mutableStateOf(FeedLayout.Auto)
+    private var highlightAfter by mutableStateOf<OffsetDateTime?>(null)
+    private var resumeGeneration by mutableLongStateOf(0L)
+    private var refreshStart: OffsetDateTime? = null
+    private var refreshRun: Long? = null
 
     init {
         setHasOptionsMenu(true)
     }
 
-    override fun saveFragmentState(state: Bundle) {
-        super.saveFragmentState(state)
-        state.putParcelable("listState" + STATE_SUFFIX, listState)
-    }
-
-    override fun restoreFragmentState(state: Bundle) {
-        super.restoreFragmentState(state)
-        if (state.containsKey("listState" + STATE_SUFFIX)) {
-            listState = state.getParcelable("listState" + STATE_SUFFIX)
-        }
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-
-        groupId = arguments?.getLong(KEY_GROUP_ID, FeedGroupEntity.GROUP_ALL_ID)
-            ?: FeedGroupEntity.GROUP_ALL_ID
-        groupName = arguments?.getString(KEY_GROUP_NAME) ?: ""
-
-        onSettingsChangeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (getString(R.string.list_view_mode_key).equals(key)) {
-                updateListViewModeOnResume = true
-            }
-        }
-        SettingsPreferences.get(activity)
-            .registerOnSharedPreferenceChangeListener(onSettingsChangeListener)
-    }
-
-    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
-        return inflater.inflate(R.layout.fragment_feed, container, false)
-    }
-
-    override fun onViewCreated(rootView: View, savedInstanceState: Bundle?) {
-        // super.onViewCreated() calls initListeners() which require the binding to be initialized
-        _feedBinding = FragmentFeedBinding.bind(rootView)
-        super.onViewCreated(rootView, savedInstanceState)
-
-        val factory = FeedViewModel.getFactory(requireContext(), groupId)
-        viewModel = ViewModelProvider(this, factory)[FeedViewModel::class.java]
-        viewModel.stateLiveData.observe(viewLifecycleOwner) { it?.let(::handleResult) }
-
-        groupAdapter = GroupieAdapter().apply {
-            setOnItemClickListener(listenerStreamItem)
-            setOnItemLongClickListener(listenerStreamItem)
-        }
-
-        feedBinding.itemsList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
-                // Check if we scrolled to the top
-                if (newState == RecyclerView.SCROLL_STATE_IDLE &&
-                    !recyclerView.canScrollVertically(-1)
-                ) {
-                    if (tryGetNewItemsLoadedButton()?.isVisible == true) {
-                        hideNewItemsLoaded(true)
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
+        return ComposeView(requireContext()).apply {
+            id = R.id.compose_feed_screen
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                PvcAppTheme {
+                    val rows = remember(content.rows, highlightAfter, resumeGeneration) {
+                        val accents = content.rows.map { it.stream.serviceId }.distinct()
+                            .associateWith { feedServiceAccent(requireContext(), it) }
+                        content.rows.map { displayRow(it, accents[it.stream.serviceId]) }
                     }
+                    val activeRefresh = load
+                    FeedScreen(
+                        state = FeedScreenState(
+                            rows = rows,
+                            updated = getString(
+                                R.string.feed_oldest_subscription_update,
+                                content.oldest?.let(Localization::relativeTime) ?: "—"
+                            ),
+                            notLoaded = content.notLoaded.takeIf { it > 0 }?.let {
+                                getString(R.string.feed_subscription_not_loaded_count, it)
+                            },
+                            refresh = activeRefresh?.let(::displayProgress),
+                            loading = content.loading,
+                            error = if (refreshError || content.error != null) getString(R.string.feed_load_error) else null,
+                            groups = listOf(FeedGroupChoice(FeedGroupEntity.GROUP_ALL_ID, getString(R.string.all))) +
+                                content.groups.map { FeedGroupChoice(it.uid, it.name) },
+                            groupId = groupId
+                        ),
+                        labels = FeedScreenLabels(
+                            refresh = getString(R.string.feed_refresh_action),
+                            cancelRefresh = getString(R.string.feed_cancel_refresh_action),
+                            filters = getString(R.string.feed_show_hide_streams),
+                            subscriptions = getString(R.string.tab_subscriptions),
+                            newItems = getString(R.string.feed_new_items),
+                            empty = getString(R.string.feed_empty_visible),
+                            details = getString(R.string.feed_stream_actions),
+                            group = getString(R.string.feed_group_selector)
+                        ),
+                        actions = FeedActions(
+                            refresh = ::reloadContent,
+                            cancel = { activeRefresh?.workId?.let { FeedRefreshWorker.cancel(requireContext(), it) } },
+                            filters = { showFilters = true },
+                            subscriptions = { NavigationHelper.openSubscriptionFragment(fm) },
+                            openStream = ::openStream,
+                            streamDetails = ::showStreamActions,
+                            clearHighlights = { highlightAfter = null },
+                            openGroup = { id ->
+                                NavigationHelper.openFeedFragment(fm, id, content.groups.firstOrNull { it.uid == id }?.name)
+                            }
+                        ),
+                        layout = layout,
+                        thumbnail = { url, modifier -> FeedArtwork(url, modifier) }
+                    )
+                    if (showFilters) VisibilityOptions()
                 }
             }
-        })
-
-        feedBinding.itemsList.adapter = groupAdapter
-        setupListViewMode()
+        }
     }
 
-    override fun onPause() {
-        super.onPause()
-        listState = feedBinding.itemsList.layoutManager?.onSaveInstanceState()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        updateRelativeTimeViews()
-
-        if (updateListViewModeOnResume) {
-            updateListViewModeOnResume = false
-
-            setupListViewMode()
-            if (viewModel.stateLiveData.value != null) {
-                handleResult(viewModel.stateLiveData.value!!)
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        showFilters = savedInstanceState?.getBoolean(KEY_SHOW_FILTERS) ?: showFilters
+        viewModel = ViewModelProvider(this, FeedViewModel.factory(groupId))[FeedViewModel::class.java]
+        val prefs = SettingsPreferences.get(requireContext())
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                resumeGeneration++
+                viewModel.advanceTimeFilter()
+                launch {
+                    viewModel.content.collect {
+                        content = it
+                        it.error?.let { error ->
+                            ErrorUtil.showSnackbar(this@FeedFragment, ErrorInfo(error, UserAction.REQUESTED_FEED, "Reading feed"))
+                        }
+                    }
+                }
+                launch { FeedRefreshWorker.active(requireContext(), groupId).collect { load = it } }
+                launch { FeedEventManager.events(groupId).asFlow().collect(::onRefreshEvent) }
+                launch { prefs.observeDisplay { feedLayoutPreference(requireContext()) }.collect { layout = it } }
             }
         }
     }
 
-    private fun setupListViewMode() {
-        // does everything needed to setup the layouts for grid or list modes
-        groupAdapter.spanCount = if (shouldUseGridLayout(context)) getGridSpanCountStreams(context) else 1
-        feedBinding.itemsList.layoutManager = GridLayoutManager(requireContext(), groupAdapter.spanCount).apply {
-            spanSizeLookup = groupAdapter.spanSizeLookup
+    private fun displayProgress(load: FeedLoadState): FeedProgress {
+        val determinate = load.currentProgress >= 0 && load.maxProgress > 0
+        return FeedProgress(
+            if (determinate) {
+                getString(R.string.subscription_import_progress, load.currentProgress, load.maxProgress)
+            } else {
+                load.updateDescription.ifBlank { getString(R.string.feed_notification_loading) }
+            },
+            if (determinate) (load.currentProgress.toFloat() / load.maxProgress).coerceIn(0f, 1f) else null
+        )
+    }
+
+    private fun displayRow(row: StreamWithState, accent: Color?): FeedRow {
+        val stream = row.stream
+        val date = stream.uploadDate?.let(Localization::relativeTime) ?: stream.textualUploadDate
+        val views = stream.viewCount?.takeIf { it >= 0 }?.let { count ->
+            when (stream.streamType) {
+                StreamType.AUDIO_LIVE_STREAM -> Localization.listeningCount(requireContext(), count)
+                StreamType.LIVE_STREAM -> Localization.shortWatchingCount(requireContext(), count)
+                else -> Localization.shortViewCount(requireContext(), count)
+            }
+        }
+        val duration = when {
+            stream.duration > 0 -> Localization.getDurationString(stream.duration)
+            StreamTypeUtil.isLiveStream(stream.streamType) -> getString(R.string.duration_live)
+            else -> null
+        }
+        return FeedRow(
+            stream.uid,
+            stream.title,
+            ServiceHelper.getNameOfServiceById(stream.serviceId),
+            listOfNotNull(stream.uploader.takeIf(String::isNotBlank), views, date, duration).joinToString(" · "),
+            stream.thumbnailUrl,
+            row.stateProgressMillis?.takeIf { stream.duration > 0 }?.let {
+                (it / (stream.duration * 1000f)).coerceIn(0f, 1f)
+            },
+            highlightAfter?.let { isNewFeedStream(stream.uploadDate, it) } == true,
+            accent,
+            actionsAvailable = stream.streamType != StreamType.NONE
+        )
+    }
+
+    private fun onRefreshEvent(envelope: FeedEventManager.Envelope) {
+        if (!FeedEventManager.isCurrent(envelope)) return
+        when (val event = envelope.event) {
+            is Event.ProgressEvent -> {
+                if (refreshRun != envelope.runId) {
+                    refreshStart = content.oldest
+                    refreshRun = envelope.runId
+                    highlightAfter = null
+                    refreshError = false
+                }
+            }
+
+            is Event.SuccessResultEvent -> {
+                viewModel.advanceTimeFilter()
+                if (refreshRun == envelope.runId) highlightAfter = refreshStart
+                if (event.itemsErrors.isNotEmpty()) handleItemsErrors(event.itemsErrors)
+                FeedEventManager.acknowledge(envelope)
+            }
+
+            is Event.ErrorResultEvent -> {
+                refreshError = true
+                ErrorUtil.showSnackbar(this, ErrorInfo(event.error, UserAction.REQUESTED_FEED, "Loading feed"))
+                FeedEventManager.acknowledge(envelope)
+            }
+
+            Event.IdleEvent -> Unit
         }
     }
 
-    override fun initListeners() {
-        super.initListeners()
-        feedBinding.refreshRootView.setOnClickListener { reloadContent() }
-        feedBinding.swipeRefreshLayout.setOnRefreshListener { reloadContent() }
-        feedBinding.newItemsLoadedButton.setOnClickListener {
-            hideNewItemsLoaded(true)
-            feedBinding.itemsList.scrollToPosition(0)
-        }
+    fun reloadContent() {
+        highlightAfter = null
+        refreshError = false
+        FeedRefreshWorker.enqueue(requireContext(), groupId)
     }
-
-    // /////////////////////////////////////////////////////////////////////////
-    // Menu
-    // /////////////////////////////////////////////////////////////////////////
 
     override fun onCreateOptionsMenu(menu: Menu, inflater: MenuInflater) {
         super.onCreateOptionsMenu(menu, inflater)
-
         activity.supportActionBar?.setDisplayShowTitleEnabled(true)
         activity.supportActionBar?.setTitle(R.string.fragment_feed_title)
         activity.supportActionBar?.subtitle = groupName
-
         inflater.inflate(R.menu.menu_feed_fragment, menu)
     }
 
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        if (item.itemId == R.id.menu_item_feed_help) {
-            val sharedPreferences = SettingsPreferences.get(requireContext())
-
-            val usingDedicatedMethod = sharedPreferences
-                .getBoolean(getString(R.string.feed_use_dedicated_fetch_method_key), false)
-            val enableDisableButtonText = when {
-                usingDedicatedMethod -> R.string.feed_use_dedicated_fetch_method_disable_button
-                else -> R.string.feed_use_dedicated_fetch_method_enable_button
-            }
-
+    override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
+        R.id.menu_item_feed_help -> {
+            val prefs = SettingsPreferences.get(requireContext())
+            val key = getString(R.string.feed_use_dedicated_fetch_method_key)
+            val enabled = prefs.getBoolean(key, false)
             AlertDialog.Builder(requireContext())
                 .setMessage(R.string.feed_use_dedicated_fetch_method_help_text)
-                .setNeutralButton(enableDisableButtonText) { _, _ ->
-                    sharedPreferences.edit {
-                        putBoolean(getString(R.string.feed_use_dedicated_fetch_method_key), !usingDedicatedMethod)
+                .setNeutralButton(
+                    if (enabled) {
+                        R.string.feed_use_dedicated_fetch_method_disable_button
+                    } else {
+                        R.string.feed_use_dedicated_fetch_method_enable_button
                     }
-                }
-                .setPositiveButton(resources.getString(R.string.ok), null)
+                ) { _, _ -> prefs.edit { putBoolean(key, !enabled) } }
+                .setPositiveButton(R.string.ok, null)
                 .show()
-            return true
-        } else if (item.itemId == R.id.menu_item_feed_toggle_played_items) {
-            showStreamVisibilityDialog()
+            true
         }
 
-        return super.onOptionsItemSelected(item)
-    }
+        R.id.menu_item_feed_toggle_played_items -> {
+            showFilters = true
+            true
+        }
 
-    private fun showStreamVisibilityDialog() {
-        val dialogItems = arrayOf(
-            getString(R.string.feed_show_watched),
-            getString(R.string.feed_show_partially_watched),
-            getString(R.string.feed_show_upcoming)
-        )
-
-        val checkedDialogItems = booleanArrayOf(
-            viewModel.getShowPlayedItemsFromPreferences(),
-            viewModel.getShowPartiallyPlayedItemsFromPreferences(),
-            viewModel.getShowFutureItemsFromPreferences()
-        )
-
-        AlertDialog.Builder(requireContext())
-            .setTitle(R.string.feed_hide_streams_title)
-            .setMultiChoiceItems(dialogItems, checkedDialogItems) { _, which, isChecked ->
-                checkedDialogItems[which] = isChecked
-            }
-            .setPositiveButton(R.string.ok) { _, _ ->
-                viewModel.setSaveShowPlayedItems(checkedDialogItems[0])
-                viewModel.setSaveShowPartiallyPlayedItems(checkedDialogItems[1])
-                viewModel.setSaveShowFutureItems(checkedDialogItems[2])
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        else -> super.onOptionsItemSelected(item)
     }
 
     override fun onDestroyOptionsMenu() {
         super.onDestroyOptionsMenu()
-        if (
-            (groupName != "") &&
-            (activity?.supportActionBar?.subtitle == groupName)
-        ) {
-            activity?.supportActionBar?.subtitle = null
-        }
-    }
-
-    override fun onDestroy() {
-        disposables.dispose()
-        if (onSettingsChangeListener != null) {
-            SettingsPreferences.get(activity)
-                .unregisterOnSharedPreferenceChangeListener(onSettingsChangeListener)
-            onSettingsChangeListener = null
-        }
-
-        super.onDestroy()
-
-        if (
-            (groupName != "") &&
-            (activity?.supportActionBar?.subtitle == groupName)
-        ) {
-            activity?.supportActionBar?.subtitle = null
-        }
+        activity?.supportActionBar?.let { if (it.subtitle == groupName) it.subtitle = null }
     }
 
     override fun onDestroyView() {
-        // Ensure that all animations are canceled
-        tryGetNewItemsLoadedButton()?.clearAnimation()
-
-        feedBinding.itemsList.adapter = null
-        _feedBinding = null
+        viewDisposables.clear()
         super.onDestroyView()
     }
 
-    // //////////////////////////////////////////////////////////////////////////
-    // Handling
-    // //////////////////////////////////////////////////////////////////////////
-
-    override fun showLoading() {
-        super.showLoading()
-        feedBinding.itemsList.animateHideRecyclerViewAllowingScrolling()
-        feedBinding.refreshRootView.animate(false, 0)
-        feedBinding.loadingProgressText.animate(true, 200)
-        feedBinding.swipeRefreshLayout.isRefreshing = true
-        isRefreshing = true
+    override fun onDestroy() {
+        viewDisposables.dispose()
+        super.onDestroy()
     }
 
-    override fun hideLoading() {
-        super.hideLoading()
-        feedBinding.itemsList.animate(true, 0)
-        feedBinding.refreshRootView.animate(true, 200)
-        feedBinding.loadingProgressText.animate(false, 0)
-        feedBinding.swipeRefreshLayout.isRefreshing = false
-        isRefreshing = false
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_SHOW_FILTERS, showFilters)
     }
 
-    override fun showEmptyState() {
-        super.showEmptyState()
-        feedBinding.itemsList.animateHideRecyclerViewAllowingScrolling()
-        feedBinding.refreshRootView.animate(true, 200)
-        feedBinding.loadingProgressText.animate(false, 0)
-        feedBinding.swipeRefreshLayout.isRefreshing = false
+    @Composable
+    private fun VisibilityOptions() {
+        val visible = viewModel.display.visibility()
+        FeedVisibilityDialog(
+            title = getString(R.string.feed_hide_streams_title),
+            accept = getString(R.string.ok),
+            cancel = getString(R.string.cancel),
+            labels = listOf(
+                getString(R.string.feed_show_watched),
+                getString(R.string.feed_show_partially_watched),
+                getString(R.string.feed_show_upcoming)
+            ),
+            initial = booleanArrayOf(visible.watched, visible.partiallyWatched, visible.upcoming),
+            onSave = {
+                viewModel.display.save(FeedVisibility(it[0], it[1], it[2]))
+                showFilters = false
+            },
+            onClose = { showFilters = false }
+        )
     }
 
-    override fun handleResult(result: FeedState) {
-        when (result) {
-            is FeedState.ProgressState -> handleProgressState(result)
-            is FeedState.LoadedState -> handleLoadedState(result)
-            is FeedState.ErrorState -> if (handleErrorState(result)) return
-        }
-
-        updateRefreshViewState()
-    }
-
-    override fun handleError() {
-        super.handleError()
-        feedBinding.itemsList.animateHideRecyclerViewAllowingScrolling()
-        feedBinding.refreshRootView.animate(false, 0)
-        feedBinding.loadingProgressText.animate(false, 0)
-        feedBinding.swipeRefreshLayout.isRefreshing = false
-        isRefreshing = false
-    }
-
-    private fun handleProgressState(progressState: FeedState.ProgressState) {
-        showLoading()
-
-        val isIndeterminate = progressState.currentProgress == -1 &&
-            progressState.maxProgress == -1
-
-        feedBinding.loadingProgressText.text = if (!isIndeterminate) {
-            "${progressState.currentProgress}/${progressState.maxProgress}"
-        } else if (progressState.progressMessage > 0) {
-            getString(progressState.progressMessage)
-        } else {
-            "∞/∞"
-        }
-
-        feedBinding.loadingProgressBar.isIndeterminate = isIndeterminate ||
-            (progressState.maxProgress > 0 && progressState.currentProgress == 0)
-        feedBinding.loadingProgressBar.progress = progressState.currentProgress
-
-        feedBinding.loadingProgressBar.max = progressState.maxProgress
-    }
-
-    private fun showInfoItemDialog(item: StreamInfoItem) {
-        val context = context
-        val activity: Activity? = getActivity()
-        if (context == null || context.resources == null || activity == null) return
-
-        InfoItemDialog.Builder(activity, context, this, item).create().show()
-    }
-
-    private val listenerStreamItem = object : OnItemClickListener, OnItemLongClickListener {
-        override fun onItemClick(item: Item<*>, view: View) {
-            if (item is StreamItem && !isRefreshing) {
-                val stream = item.streamWithState.stream
-                NavigationHelper.openVideoDetailFragment(
-                    requireContext(),
-                    fm,
-                    stream.serviceId,
-                    stream.url,
-                    stream.title,
-                    null,
-                    false
-                )
-            }
-        }
-
-        override fun onItemLongClick(item: Item<*>, view: View): Boolean {
-            if (item is StreamItem && !isRefreshing) {
-                showInfoItemDialog(item.streamWithState.stream.toStreamInfoItem())
-                return true
-            }
-            return false
-        }
-    }
-
-    @SuppressLint("StringFormatMatches")
-    private fun handleLoadedState(loadedState: FeedState.LoadedState) {
-        val itemVersion = when (getItemViewMode(requireContext())) {
-            ItemViewMode.GRID -> StreamItem.ItemVersion.GRID
-            ItemViewMode.CARD -> StreamItem.ItemVersion.CARD
-            else -> StreamItem.ItemVersion.NORMAL
-        }
-        loadedState.items.forEach { it.itemVersion = itemVersion }
-
-        // This need to be saved in a variable as the update occurs async
-        val oldOldestSubscriptionUpdate = oldestSubscriptionUpdate
-
-        groupAdapter.updateAsync(loadedState.items, false) {
-            oldOldestSubscriptionUpdate?.run {
-                highlightNewItemsAfter(oldOldestSubscriptionUpdate)
-            }
-        }
-
-        listState?.run {
-            feedBinding.itemsList.layoutManager?.onRestoreInstanceState(listState)
-            listState = null
-        }
-
-        val feedsNotLoaded = loadedState.notLoadedCount > 0
-        feedBinding.refreshSubtitleText.isVisible = feedsNotLoaded
-        if (feedsNotLoaded) {
-            feedBinding.refreshSubtitleText.text = getString(
-                R.string.feed_subscription_not_loaded_count,
-                loadedState.notLoadedCount
-            )
-        }
-
-        if (oldestSubscriptionUpdate != loadedState.oldestUpdate ||
-            (oldestSubscriptionUpdate == null && loadedState.oldestUpdate == null)
-        ) {
-            // ignore errors if they have already been handled for the current update
-            handleItemsErrors(loadedState.itemsErrors)
-        }
-        oldestSubscriptionUpdate = loadedState.oldestUpdate
-
-        if (loadedState.items.isEmpty()) {
-            showEmptyState()
-        } else {
-            hideLoading()
-        }
-    }
-
-    private fun handleErrorState(errorState: FeedState.ErrorState): Boolean {
-        return if (errorState.error == null) {
-            hideLoading()
+    private fun openStream(id: Long) {
+        val stream = content.rows.firstOrNull { it.stream.uid == id }?.stream ?: return
+        NavigationHelper.openVideoDetailFragment(
+            requireContext(),
+            fm,
+            stream.serviceId,
+            stream.url,
+            stream.title,
+            null,
             false
-        } else {
-            showError(ErrorInfo(errorState.error, UserAction.REQUESTED_FEED, "Loading feed"))
-            true
-        }
+        )
+    }
+
+    private fun showStreamActions(id: Long) {
+        val stream = content.rows.firstOrNull { it.stream.uid == id }?.stream ?: return
+        InfoItemDialog.Builder(requireActivity(), requireContext(), this, stream.toStreamInfoItem())
+            .create().show()
     }
 
     private fun handleItemsErrors(errors: List<Throwable>) {
@@ -480,9 +370,10 @@ class FeedFragment : BaseStateFragment<FeedState>() {
             if (t is FeedRefresh.RequestException &&
                 t.cause is ContentNotAvailableException
             ) {
-                disposables.add(
+                val context = requireContext().applicationContext
+                viewDisposables.add(
                     Single.fromCallable {
-                        NewPipeDatabase.getInstance(requireContext()).subscriptionDAO()
+                        NewPipeDatabase.getInstance(context).subscriptionDAO()
                             .getSubscription(t.subscriptionId)
                     }
                         .subscribeOn(Schedulers.io())
@@ -499,7 +390,7 @@ class FeedFragment : BaseStateFragment<FeedState>() {
                         )
                 )
                 // this will be called on the remaining errors by handleFeedNotAvailable()
-                return@handleItemsErrors
+                return
             }
         }
 
@@ -565,147 +456,18 @@ class FeedFragment : BaseStateFragment<FeedState>() {
             .show()
     }
 
-    private fun updateRelativeTimeViews() {
-        updateRefreshViewState()
-        groupAdapter.notifyItemRangeChanged(
-            0,
-            groupAdapter.itemCount,
-            StreamItem.UPDATE_RELATIVE_TIME
-        )
-    }
-
-    private fun updateRefreshViewState() {
-        feedBinding.refreshText.text = getString(
-            R.string.feed_oldest_subscription_update,
-            oldestSubscriptionUpdate?.let { Localization.relativeTime(it) } ?: "—"
-        )
-    }
-
-    /**
-     * Highlights all items that are after the specified time
-     */
-    private fun highlightNewItemsAfter(updateTime: OffsetDateTime) {
-        var highlightCount = 0
-
-        for (i in 0 until groupAdapter.itemCount) {
-            val item = groupAdapter.getItem(i) as StreamItem
-
-            var typeface = Typeface.DEFAULT
-            var backgroundSupplier = { ctx: Context ->
-                resolveDrawable(ctx, android.R.attr.selectableItemBackground)
-            }
-            // Live streams are pinned ahead of uploads, so dates need not be globally ordered.
-            // Keep undated items highlighted, as before.
-            if (item.streamWithState.stream.uploadDate?.isAfter(updateTime) != false) {
-                highlightCount++
-
-                typeface = Typeface.DEFAULT_BOLD
-                backgroundSupplier = { ctx: Context ->
-                    // Merge the drawables together. Otherwise we would lose the "select" effect
-                    LayerDrawable(
-                        arrayOf(
-                            resolveDrawable(ctx, R.attr.dashed_border),
-                            resolveDrawable(ctx, android.R.attr.selectableItemBackground)
-                        )
-                    )
-                }
-            }
-
-            // The highlighter has to be always set
-            // When it's only set on items that are highlighted it will highlight all items
-            // due to the fact that itemRoot is getting recycled
-            item.execBindEnd = Consumer { viewBinding ->
-                val context = viewBinding.itemRoot.context
-                viewBinding.itemRoot.background = backgroundSupplier.invoke(context)
-                viewBinding.itemVideoTitleView.typeface = typeface
-            }
-        }
-
-        // Force updates all items so that the highlighting is correct
-        // If this isn't done visible items that are already highlighted will stay in a highlighted
-        // state until the user scrolls them out of the visible area which causes a update/bind-call
-        groupAdapter.notifyItemRangeChanged(0, groupAdapter.itemCount)
-
-        if (highlightCount > 0) {
-            showNewItemsLoaded()
-        }
-    }
-
-    private fun showNewItemsLoaded() {
-        tryGetNewItemsLoadedButton()?.clearAnimation()
-        tryGetNewItemsLoadedButton()
-            ?.slideUp(
-                250L,
-                delay = 100,
-                execOnEnd = {
-                    // Disabled animations would result in immediately hiding the button
-                    // after it showed up
-                    // Context can be null in some cases, so we have to make sure it is not null in
-                    // order to avoid a NullPointerException
-                    context?.let {
-                        if (DeviceUtils.hasAnimationsAnimatorDurationEnabled(it)) {
-                            // Hide the new items button after 10s
-                            hideNewItemsLoaded(true, 10000)
-                        }
-                    }
-                }
-            )
-    }
-
-    private fun hideNewItemsLoaded(animate: Boolean, delay: Long = 0) {
-        tryGetNewItemsLoadedButton()?.clearAnimation()
-        if (animate) {
-            tryGetNewItemsLoadedButton()?.animate(
-                false,
-                200,
-                delay = delay,
-                execOnEnd = {
-                    // Make the layout invisible so that the onScroll toTop method
-                    // only does necessary work
-                    tryGetNewItemsLoadedButton()?.isVisible = false
-                }
-            )
-        } else {
-            tryGetNewItemsLoadedButton()?.isVisible = false
-        }
-    }
-
-    /**
-     * The view/button can be disposed/set to null under certain circumstances.
-     * E.g. when the animation is still in progress but the view got destroyed.
-     * This method is a helper for such states and can be used in affected code blocks.
-     */
-    private fun tryGetNewItemsLoadedButton(): Button? {
-        return _feedBinding?.newItemsLoadedButton
-    }
-
-    // /////////////////////////////////////////////////////////////////////////
-    // Load Service Handling
-    // /////////////////////////////////////////////////////////////////////////
-
-    override fun doInitialLoadLogic() {}
-
-    override fun reloadContent() {
-        hideNewItemsLoaded(false)
-
-        getActivity()?.startService(
-            Intent(requireContext(), FeedLoadService::class.java).apply {
-                putExtra(FeedLoadService.EXTRA_GROUP_ID, groupId)
-            }
-        )
-        listState = null
-    }
-
     companion object {
-        private const val STATE_SUFFIX = "org.schabi.newpipe.local.feed.FeedFragment\$\$StateSaver"
+        private const val KEY_SHOW_FILTERS = "show_feed_filters"
         const val KEY_GROUP_ID = "ARG_GROUP_ID"
         const val KEY_GROUP_NAME = "ARG_GROUP_NAME"
 
         @JvmStatic
         fun newInstance(groupId: Long = FeedGroupEntity.GROUP_ALL_ID, groupName: String? = null): FeedFragment {
-            val feedFragment = FeedFragment()
-            feedFragment.arguments = bundleOf(KEY_GROUP_ID to groupId, KEY_GROUP_NAME to groupName)
-            return feedFragment
+            return FeedFragment().apply {
+                arguments = bundleOf(KEY_GROUP_ID to groupId, KEY_GROUP_NAME to groupName)
+            }
         }
     }
 }
+
+internal fun isNewFeedStream(uploadDate: OffsetDateTime?, mostRecentRefresh: OffsetDateTime): Boolean = uploadDate?.isAfter(mostRecentRefresh) != false

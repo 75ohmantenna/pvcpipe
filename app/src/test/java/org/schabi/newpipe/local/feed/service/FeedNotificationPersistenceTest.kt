@@ -6,16 +6,17 @@ import android.app.NotificationManager
 import android.content.Context
 import androidx.room.Room
 import io.reactivex.rxjava3.core.Flowable
-import io.reactivex.rxjava3.core.Notification
-import io.reactivex.rxjava3.schedulers.Schedulers
 import java.io.IOException
 import java.lang.reflect.Modifier
 import java.time.OffsetDateTime
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -48,9 +49,6 @@ class FeedNotificationPersistenceTest {
     private lateinit var database: AppDatabase
     private lateinit var context: Context
     private lateinit var storage: FeedLoadManager.AndroidOperations
-    private val events = mutableListOf<FeedEventManager.Event>()
-    private var fetches = 0
-    private var stores = 0
 
     @Before
     fun setup() {
@@ -68,17 +66,16 @@ class FeedNotificationPersistenceTest {
     fun cleanup() = database.close()
 
     @Test
-    fun `real store preserves complete payload but results contain only all new notification inputs`() {
+    fun `real store preserves complete payload but results contain only all new notification inputs`() = runBlocking {
         val old = (1..100).map { stream("old-$it") }
         database.streamDAO().upsertAll(old.map { StreamEntity(it) })
         val fresh = (1..103).map { stream("new-$it") }
         val partialError = IOException("partial extraction")
         val first = payload("mixed", old + fresh, listOf(partialError))
         val second = payload("old-only", old)
-        val refresh = refresh(listOf(first, second))
-
-        val result = refresh.result.test().assertComplete().assertNoErrors().values().single()
-        val summary = result.single()
+        val notifications = mutableListOf<FeedNotificationInfo>()
+        val errors = refresh(listOf(first, second), notifications)
+        val summary = notifications.single()
 
         assertEquals(first.name, summary.name)
         assertEquals(first.avatarUrl, summary.avatarUrl)
@@ -92,7 +89,6 @@ class FeedNotificationPersistenceTest {
         assertEquals(203, database.streamDAO().getAll().blockingFirst().size)
         assertEquals(303, count("feed"))
         assertEquals("updated description", database.subscriptionDAO().getSubscription(first.uid).description)
-        val errors = (events.last() as FeedEventManager.Event.SuccessResultEvent).itemsErrors
         assertEquals(1, errors.size)
         assertSame(partialError, errors.single().cause)
         database.openHelper.readableDatabase.query("SELECT last_updated FROM feed_last_updated WHERE subscription_id = ${first.uid}").use {
@@ -104,27 +100,55 @@ class FeedNotificationPersistenceTest {
             setOf("name", "avatarUrl", "url", "serviceId", "newStreams"),
             FeedNotificationInfo::class.java.declaredFields.filterNot { Modifier.isStatic(it.modifiers) }.map { it.name }.toSet()
         )
-        refresh.result.test().assertValue(result).assertComplete()
-        assertEquals(2, fetches)
-        assertEquals(1, stores)
     }
 
     @Test
-    fun `real failed store rolls back and publishes no notification summaries`() {
+    fun `real failed store rolls back only its subscription and publishes no notification summary for it`() = runBlocking {
         val info = payload("failed", listOf(stream("rejected")))
+        val good = payload("successful", listOf(stream("accepted")))
         database.openHelper.writableDatabase.execSQL(
-            "CREATE TRIGGER fail_feed BEFORE INSERT ON streams BEGIN SELECT RAISE(ABORT, 'fixture failure'); END"
+            """CREATE TRIGGER fail_feed BEFORE INSERT ON feed
+               WHEN NEW.subscription_id = ${info.uid}
+               BEGIN SELECT RAISE(ABORT, 'fixture failure'); END"""
         )
-        val refresh = refresh(listOf(info))
-        refresh.result.test().assertError { true }.assertNoValues()
-        refresh.result.test().assertError { true }.assertNoValues()
-        assertEquals(0, count("feed"))
-        assertEquals(0, count("streams"))
+        val notifications = mutableListOf<FeedNotificationInfo>()
+        val errors = refresh(listOf(info, good), notifications)
+        assertEquals(1, count("feed"))
+        assertEquals(1, count("streams"))
+        assertEquals(1, count("feed_last_updated"))
         assertEquals("original", database.subscriptionDAO().getSubscription(info.uid).name)
-        assertFalse(events.any { it is FeedEventManager.Event.SuccessResultEvent })
-        assertEquals(1, events.filterIsInstance<FeedEventManager.Event.ErrorResultEvent>().size)
-        assertEquals(1, fetches)
-        assertEquals(1, stores)
+        assertEquals(good.name, database.subscriptionDAO().getSubscription(good.uid).name)
+        assertEquals(good.url, notifications.single().url)
+        assertEquals(info.uid, (errors.single() as FeedRefresh.RequestException).subscriptionId)
+    }
+
+    @Test
+    fun `forced worker stop after a channel commit does not discard its accepted notification`() = runBlocking {
+        withTimeout(5_000) {
+            val info = payload("accepted", listOf(stream("accepted")))
+            val channel = database.subscriptionDAO().getSubscription(info.uid)
+            val callbackStarted = CompletableDeferred<Unit>()
+            val releaseCallback = CompletableDeferred<Unit>()
+            val published = CompletableDeferred<FeedNotificationInfo>()
+
+            val work = launch {
+                storage.persist(channel, Result.success(info)) {
+                    callbackStarted.complete(Unit)
+                    releaseCallback.await()
+                    published.complete(it)
+                }
+            }
+            try {
+                callbackStarted.await()
+                assertEquals(1, count("feed"))
+                work.cancel()
+            } finally {
+                releaseCallback.complete(Unit)
+            }
+            work.join()
+            assertEquals(info.url, published.await().url)
+            assertEquals(1, count("feed_last_updated"))
+        }
     }
 
     @Test
@@ -235,22 +259,16 @@ class FeedNotificationPersistenceTest {
         it.getInt(0)
     }
 
-    private fun refresh(payloads: List<FeedUpdateInfo>): FeedRefresh {
-        val operations = object : FeedRefresh.Operations {
-            override fun subscriptions(groupId: Long, outdatedThreshold: OffsetDateTime) = Flowable.just(payloads.map { database.subscriptionDAO().getSubscription(it.uid) })
+    private suspend fun refresh(
+        payloads: List<FeedUpdateInfo>,
+        notifications: MutableList<FeedNotificationInfo>
+    ): List<Throwable> = FeedRefresh(object : FeedRefresh.Operations {
+        override suspend fun subscriptions() = payloads.map { database.subscriptionDAO().getSubscription(it.uid) }
 
-            override fun fetch(subscriptionEntity: SubscriptionEntity, useFeedExtractor: Boolean): FeedUpdateInfo {
-                fetches++
-                return payloads.single { it.uid == subscriptionEntity.uid }
-            }
+        override suspend fun fetch(subscription: SubscriptionEntity) = payloads.single { it.uid == subscription.uid }
 
-            override fun storeBatch(list: List<Notification<FeedUpdateInfo>>): List<Throwable> {
-                stores++
-                return storage.storeBatch(list)
-            }
+        override suspend fun persist(subscription: SubscriptionEntity, result: Result<FeedUpdateInfo>) = storage.persist(subscription, result) { notifications += it }
 
-            override fun trim() = storage.trim()
-        }
-        return FeedRefresh(7, OffsetDateTime.now(), true, operations, "processing", Schedulers.trampoline(), Schedulers.trampoline()) { events.add(it) }
-    }
+        override suspend fun trim() = storage.trim()
+    }).refresh()
 }

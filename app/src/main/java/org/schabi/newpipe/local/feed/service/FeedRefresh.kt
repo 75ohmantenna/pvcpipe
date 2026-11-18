@@ -1,191 +1,138 @@
 package org.schabi.newpipe.local.feed.service
 
-import io.reactivex.rxjava3.core.Completable
-import io.reactivex.rxjava3.core.Flowable
-import io.reactivex.rxjava3.core.Notification
-import io.reactivex.rxjava3.core.Scheduler
-import io.reactivex.rxjava3.core.Single
-import io.reactivex.rxjava3.processors.PublishProcessor
-import java.time.OffsetDateTime
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import org.schabi.newpipe.R
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import org.schabi.newpipe.database.subscription.SubscriptionEntity
 import org.schabi.newpipe.extractor.ServiceList
-import org.schabi.newpipe.local.feed.FeedDatabaseManager
 
-/** One subscription refresh, including extraction, persistence, progress and collected errors. */
-class FeedRefresh internal constructor(
-    private val groupId: Long,
-    private val outdatedThreshold: OffsetDateTime,
-    private val useFeedExtractor: Boolean,
+/** Extracts at most three channels at once and publishes progress after each committed result. */
+internal class FeedRefresh(
     private val operations: Operations,
-    private val processingDescription: String,
-    private val io: Scheduler,
-    private val main: Scheduler,
-    private val postEvent: (FeedEventManager.Event) -> Unit
+    private val throttle: suspend () -> Unit = { delay((6000L..12000L).random()) }
 ) {
-    private val notificationUpdater = PublishProcessor.create<String>()
-    private val currentProgress = AtomicInteger(-1)
-    private val maxProgress = AtomicInteger(-1)
-    private val cancelSignal = AtomicBoolean()
-    private val itemsErrors = ArrayList<Throwable>()
-
-    val progress: Flowable<FeedLoadState> = notificationUpdater.map { description ->
-        FeedLoadState(description, maxProgress.get(), currentProgress.get())
-    }
-
-    /**
-     * One subscribed refresh, replayed to later observers. Disposing an observer detaches it;
-     * [cancel] cooperatively stops new extractions while allowing accepted results to drain.
-     */
-    val result: Single<List<FeedNotificationInfo>> = buildResult()
-        .doOnError { postEvent(FeedEventManager.Event.ErrorResultEvent(it)) }
-        .cache()
-
-    private fun buildResult(): Single<List<FeedNotificationInfo>> {
-        // Count YouTube subscriptions passing the first cancellation check so throttling
-        // applies once every BATCH_SIZE entries (before the parallel extraction stage).
-        val youtubeExtractionCount = AtomicInteger()
-
-        return Flowable.defer { operations.subscriptions(groupId, outdatedThreshold) }
-            .take(1)
-            .doOnNext {
-                currentProgress.set(0)
-                maxProgress.set(it.size)
+    suspend fun refresh(
+        cancellation: Cancellation = Cancellation(),
+        onProgress: suspend (Progress) -> Unit = {}
+    ): List<Throwable> = coroutineScope {
+        val subscriptions = operations.subscriptions().shuffled()
+        val errors = mutableListOf<Throwable>()
+        if (subscriptions.isNotEmpty()) {
+            onProgress(Progress.Loading("", 0, subscriptions.size))
+            val inputs = Channel<SubscriptionEntity>(Channel.RENDEZVOUS)
+            val results = Channel<Extraction>(Channel.RENDEZVOUS)
+            val dispatcher = launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    var youtubeCount = 0
+                    for (subscription in subscriptions) {
+                        if (subscription.serviceId == ServiceList.YouTube.serviceId) {
+                            if (youtubeCount != 0 && youtubeCount % YOUTUBE_BATCH_SIZE == 0) throttle()
+                            youtubeCount++
+                        }
+                        inputs.send(subscription)
+                    }
+                } finally {
+                    inputs.close()
+                }
             }
-            .filter { it.isNotEmpty() }
-            .observeOn(main)
-            .doOnNext {
-                notificationUpdater.onNext("")
-                broadcastProgress()
-            }
-            .observeOn(io)
-            // Randomize user subscription ordering to attempt to resist fingerprinting
-            .flatMap { Flowable.fromIterable(it.shuffled()) }
-            .takeWhile { !cancelSignal.get() }
-            .doOnNext { subscriptionEntity ->
-                // throttle YouTube extractions once every BATCH_SIZE to avoid being rate limited
-                if (subscriptionEntity.serviceId == ServiceList.YouTube.serviceId) {
-                    val previousCount = youtubeExtractionCount.getAndIncrement()
-                    if (previousCount != 0 && previousCount % BATCH_SIZE == 0) {
-                        Thread.sleep(DELAY_BETWEEN_BATCHES_MILLIS.random())
+            val stopDispatching = cancellation.request.invokeOnCompletion { dispatcher.cancel() }
+            val workers = List(PARALLEL_EXTRACTIONS) {
+                launch {
+                    for (subscription in inputs) {
+                        if (cancellation.requested) break
+                        results.send(extract(subscription))
                     }
                 }
             }
-            .parallel(PARALLEL_EXTRACTIONS, PARALLEL_EXTRACTIONS * 2)
-            .runOn(io, PARALLEL_EXTRACTIONS * 2)
-            .filter { !cancelSignal.get() }
-            .map { subscriptionEntity ->
-                loadStreams(subscriptionEntity)
+            launch {
+                workers.forEach { it.join() }
+                results.close()
             }
-            .sequential()
-            .observeOn(main)
-            .doOnNext { item ->
-                currentProgress.incrementAndGet()
-                notificationUpdater.onNext(item.value?.name.orEmpty())
-                broadcastProgress()
-            }
-            .observeOn(io)
-            .buffer(BUFFER_COUNT_BEFORE_INSERT)
-            .map { batch ->
-                itemsErrors.addAll(operations.storeBatch(batch))
-                // Persistence needs the full payload. Only notification inputs survive this batch.
-                batch.mapNotNull { notification ->
-                    notification.value?.takeIf { it.newStreams.isNotEmpty() }?.let { info ->
-                        FeedNotificationInfo(info.name, info.avatarUrl, info.url, info.serviceId, info.newStreams)
+            try {
+                var current = 0
+                for ((subscription, result) in results) {
+                    currentCoroutineContext().ensureActive()
+                    val description = result.getOrNull()?.name.orEmpty()
+                    val problem = try {
+                        operations.persist(subscription, result)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        listOf(StorageException(subscription.uid, subscription.serviceId, subscription.url, e))
                     }
+                    errors.addAll(problem)
+                    onProgress(Progress.Loading(description, ++current, subscriptions.size))
                 }
+            } finally {
+                stopDispatching.dispose()
             }
-            .subscribeOn(io)
-            .toList()
-            .flatMap { x -> postProcessFeed().toSingleDefault(x.flatten()) }
-    }
-
-    /** Stop admitting extractions while allowing already collected results to be stored. */
-    fun cancel() {
-        cancelSignal.set(true)
-    }
-
-    private fun broadcastProgress() {
-        postEvent(
-            FeedEventManager.Event.ProgressEvent(
-                currentProgress.get(),
-                maxProgress.get()
-            )
-        )
-    }
-
-    private fun loadStreams(subscription: SubscriptionEntity): Notification<FeedUpdateInfo> {
-        return try {
-            Notification.createOnNext(operations.fetch(subscription, useFeedExtractor))
-        } catch (error: Throwable) {
-            Notification.createOnError(
-                RequestException(
-                    subscription.uid,
-                    subscription.serviceId,
-                    subscription.url,
-                    error
-                )
-            )
         }
+        onProgress(Progress.Processing)
+        operations.trim()
+        errors
     }
 
-    /**
-     * Keep the feed and the stream tables small
-     * to reduce loading times when trying to display the feed.
-     * <br>
-     * Remove streams from the feed which are older than [FeedDatabaseManager.FEED_OLDEST_ALLOWED_DATE].
-     * Remove streams from the database which are not linked / used by any table.
-     */
-    private fun postProcessFeed() = Completable.fromRunnable {
-        postEvent(FeedEventManager.Event.ProgressEvent(progressMessage = R.string.feed_processing_message))
-        operations.trim()
+    private suspend fun extract(subscription: SubscriptionEntity): Extraction {
+        val result = try {
+            Result.success(operations.fetch(subscription))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(requestFailure(subscription, e))
+        }
+        return Extraction(subscription, result)
+    }
 
-        postEvent(FeedEventManager.Event.SuccessResultEvent(itemsErrors.toList()))
-    }.doOnSubscribe {
-        currentProgress.set(-1)
-        maxProgress.set(-1)
+    private fun requestFailure(subscription: SubscriptionEntity, cause: Throwable) = RequestException(
+        subscription.uid,
+        subscription.serviceId,
+        subscription.url,
+        cause
+    )
 
-        notificationUpdater.onNext(processingDescription)
-        postEvent(FeedEventManager.Event.ProgressEvent(progressMessage = R.string.feed_processing_message))
-    }.subscribeOn(io)
-
-    class RequestException(
+    open class RequestException(
         val subscriptionId: Long,
         val serviceId: Int,
         val url: String?,
         cause: Throwable
     ) : Exception("$serviceId:$url", cause)
 
-    internal interface Operations {
-        fun subscriptions(groupId: Long, outdatedThreshold: OffsetDateTime): Flowable<List<SubscriptionEntity>>
-        fun fetch(subscriptionEntity: SubscriptionEntity, useFeedExtractor: Boolean): FeedUpdateInfo
-        fun storeBatch(list: List<Notification<FeedUpdateInfo>>): List<Throwable>
-        fun trim()
+    class StorageException(subscriptionId: Long, serviceId: Int, url: String?, cause: Throwable) :
+        RequestException(subscriptionId, serviceId, url, cause)
+
+    private data class Extraction(val subscription: SubscriptionEntity, val result: Result<FeedUpdateInfo>)
+
+    interface Operations {
+        suspend fun subscriptions(): List<SubscriptionEntity>
+        suspend fun fetch(subscription: SubscriptionEntity): FeedUpdateInfo
+        suspend fun persist(subscription: SubscriptionEntity, result: Result<FeedUpdateInfo>): List<Throwable>
+        suspend fun trim()
     }
 
-    companion object {
-        /**
-         * How many extractions will be running in parallel.
-         */
-        private const val PARALLEL_EXTRACTIONS = 3
+    class Cancellation {
+        internal val request = CompletableDeferred<Unit>()
+        val requested: Boolean get() = request.isCompleted
 
-        /**
-         * How many YouTube extractions to perform before waiting [DELAY_BETWEEN_BATCHES_MILLIS]
-         * to avoid being rate limited
-         */
-        private const val BATCH_SIZE = 50
+        fun stop() {
+            request.complete(Unit)
+        }
+    }
 
-        /**
-         * Wait a random delay in this range once every [BATCH_SIZE] YouTube extractions to avoid
-         * being rate limited
-         */
-        private val DELAY_BETWEEN_BATCHES_MILLIS = (6000L..12000L)
+    data class Persistence(val notification: FeedNotificationInfo?, val errors: List<Throwable>)
 
-        /**
-         * Number of items to buffer to mass-insert in the database.
-         */
-        private const val BUFFER_COUNT_BEFORE_INSERT = 20
+    sealed interface Progress {
+        data class Loading(val description: String, val current: Int, val total: Int) : Progress
+        data object Processing : Progress
+    }
+
+    private companion object {
+        const val PARALLEL_EXTRACTIONS = 3
+        const val YOUTUBE_BATCH_SIZE = 50
     }
 }

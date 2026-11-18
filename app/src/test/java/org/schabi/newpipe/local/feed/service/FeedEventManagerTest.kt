@@ -174,7 +174,7 @@ class FeedEventManagerTest {
         workers.forEach { it.join(5000L) }
         assertTrue(workers.none { it.isAlive })
         assertEquals(400, ids.size)
-        assertTrue(ids.all { it < 0 && it != FeedLoadService.NOTIFICATION_ID })
+        assertTrue(ids.all { it < 0 && it != FeedRefreshWorker.NOTIFICATION_ID })
     }
 
     @Test

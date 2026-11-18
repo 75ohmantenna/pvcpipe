@@ -71,9 +71,9 @@ class FeedDatabaseManager internal constructor(private val database: AppDatabase
         )
     }
 
-    fun outdatedSubscriptions(outdatedThreshold: OffsetDateTime) = feedTable.getAllOutdated(outdatedThreshold)
+    suspend fun outdatedSubscriptions(outdatedThreshold: OffsetDateTime) = feedTable.getAllOutdated(outdatedThreshold)
 
-    fun outdatedSubscriptionsWithNotificationMode(
+    suspend fun outdatedSubscriptionsWithNotificationMode(
         outdatedThreshold: OffsetDateTime,
         @NotificationMode notificationMode: Int
     ) = feedTable.getOutdatedWithNotificationMode(outdatedThreshold, notificationMode)
@@ -85,7 +85,7 @@ class FeedDatabaseManager internal constructor(private val database: AppDatabase
         }
     }
 
-    fun outdatedSubscriptionsForGroup(
+    suspend fun outdatedSubscriptionsForGroup(
         groupId: Long = FeedGroupEntity.GROUP_ALL_ID,
         outdatedThreshold: OffsetDateTime
     ) = feedTable.getAllOutdatedForGroup(groupId, outdatedThreshold)

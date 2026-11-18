@@ -2,12 +2,14 @@ package org.schabi.newpipe.local.feed.service
 
 import android.content.Context
 import android.content.SharedPreferences
-import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
-import io.reactivex.rxjava3.core.Flowable
-import io.reactivex.rxjava3.core.Notification
-import io.reactivex.rxjava3.schedulers.Schedulers
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import java.util.concurrent.Callable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.schabi.newpipe.R
 import org.schabi.newpipe.database.feed.model.FeedGroupEntity
 import org.schabi.newpipe.database.subscription.NotificationMode
@@ -20,59 +22,55 @@ import org.schabi.newpipe.ktx.getStringSafe
 import org.schabi.newpipe.local.feed.FeedDatabaseManager
 import org.schabi.newpipe.local.subscription.SubscriptionManager
 import org.schabi.newpipe.settings.SettingsPreferences
+import org.schabi.newpipe.util.CancellableExtraction
 import org.schabi.newpipe.util.ChannelTabHelper
 import org.schabi.newpipe.util.ExtractorHelper.getChannelInfo
 import org.schabi.newpipe.util.ExtractorHelper.getChannelTab
 import org.schabi.newpipe.util.ExtractorHelper.getMoreChannelTabItems
 import org.schabi.newpipe.util.ServiceHelper
 
-/** Creates independent refresh runs using the application's extraction and database policy. */
+/** Applies application extraction and storage policy to manual and notification refreshes. */
 class FeedLoadManager(private val context: Context) {
     private val subscriptionManager = SubscriptionManager(context)
     private val feedDatabaseManager = FeedDatabaseManager(context)
 
-    /**
-     * Prepare a subscription refresh. Work begins when [FeedRefresh.result] is subscribed.
-     * [groupId] selects all subscriptions, notification-enabled subscriptions, or a feed group.
-     * [ignoreOutdatedThreshold] checks all selected subscriptions regardless of update age.
-     * [postEvent] is silent unless the manual service supplies its owned UI session.
-     */
-    fun createRefresh(
-        groupId: Long = FeedGroupEntity.GROUP_ALL_ID,
+    internal suspend fun refresh(
+        groupId: Long,
         ignoreOutdatedThreshold: Boolean = false,
-        postEvent: (FeedEventManager.Event) -> Unit = {}
-    ): FeedRefresh {
-        val defaultSharedPreferences = SettingsPreferences.get(context)
-        val useFeedExtractor = defaultSharedPreferences.getBoolean(
+        requestedAt: OffsetDateTime? = null,
+        notify: (suspend (FeedNotificationInfo) -> Unit)? = null,
+        cancellation: FeedRefresh.Cancellation = FeedRefresh.Cancellation(),
+        onProgress: suspend (FeedRefresh.Progress) -> Unit = {}
+    ): List<Throwable> = refreshLock.withLock {
+        val preferences = SettingsPreferences.get(context)
+        val useFeedExtractor = preferences.getBoolean(
             context.getString(R.string.feed_use_dedicated_fetch_method_key),
             false
         )
-
-        val outdatedThreshold = if (ignoreOutdatedThreshold) {
-            OffsetDateTime.now(ZoneOffset.UTC)
+        // Stable eligibility across WorkManager restarts, even when the age setting is zero.
+        val referenceTime = requestedAt ?: OffsetDateTime.now(ZoneOffset.UTC)
+        val threshold = if (ignoreOutdatedThreshold) {
+            referenceTime
         } else {
-            val thresholdOutdatedSeconds = defaultSharedPreferences.getStringSafe(
-                context.getString(R.string.feed_update_threshold_key),
-                context.getString(R.string.feed_update_threshold_default_value)
-            ).toInt()
-            OffsetDateTime.now(ZoneOffset.UTC).minusSeconds(thresholdOutdatedSeconds.toLong())
+            referenceTime.minusSeconds(
+                preferences.getStringSafe(
+                    context.getString(R.string.feed_update_threshold_key),
+                    context.getString(R.string.feed_update_threshold_default_value)
+                ).toLong()
+            )
         }
+        val storage = AndroidOperations(context, preferences, subscriptionManager, feedDatabaseManager)
+        FeedRefresh(object : FeedRefresh.Operations {
+            override suspend fun subscriptions() = storage.subscriptions(groupId, threshold)
 
-        return FeedRefresh(
-            groupId,
-            outdatedThreshold,
-            useFeedExtractor,
-            AndroidOperations(
-                context,
-                defaultSharedPreferences,
-                subscriptionManager,
-                feedDatabaseManager
-            ),
-            context.getString(R.string.feed_processing_message),
-            Schedulers.io(),
-            AndroidSchedulers.mainThread(),
-            postEvent
-        )
+            override suspend fun fetch(subscription: SubscriptionEntity) = CancellableExtraction.run {
+                storage.fetch(subscription, useFeedExtractor)
+            }
+
+            override suspend fun persist(subscription: SubscriptionEntity, result: Result<FeedUpdateInfo>) = storage.persist(subscription, result, notify)
+
+            override suspend fun trim() = withContext(Dispatchers.IO) { storage.trim() }
+        }).refresh(cancellation, onProgress)
     }
 
     /** External extraction and database operations used by the refresh pipeline. */
@@ -81,11 +79,11 @@ class FeedLoadManager(private val context: Context) {
         private val defaultSharedPreferences: SharedPreferences,
         private val subscriptionManager: SubscriptionManager,
         private val feedDatabaseManager: FeedDatabaseManager
-    ) : FeedRefresh.Operations {
-        override fun subscriptions(
+    ) {
+        suspend fun subscriptions(
             groupId: Long,
             outdatedThreshold: OffsetDateTime
-        ): Flowable<List<SubscriptionEntity>> {
+        ): List<SubscriptionEntity> {
             val outdated = when (groupId) {
                 FeedGroupEntity.GROUP_ALL_ID -> feedDatabaseManager.outdatedSubscriptions(
                     outdatedThreshold
@@ -100,12 +98,10 @@ class FeedLoadManager(private val context: Context) {
             }
             // A subscription of a service the app no longer has cannot be loaded. Leave it out,
             // or every refresh would report it as an error.
-            return outdated.map { subscriptions ->
-                subscriptions.filter { ServiceHelper.hasService(it.serviceId) }
-            }
+            return outdated.filter { ServiceHelper.hasService(it.serviceId) }
         }
 
-        override fun fetch(
+        fun fetch(
             subscriptionEntity: SubscriptionEntity,
             useFeedExtractor: Boolean
         ): FeedUpdateInfo {
@@ -199,51 +195,51 @@ class FeedLoadManager(private val context: Context) {
             }
         }
 
-        override fun trim() {
+        fun trim() {
             feedDatabaseManager.removeOrphansOrOlderStreams()
         }
 
-        override fun storeBatch(list: List<Notification<FeedUpdateInfo>>): List<Throwable> {
-            val errors = ArrayList<Throwable>()
-            feedDatabaseManager.database().runInTransaction {
-                for (notification in list) {
-                    when {
-                        notification.isOnNext -> {
-                            val info = notification.value!!
-
-                            notification.value!!.newStreams = filterNewStreams(info.streams)
-
-                            feedDatabaseManager.upsertAll(info.uid, info.streams)
-                            subscriptionManager.updateFromInfo(info)
-
-                            if (info.errors.isNotEmpty()) {
-                                errors.addAll(
-                                    info.errors.map {
-                                        FeedRefresh.RequestException(
-                                            info.uid,
-                                            info.serviceId,
-                                            info.url,
-                                            it
-                                        )
-                                    }
-                                )
-                                feedDatabaseManager.markAsOutdated(info.uid)
-                            }
-                        }
-
-                        notification.isOnError -> {
-                            val error = notification.error
-                            errors.add(error!!)
-
-                            if (error is FeedRefresh.RequestException) {
-                                feedDatabaseManager.markAsOutdated(error.subscriptionId)
-                            }
-                        }
-                    }
-                }
-            }
-            return errors
+        suspend fun persist(
+            subscription: SubscriptionEntity,
+            result: Result<FeedUpdateInfo>,
+            notify: (suspend (FeedNotificationInfo) -> Unit)? = null
+        ): List<Throwable> = withContext(NonCancellable + Dispatchers.IO) {
+            val stored = storeSubscription(subscription, result, includeNotification = notify != null)
+            // Finish publishing this commit's alerts if WorkManager stops the run
+            // while the transaction or its notification callback is in flight.
+            stored.notification?.let { notify?.invoke(it) }
+            stored.errors
         }
+
+        private fun storeSubscription(
+            subscription: SubscriptionEntity,
+            result: Result<FeedUpdateInfo>,
+            includeNotification: Boolean
+        ): FeedRefresh.Persistence = feedDatabaseManager.database().runInTransaction(
+            Callable {
+                // A channel can be removed while extraction is in flight.
+                if (!subscriptionManager.subscriptionTable().exists(subscription.uid, subscription.serviceId, subscription.url)) {
+                    return@Callable FeedRefresh.Persistence(null, emptyList())
+                }
+                val info = result.getOrNull()
+                if (info == null) {
+                    feedDatabaseManager.markAsOutdated(subscription.uid)
+                    return@Callable FeedRefresh.Persistence(null, listOf(result.exceptionOrNull()!!))
+                }
+                val newStreams = if (includeNotification) filterNewStreams(info.streams) else emptyList()
+                feedDatabaseManager.upsertAll(info.uid, info.streams)
+                subscriptionManager.updateFromInfo(info)
+                if (info.errors.isNotEmpty()) {
+                    feedDatabaseManager.markAsOutdated(info.uid)
+                }
+                FeedRefresh.Persistence(
+                    newStreams.takeIf { it.isNotEmpty() }?.let {
+                        FeedNotificationInfo(info.name, info.avatarUrl, info.url, info.serviceId, it)
+                    },
+                    info.errors.map { FeedRefresh.RequestException(info.uid, info.serviceId, info.url, it) }
+                )
+            }
+        )
 
         private fun filterNewStreams(list: List<StreamInfoItem>): List<StreamInfoItem> {
             return list.filter {
@@ -260,6 +256,8 @@ class FeedLoadManager(private val context: Context) {
     }
 
     companion object {
+        private val refreshLock = Mutex()
+
         /** Select subscriptions with enabled new-stream notifications. */
         const val GROUP_NOTIFICATION_ENABLED = -2L
     }
