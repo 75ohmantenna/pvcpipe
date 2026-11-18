@@ -355,16 +355,19 @@ own installed test package and document provider authority.
 
 For a disposable upgrade target, add
 `--legacy-backup app/src/test/resources/legacy/0.2.8/backup.zip` to the restore
-driver invocation. This exercises the system picker and compares the imported
-library, settings and retained downloads. On the baseline build, the Android
-storage-budget failure can stop the import during inspection. Use the
-[Phase 1 record](verification/2026-11-18-phase-1.md) for the affected images,
-the independent activation checks and the populated direct-update targets.
+driver invocation. Run the default cases to exercise both restore choices and
+the activation and rollback checkpoints. The driver checks the selected
+document URI, the new main process and its restored data before starting
+instrumentation again. The frozen archive supplies the expected library and
+preferences. Four download files in the debug installation serve as controls.
+Pass `--release-apk` on a userdebug AVD to exercise the installed shrunk
+release through its own system picker and verify its library and preferences.
 
-To replay the activation checks on a fresh, explicitly selected disposable
-AVD, add the following arguments to the restore driver along with its serial,
-AVD name, matching installed APKs, new output directory and
-`--allow-disposable`.
+The original 0.2.8 build failed during storage inspection on both baseline
+images. To reproduce its independent activation checks, use the APKs and
+harness from the [Phase 1 record](verification/2026-11-18-phase-1.md) on a
+fresh disposable AVD. Supply its serial, AVD name, matching installed APKs,
+new output directory, `--allow-disposable` and these arguments.
 
 ```sh
 --test-storage-budget \
@@ -373,11 +376,10 @@ AVD name, matching installed APKs, new output directory and
 --legacy-backup app/src/test/resources/legacy/0.2.8/backup.zip
 ```
 
-This measures space using `File.usableSpace` in test staging. The restarted
-application performs activation. On a userdebug AVD the optional `--release-apk`
-also verifies a matching installed release and activates a copy of the synthetic
-transaction under that release's application ID. Run the stock inspector
-separately with `--cases staged-db` and default storage policy.
+In that historical run the fixture measured space with `File.usableSpace`
+during staging. The restarted app performed activation. For the signed
+release the fixture transferred a copy of the staged transaction into the
+disposable release installation.
 
 Some suites require host nonce files and explicit disposable arguments. Running
 all instrumentation without their preparation can skip or fail them. Preserve

@@ -44,7 +44,8 @@ translation pass in November 2026.
 
 - The [0.2.8 upgrade baseline](verification/2026-11-18-phase-1.md) records the
   Phase 1 host and emulator results, fixture provenance and physical evidence.
-
+- The [Android restore follow-up](verification/2026-11-18-restore-space.md)
+  records the storage correction and verification through the system picker.
 - The [November action plan and verification notes](https://github.com/75ohmantenna/pvcpipe/blob/e7cb3f6b25b55cc47b2b409e9b2f621fe9e311bb/docs/README.md)
   preserve the completed findings, test counts and limits for the tested builds.
 - The [October documentation audit](https://github.com/75ohmantenna/pvcpipe/blob/d9f00de9f26353e0f0d6a4bf68c2a4c2f5a678d2/docs/documentation-alignment.md)
