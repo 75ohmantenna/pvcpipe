@@ -196,7 +196,7 @@ private fun FilterGroups(options: FilterOptions, chipStyle: Boolean, select: (In
                         Text(
                             stringResource(option.item.stringResId),
                             Modifier.fillMaxWidth().padding(top = 8.dp),
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleSmall
                         )
                     } else {
                         FilterChip(

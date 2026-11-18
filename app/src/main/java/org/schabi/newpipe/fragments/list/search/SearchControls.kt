@@ -169,7 +169,7 @@ internal class SearchControls(
 
         Column(
             Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-                .semantics { testTagsAsResourceId = true },
+                .semantics { testTagsAsResourceId = true }
         ) {
             Row(
                 Modifier.widthIn(max = 840.dp).fillMaxWidth().align(Alignment.CenterHorizontally)
@@ -317,7 +317,7 @@ internal class SearchControls(
             }) {
                 Icon(
                     painterResource(R.drawable.ic_search_add),
-                    stringResource(R.string.insert_search_suggestion, item.query),
+                    stringResource(R.string.insert_search_suggestion, item.query)
                 )
             }
         }

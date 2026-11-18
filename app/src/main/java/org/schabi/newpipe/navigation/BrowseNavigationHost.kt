@@ -32,6 +32,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
+import kotlin.reflect.typeOf
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import org.schabi.newpipe.MainActivity
@@ -51,9 +54,6 @@ import org.schabi.newpipe.local.feed.FeedFragment
 import org.schabi.newpipe.local.library.LibraryFragment
 import org.schabi.newpipe.local.subscription.SubscriptionFragment
 import org.schabi.newpipe.local.subscription.SubscriptionsImportFragment
-import java.lang.ref.WeakReference
-import java.util.WeakHashMap
-import kotlin.reflect.typeOf
 
 /**
  * Owns browsing routes. The activity receives system Back so its player and compatibility
@@ -63,7 +63,7 @@ import kotlin.reflect.typeOf
 class BrowseNavigationHost(
     private val activity: MainActivity,
     private val view: ComposeView,
-    private val destinationChanged: Runnable,
+    private val destinationChanged: Runnable
 ) {
     private val fragments = activity.supportFragmentManager
     private val pending = ArrayDeque<(NavHostController) -> Unit>()
@@ -117,7 +117,7 @@ class BrowseNavigationHost(
                     navController = navController,
                     startDestination = BrowseAnchor,
                     enterTransition = { EnterTransition.None },
-                    exitTransition = { ExitTransition.None },
+                    exitTransition = { ExitTransition.None }
                 ) {
                     composable<BrowseAnchor> {
                         LaunchedEffect(navController) {
@@ -167,14 +167,18 @@ class BrowseNavigationHost(
         when (destination) {
             BrowseDestination.Home, BrowseDestination.Library,
             is BrowseDestination.Search -> navigateRoot(nav, destination)
+
             BrowseDestination.Bookmarks -> navigateRoot(nav, BrowseDestination.Library)
+
             BrowseDestination.Downloads, is BrowseDestination.Stream ->
                 error("The activity handles $destination outside the browse host")
+
             is BrowseDestination.Feed -> if (destination.groupId == FeedGroupEntity.GROUP_ALL_ID) {
                 navigateRoot(nav, destination)
             } else {
                 navigateWithinRoot(nav, destination)
             }
+
             else -> navigateWithinRoot(nav, destination)
         }
     }
@@ -187,7 +191,7 @@ class BrowseNavigationHost(
     private fun navigateRoot(
         nav: NavHostController,
         destination: BrowseDestination,
-        restore: Boolean = false,
+        restore: Boolean = false
     ) {
         val root = checkNotNull(destination.root())
         val current = currentDestination
@@ -235,9 +239,8 @@ class BrowseNavigationHost(
         }
     } == true
 
-    fun popToSearch(): Boolean =
-        currentDestination is BrowseDestination.Search ||
-            controller?.popBackStack<BrowseDestination.Search>(inclusive = false) == true
+    fun popToSearch(): Boolean = currentDestination is BrowseDestination.Search ||
+        controller?.popBackStack<BrowseDestination.Search>(inclusive = false) == true
 
     fun openCommentReplies(comment: CommentsInfoItem) = dispatch { nav ->
         closeCommentReplies()
@@ -354,46 +357,56 @@ class BrowseNavigationHost(
         destinationChanged.run()
     }
 
-    private fun createCompatibilityFragment(entry: NavBackStackEntry): Fragment? =
-        when (val destination = entry.browseDestination()) {
-            BrowseDestination.Home -> MainFragment()
-            BrowseDestination.Library, BrowseDestination.Bookmarks -> LibraryFragment()
-            BrowseDestination.Subscriptions -> SubscriptionFragment()
-            BrowseDestination.History -> LibraryFragment.forHistory()
-            is BrowseDestination.Search -> withAvailableService(destination.serviceId) {
-                SearchFragment.getInstance(destination.serviceId, destination.query)
-            }
-            is BrowseDestination.Feed -> FeedFragment.newInstance(destination.groupId, destination.name)
-            is BrowseDestination.Kiosk -> withAvailableService(destination.serviceId) {
-                KioskFragment.getInstance(destination.serviceId, destination.kioskId)
-            }
-            is BrowseDestination.LocalPlaylist -> LibraryFragment.forPlaylist(
-                destination.playlistId,
-                destination.name.orEmpty(),
-            )
-            is BrowseDestination.ImportSubscriptions -> withAvailableService(destination.serviceId) {
-                SubscriptionsImportFragment.getInstance(destination.serviceId)
-            }
-            is BrowseDestination.Channel -> withAvailableService(destination.serviceId) {
-                ChannelFragment.getInstance(destination.serviceId, destination.url, destination.title)
-            }
-            is BrowseDestination.RemotePlaylist -> withAvailableService(destination.serviceId) {
-                PlaylistFragment.getInstance(destination.serviceId, destination.url, destination.title)
-            }
-            null -> if (entry.destination.hasRoute<Replies>()) {
-                entry.savedStateHandle.get<CommentsInfoItem>(PENDING_REPLY)?.let(::CommentRepliesFragment)
-            } else {
-                null
-            }
-            BrowseDestination.Downloads, is BrowseDestination.Stream -> null
+    private fun createCompatibilityFragment(entry: NavBackStackEntry): Fragment? = when (val destination = entry.browseDestination()) {
+        BrowseDestination.Home -> MainFragment()
+
+        BrowseDestination.Library, BrowseDestination.Bookmarks -> LibraryFragment()
+
+        BrowseDestination.Subscriptions -> SubscriptionFragment()
+
+        BrowseDestination.History -> LibraryFragment.forHistory()
+
+        is BrowseDestination.Search -> withAvailableService(destination.serviceId) {
+            SearchFragment.getInstance(destination.serviceId, destination.query)
         }
 
-    private inline fun withAvailableService(serviceId: Int, create: () -> Fragment): Fragment =
-        if (NewPipe.getServices().any { it.serviceId == serviceId }) {
-            create()
-        } else {
-            UnavailableServiceFragment.forService(serviceId)
+        is BrowseDestination.Feed -> FeedFragment.newInstance(destination.groupId, destination.name)
+
+        is BrowseDestination.Kiosk -> withAvailableService(destination.serviceId) {
+            KioskFragment.getInstance(destination.serviceId, destination.kioskId)
         }
+
+        is BrowseDestination.LocalPlaylist -> LibraryFragment.forPlaylist(
+            destination.playlistId,
+            destination.name.orEmpty()
+        )
+
+        is BrowseDestination.ImportSubscriptions -> withAvailableService(destination.serviceId) {
+            SubscriptionsImportFragment.getInstance(destination.serviceId)
+        }
+
+        is BrowseDestination.Channel -> withAvailableService(destination.serviceId) {
+            ChannelFragment.getInstance(destination.serviceId, destination.url, destination.title)
+        }
+
+        is BrowseDestination.RemotePlaylist -> withAvailableService(destination.serviceId) {
+            PlaylistFragment.getInstance(destination.serviceId, destination.url, destination.title)
+        }
+
+        null -> if (entry.destination.hasRoute<Replies>()) {
+            entry.savedStateHandle.get<CommentsInfoItem>(PENDING_REPLY)?.let(::CommentRepliesFragment)
+        } else {
+            null
+        }
+
+        BrowseDestination.Downloads, is BrowseDestination.Stream -> null
+    }
+
+    private inline fun withAvailableService(serviceId: Int, create: () -> Fragment): Fragment = if (NewPipe.getServices().any { it.serviceId == serviceId }) {
+        create()
+    } else {
+        UnavailableServiceFragment.forService(serviceId)
+    }
 
     private fun fragmentTag(entry: NavBackStackEntry) = FRAGMENT_PREFIX + entry.id
 
@@ -421,7 +434,7 @@ private enum class BrowseRoot(@get:IdRes val menuItem: Int) {
     HOME(R.id.browse_home),
     FEED(R.id.browse_feed),
     LIBRARY(R.id.browse_library),
-    SEARCH(R.id.browse_search),
+    SEARCH(R.id.browse_search)
 }
 
 private fun BrowseDestination.root(): BrowseRoot? = when (this) {
@@ -448,16 +461,18 @@ private fun NavBackStackEntry.browseDestination(): BrowseDestination? = when {
 }
 
 // AndroidX's nullable String NavType treats the literal text "null" as absent.
-private val nullableRouteTypes = mapOf(typeOf<String?>() to object : NavType<String?>(true) {
-    override fun put(bundle: Bundle, key: String, value: String?) = bundle.putString(key, value)
+private val nullableRouteTypes = mapOf(
+    typeOf<String?>() to object : NavType<String?>(true) {
+        override fun put(bundle: Bundle, key: String, value: String?) = bundle.putString(key, value)
 
-    override fun get(bundle: Bundle, key: String): String? = bundle.getString(key)
+        override fun get(bundle: Bundle, key: String): String? = bundle.getString(key)
 
-    override fun parseValue(value: String): String? = value.takeUnless { it == "-" }?.drop(1)
+        override fun parseValue(value: String): String? = value.takeUnless { it == "-" }?.drop(1)
 
-    override fun serializeAsValue(value: String?): String = if (value == null) {
-        "-"
-    } else {
-        Uri.encode("+$value")
+        override fun serializeAsValue(value: String?): String = if (value == null) {
+            "-"
+        } else {
+            Uri.encode("+$value")
+        }
     }
-})
+)

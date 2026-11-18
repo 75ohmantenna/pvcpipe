@@ -26,14 +26,14 @@ import org.schabi.newpipe.util.StateSaver
 
 internal data class LegacyBrowseEntry(
     val route: BrowseDestination?,
-    val fragment: Fragment,
+    val fragment: Fragment
 )
 
 /** Reads the old replace transactions in reverse and transfers each supported fragment snapshot. */
 internal fun adoptLegacyBrowseStack(
     manager: FragmentManager,
     classLoader: ClassLoader,
-    adopt: (List<LegacyBrowseEntry>) -> Unit,
+    adopt: (List<LegacyBrowseEntry>) -> Unit
 ) {
     val entries = mutableListOf<LegacyBrowseEntry>()
     val visited = mutableSetOf<Fragment>()
@@ -52,6 +52,7 @@ internal fun adoptLegacyBrowseStack(
                 val target = when {
                     serviceId != null && NewPipe.getServices().none { it.serviceId == serviceId } ->
                         UnavailableServiceFragment.forService(serviceId)
+
                     route != null || source is CommentRepliesFragment -> {
                         val savedState = manager.saveFragmentInstanceState(source)
                         manager.fragmentFactory.instantiate(classLoader, source.javaClass.name).apply {
@@ -59,6 +60,7 @@ internal fun adoptLegacyBrowseStack(
                             setInitialSavedState(savedState)
                         }
                     }
+
                     else -> null
                 }
                 if (target != null) {
@@ -77,43 +79,54 @@ private fun Fragment.legacyBrowseRoute(): BrowseDestination? {
     val fields = (this as? BaseFragment)?.legacyBrowseArguments ?: Bundle.EMPTY
     return when (this) {
         is MainFragment -> BrowseDestination.Home
+
         is SearchFragment -> BrowseDestination.Search(
             fields.getInt("serviceId$SEARCH_STATE"),
-            fields.getString("searchString$SEARCH_STATE").orEmpty(),
+            fields.getString("searchString$SEARCH_STATE").orEmpty()
         )
+
         is FeedFragment -> BrowseDestination.Feed(
             arguments?.getLong(FeedFragment.KEY_GROUP_ID, FeedGroupEntity.GROUP_ALL_ID)
                 ?: FeedGroupEntity.GROUP_ALL_ID,
-            arguments?.getString(FeedFragment.KEY_GROUP_NAME),
+            arguments?.getString(FeedFragment.KEY_GROUP_NAME)
         )
+
         is BookmarkFragment -> BrowseDestination.Library
+
         is StatisticsPlaylistFragment -> BrowseDestination.History
+
         is SubscriptionFragment -> BrowseDestination.Subscriptions
+
         is SubscriptionsImportFragment -> BrowseDestination.ImportSubscriptions(legacyServiceId)
+
         is LocalPlaylistFragment -> fields.takeIf { it.containsKey("playlistId$LOCAL_PLAYLIST_STATE") }
             ?.let {
                 BrowseDestination.LocalPlaylist(
                     it.getLong("playlistId$LOCAL_PLAYLIST_STATE"),
-                    it.getString("name$LOCAL_PLAYLIST_STATE"),
+                    it.getString("name$LOCAL_PLAYLIST_STATE")
                 )
             }
+
         is KioskFragment -> fields.getString("kioskId$KIOSK_STATE")?.let {
             BrowseDestination.Kiosk(fields.getInt("serviceId$LIST_INFO_STATE"), it)
         }
+
         is ChannelFragment -> fields.getString("url$CHANNEL_STATE")?.let {
             BrowseDestination.Channel(
                 fields.getInt("serviceId$CHANNEL_STATE"),
                 it,
-                fields.getString("name$CHANNEL_STATE").orEmpty(),
+                fields.getString("name$CHANNEL_STATE").orEmpty()
             )
         }
+
         is PlaylistFragment -> fields.getString("url$LIST_INFO_STATE")?.let {
             BrowseDestination.RemotePlaylist(
                 fields.getInt("serviceId$LIST_INFO_STATE"),
                 it,
-                fields.getString("name$LIST_INFO_STATE").orEmpty(),
+                fields.getString("name$LIST_INFO_STATE").orEmpty()
             )
         }
+
         else -> null
     }
 }

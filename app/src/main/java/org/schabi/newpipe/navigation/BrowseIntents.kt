@@ -31,21 +31,18 @@ object BrowseIntents {
 
     @JvmStatic
     @Throws(ExtractionException::class)
-    fun resolveLink(service: StreamingService, url: String): BrowseDestination.Link =
-        link(service.getLinkTypeByUrl(url), service.serviceId, url, "")
-            ?: throw ExtractionException("Url not known to service. service=$service url=$url")
+    fun resolveLink(service: StreamingService, url: String): BrowseDestination.Link = link(service.getLinkTypeByUrl(url), service.serviceId, url, "")
+        ?: throw ExtractionException("Url not known to service. service=$service url=$url")
 
     @JvmStatic
-    fun incomingUrl(intent: Intent): String? =
-        intent.dataString ?: incomingText(intent)?.let(UrlFinder::firstUrlFromInput)
+    fun incomingUrl(intent: Intent): String? = intent.dataString ?: incomingText(intent)?.let(UrlFinder::firstUrlFromInput)
 
     @JvmStatic
-    fun incomingText(intent: Intent): String? =
-        intent.getStringExtra(Intent.EXTRA_TEXT) ?: if (intent.action == MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) {
-            intent.getStringExtra(SearchManager.QUERY)
-        } else {
-            null
-        }
+    fun incomingText(intent: Intent): String? = intent.getStringExtra(Intent.EXTRA_TEXT) ?: if (intent.action == MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) {
+        intent.getStringExtra(SearchManager.QUERY)
+    } else {
+        null
+    }
 
     @JvmStatic
     fun decode(context: Context, intent: Intent): BrowseDestination {
@@ -63,7 +60,7 @@ object BrowseIntents {
         if (intent.hasExtra(KEY_OPEN_SEARCH)) {
             return BrowseDestination.Search(
                 ServiceHelper.existingOrSelected(context, serviceId),
-                intent.getStringExtra(KEY_SEARCH_STRING).orEmpty(),
+                intent.getStringExtra(KEY_SEARCH_STRING).orEmpty()
             )
         }
         return when (intent.action) {
@@ -75,26 +72,22 @@ object BrowseIntents {
     }
 
     @JvmStatic
-    fun searchIntent(context: Context, serviceId: Int, query: String?): Intent =
-        Intent(context, MainActivity::class.java)
-            .putExtra(KEY_SERVICE_ID, serviceId)
-            .putExtra(KEY_SEARCH_STRING, query)
-            .putExtra(KEY_OPEN_SEARCH, true)
+    fun searchIntent(context: Context, serviceId: Int, query: String?): Intent = Intent(context, MainActivity::class.java)
+        .putExtra(KEY_SERVICE_ID, serviceId)
+        .putExtra(KEY_SEARCH_STRING, query)
+        .putExtra(KEY_OPEN_SEARCH, true)
 
     @JvmStatic
-    fun isRootShortcut(intent: Intent): Boolean =
-        intent.action == OPEN_SEARCH || intent.action == OPEN_FEED
+    fun isRootShortcut(intent: Intent): Boolean = intent.action == OPEN_SEARCH || intent.action == OPEN_FEED
 
     @JvmStatic
-    fun shortcutSearchIntent(context: Context): Intent =
-        Intent(OPEN_SEARCH, null, context, MainActivity::class.java)
+    fun shortcutSearchIntent(context: Context): Intent = Intent(OPEN_SEARCH, null, context, MainActivity::class.java)
 
     @JvmStatic
     fun feedIntent(context: Context): Intent = Intent(OPEN_FEED, null, context, MainActivity::class.java)
 
     @JvmStatic
-    fun downloadsIntent(context: Context): Intent =
-        Intent(OPEN_DOWNLOADS, null, context, MainActivity::class.java)
+    fun downloadsIntent(context: Context): Intent = Intent(OPEN_DOWNLOADS, null, context, MainActivity::class.java)
 
     @JvmStatic
     fun linkIntent(context: Context, destination: BrowseDestination.Link): Intent {
@@ -112,11 +105,10 @@ object BrowseIntents {
         is BrowseDestination.Stream -> LinkType.STREAM
     }
 
-    private fun link(type: LinkType, serviceId: Int, url: String, title: String): BrowseDestination.Link? =
-        when (type) {
-            LinkType.CHANNEL -> BrowseDestination.Channel(serviceId, url, title)
-            LinkType.PLAYLIST -> BrowseDestination.RemotePlaylist(serviceId, url, title)
-            LinkType.STREAM -> BrowseDestination.Stream(serviceId, url, title)
-            LinkType.NONE -> null
-        }
+    private fun link(type: LinkType, serviceId: Int, url: String, title: String): BrowseDestination.Link? = when (type) {
+        LinkType.CHANNEL -> BrowseDestination.Channel(serviceId, url, title)
+        LinkType.PLAYLIST -> BrowseDestination.RemotePlaylist(serviceId, url, title)
+        LinkType.STREAM -> BrowseDestination.Stream(serviceId, url, title)
+        LinkType.NONE -> null
+    }
 }

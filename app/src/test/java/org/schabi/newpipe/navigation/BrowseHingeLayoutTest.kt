@@ -40,7 +40,11 @@ class BrowseHingeLayoutTest {
     fun physicalHingeSelectsLargerSafePane() {
         val bars = Insets.of(36, 26, 12, 18)
         val padding = BrowseHingeLayout.viewportPadding(
-            1000, 600, Rect(490, 0, 510, 600), bars, rtl = false
+            1000,
+            600,
+            Rect(490, 0, 510, 600),
+            bars,
+            rtl = false
         )
 
         assertEquals(Insets.of(510, 0, 0, 0), padding)
@@ -50,7 +54,11 @@ class BrowseHingeLayoutTest {
     fun flatSeparatingCreaseUsesReadingOrderForEqualPanes() {
         val crease = Rect(500, 0, 500, 600)
         fun padding(rtl: Boolean) = BrowseHingeLayout.viewportPadding(
-            1000, 600, crease, Insets.NONE, rtl
+            1000,
+            600,
+            crease,
+            Insets.NONE,
+            rtl
         )
 
         assertEquals(Insets.of(0, 0, 500, 0), padding(rtl = false))
@@ -61,7 +69,11 @@ class BrowseHingeLayoutTest {
     fun tabletopKeepsTheShellOnOneSideOfTheHinge() {
         val bars = Insets.of(0, 80, 0, 20)
         val padding = BrowseHingeLayout.viewportPadding(
-            800, 1000, Rect(0, 480, 800, 520), bars, rtl = false
+            800,
+            1000,
+            Rect(0, 480, 800, 520),
+            bars,
+            rtl = false
         )
         assertEquals(Insets.of(0, 520, 0, 0), padding)
     }
@@ -69,7 +81,11 @@ class BrowseHingeLayoutTest {
     @Test
     fun ignoresFeatureOutsideTheAvailableWindow() {
         val padding = BrowseHingeLayout.viewportPadding(
-            500, 600, Rect(0, 0, 14, 600), Insets.of(20, 0, 0, 0), rtl = false
+            500,
+            600,
+            Rect(0, 0, 14, 600),
+            Insets.of(20, 0, 0, 0),
+            rtl = false
         )
         assertEquals(Insets.NONE, padding)
     }

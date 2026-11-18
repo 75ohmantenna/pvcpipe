@@ -30,10 +30,9 @@ object BrowseHingeLayout {
         }
     }
 
-    internal fun hingeBounds(info: WindowLayoutInfo): Rect? =
-        info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull {
-            it.isSeparating || it.occlusionType == FoldingFeature.OcclusionType.FULL
-        }?.bounds?.let(::Rect)
+    internal fun hingeBounds(info: WindowLayoutInfo): Rect? = info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull {
+        it.isSeparating || it.occlusionType == FoldingFeature.OcclusionType.FULL
+    }?.bounds?.let(::Rect)
 
     /** Convert the feature's window-relative position into the shell's layout coordinates. */
     @JvmStatic
@@ -62,23 +61,33 @@ object BrowseHingeLayout {
         if (hinge.height() >= hinge.width()) {
             if (hinge.bottom <= safeInsets.top || hinge.top >= safeBottom ||
                 hinge.right <= safeInsets.left || hinge.left >= safeRight
-            ) return Insets.NONE
+            ) {
+                return Insets.NONE
+            }
             val leftWidth = hinge.left - safeInsets.left
             val rightWidth = safeRight - hinge.right
             if (leftWidth <= 0 && rightWidth <= 0) return Insets.NONE
             val leftPane = leftWidth > rightWidth || (leftWidth == rightWidth && !rtl)
-            return if (leftPane) Insets.of(0, 0, width - hinge.left, 0)
-            else Insets.of(hinge.right, 0, 0, 0)
+            return if (leftPane) {
+                Insets.of(0, 0, width - hinge.left, 0)
+            } else {
+                Insets.of(hinge.right, 0, 0, 0)
+            }
         }
 
         if (hinge.right <= safeInsets.left || hinge.left >= safeRight ||
             hinge.bottom <= safeInsets.top || hinge.top >= safeBottom
-        ) return Insets.NONE
+        ) {
+            return Insets.NONE
+        }
         val topHeight = hinge.top - safeInsets.top
         val bottomHeight = safeBottom - hinge.bottom
         if (topHeight <= 0 && bottomHeight <= 0) return Insets.NONE
-        return if (topHeight >= bottomHeight) Insets.of(0, 0, 0, height - hinge.top)
-        else Insets.of(0, hinge.bottom, 0, 0)
+        return if (topHeight >= bottomHeight) {
+            Insets.of(0, 0, 0, height - hinge.top)
+        } else {
+            Insets.of(0, hinge.bottom, 0, 0)
+        }
     }
 
     /** Use both panes only if the Library list and editor fit without spanning the hinge. */
@@ -94,13 +103,19 @@ object BrowseHingeLayout {
         val hinge = root.toLocalBounds(windowBounds)
         if (hinge.height() <= hinge.width() ||
             hinge.bottom <= safeInsets.top || hinge.top >= root.height - safeInsets.bottom
-        ) return null
+        ) {
+            return null
+        }
 
         val rtl = root.layoutDirection == View.LAYOUT_DIRECTION_RTL
         val contentLeft = safeInsets.left + if (rtl) 0 else railWidthPx
         val contentRight = root.width - safeInsets.right - if (rtl) railWidthPx else 0
         val panes = libraryPaneWidths(
-            contentRight - contentLeft, hinge.left - contentLeft, hinge.right - contentLeft, density, rtl
+            contentRight - contentLeft,
+            hinge.left - contentLeft,
+            hinge.right - contentLeft,
+            density,
+            rtl
         )
         return if (panes == null) null else Rect(windowBounds)
     }
