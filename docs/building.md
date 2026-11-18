@@ -52,8 +52,17 @@ publishing step. This repository declares no publication workflow.
 
 ```sh
 ./gradlew :app:assembleDebug   # debug APK
-make ci                        # every check below, then both APKs
+make ci-bootstrap             # first run with an unpopulated Gradle cache
+make ci                       # offline host gate, including both APKs
 ```
+
+`make ci-bootstrap` runs the same stages with Gradle dependency downloads
+enabled. Install the JDKs listed above and provision the Android SDK platform
+and Build Tools for this build first. Use the same Gradle user home for
+subsequent runs so the wrapper distribution, plugins, dependencies and host
+tools are available offline. The wrapper provisions Gradle before Gradle can
+process `--offline`. The Gradle-managed Robolectric SDK jars are copied to
+`app/build/robolectric-sdk/` and used through Robolectric's local resolver.
 
 `make ci` verifies the converter and checks recorded fixtures for known
 captured identifiers. It runs the two named Python suites. The deletion-driver
@@ -62,25 +71,26 @@ without ADB.
 
 The remaining stages run in order and stop on failure. They cover static
 and build-logic checks, JVM tests, Android lint, debug assembly and release
-assembly. Each invocation uses `--no-daemon` to release compiler and lint memory
-between stages.
+assembly. Each invocation uses `--offline --no-daemon --no-continue
+--no-parallel --max-workers=1` to use cached dependencies, fail fast and release
+compiler and lint memory between stages. Ordinary builds use worker and memory
+defaults from `gradle.properties`, with user-home properties taking precedence.
 
-`make ci` sets `--max-workers=1` on each Gradle invocation. Ordinary builds
-use the worker and memory defaults in `gradle.properties`, with user-home
-properties taking precedence. The gate also uses the configured heap and
-metaspace settings.
-
-| Task | What it does |
+| Stage | Gradle tasks and coverage |
 | --- | --- |
-| `:buildSrc:test` | version-code monotonicity and Android upper-bound regressions |
-| `:app:runCheckstyle` | Checkstyle over every Java file under `app/src/` |
-| `:app:runKtlint` | ktlint over the app's Kotlin, with the rules in `.editorconfig` |
-| `:app:checkDependenciesOrder` | fails if a section of `gradle/libs.versions.toml` is not in alphabetical order |
-| `:app:lintDebug` | Android lint |
-| `:app:testDebugUnitTest` | the app's unit tests |
-| `:pvcpipe-extractor:extractor:checkstyleMain` | the extractor's main-source Checkstyle |
-| `:pvcpipe-extractor:extractor:forkCiTest` | the extractor's Checkstyle and its tests tagged `offline` |
-| `:app:assembleDebug`, `:app:assembleRelease` | both APKs |
+| `:buildSrc:test`, `:ciStaticChecks` | Version-code regressions, app Java and Kotlin style, app catalog ordering, and extractor main-source Checkstyle within its configured exclusions. |
+| `:ciJvmTests` | `:app:testDebugUnitTest` including the frozen restore and download fixtures, `:pvcpipe-extractor:extractor:forkCiTest` using recorded mocks, and the included build's `:timeago-generator:build` compiling its Java sources and assembling its JAR. The `timeago-parser` sources are compiled as part of `:extractor`. |
+| `:ciLint` | `:app:lintDebug` Android lint. |
+| `:ciAssembleDebug` | `:app:assembleDebug` for the debug APK. |
+| `:ciAssembleRelease` | `:app:assembleRelease` for the shrunk release APK. |
+
+Run the extractor checks through its own wrapper from the repository root.
+Omit `--offline` for the first run with an empty standalone dependency cache.
+
+```sh
+./pvcpipe-extractor/gradlew -p pvcpipe-extractor --offline --no-daemon \
+  --no-continue --no-parallel --max-workers=1 :extractor:forkCiTest :timeago-generator:build
+```
 
 Native libraries use legacy packaging (`useLegacyPackaging` in
 `app/build.gradle.kts`) so the installer extracts them. The HLS remuxer
@@ -115,8 +125,8 @@ and do not lower the version code. A debug APK signed on a different machine
 may use a different key. Do not uninstall a populated installation to bypass
 an identity or signature mismatch; follow the device-safety procedure below.
 
-`make ci` is the repository's local gate. Run it before pushing; it does not
-include instrumentation tests or live-network extractor tests.
+`make ci` is the repository's offline host gate before each phase exit and
+push. Instrumentation and live-network extractor tests run separately.
 
 ## Disposable physical-device verification
 
@@ -233,10 +243,9 @@ sign or publish an APK. Never label a debug-key APK as a production-signed relea
 
 ## Tests
 
-`make ci` runs the two offline Python suites above, build-logic and app JVM tests,
-offline extractor tests, style and
-dependency checks, lint and both APK builds. It does not run instrumentation or
-live-service tests. App tests can be filtered with
+`make ci` runs the two offline Python suites above, build-logic and app JVM
+tests, offline extractor tests, style and dependency checks, lint and both APK
+builds. App tests can be filtered with
 `./gradlew --no-daemon :app:testDebugUnitTest --tests '<pattern>'`.
 
 `./gradlew --no-daemon :pvcpipe-extractor:extractor:test` includes live-network

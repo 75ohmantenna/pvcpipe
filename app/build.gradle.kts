@@ -54,6 +54,28 @@ val releaseSigningProperties = providers.fileContents(releaseSigningFile).asText
     Properties().apply { load(it.reader()) }
 }
 
+// Keep SDK jars on the verified Gradle dependency path, including when tests run offline.
+// Use one configuration per API so Gradle selects each needed version of the same artifact.
+val robolectricRuntimeSdks = mapOf(
+    34 to "14-robolectric-10818077-i7",
+    35 to "15-robolectric-13954326-i7",
+    36 to "16-robolectric-13921718-i7"
+).map { (api, version) ->
+    val sdkArtifact = dependencies.create("org.robolectric:android-all-instrumented:$version")
+    val sdkDependencies = configurations.dependencyScope("robolectricSdk${api}Dependencies") {
+        dependencies.add(sdkArtifact)
+    }
+    configurations.resolvable("robolectricSdk$api") {
+        isTransitive = false
+        extendsFrom(sdkDependencies.get())
+    }.map { it.incoming.files }
+}
+val robolectricSdkDirectory = layout.buildDirectory.dir("robolectric-sdk")
+val syncRobolectricSdks by tasks.registering(Sync::class) {
+    from(robolectricRuntimeSdks)
+    into(robolectricSdkDirectory)
+}
+
 configure<ApplicationExtension> {
     compileSdk {
         version = release(37) {
@@ -147,6 +169,7 @@ configure<ApplicationExtension> {
         getByName("androidTest") {
             java.directories += "$projectDir/src/testShared/java"
             assets.directories += "$projectDir/schemas"
+            assets.directories += "$projectDir/src/test/resources/legacy"
         }
     }
 
@@ -157,6 +180,10 @@ configure<ApplicationExtension> {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
+            it.dependsOn(syncRobolectricSdks)
+            it.inputs.dir(robolectricSdkDirectory)
+            it.systemProperty("robolectric.dependency.dir", robolectricSdkDirectory.get().asFile.absolutePath)
+            it.systemProperty("robolectric.offline", "true")
             // Robolectric API 36 intercepts FileDescriptor through the JDK SharedSecrets API.
             it.jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED")
         }
@@ -169,7 +196,6 @@ configure<ApplicationExtension> {
     }
 
     packaging {
-            assets.directories += "$projectDir/src/test/resources/legacy"
         jniLibs {
             // PvcFromHlsRemuxer executes libffmpeg.so from nativeLibraryDir rather than a
             // writable app-data directory. Legacy packaging requests an extracted library;

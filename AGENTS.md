@@ -12,8 +12,11 @@
   `buildSrc/src/main/kotlin/PvcVersion.kt` computes and validates the Android code.
 - Read `app/build.gradle.kts` for SDK levels, application IDs, packaging and signing,
   and `settings.gradle.kts` for the bundled extractor's composite-build substitution.
-- `Makefile` defines the local gate. Run `make ci` before pushing. Follow the
-  device-test rules below when running instrumentation.
+- Run `make ci` as the offline host gate before every phase exit and push.
+  It runs the participating modules' checks, verifies dependency integrity and
+  runs the migration fixtures and screenshot comparisons as introduced.
+  Keep the stages serial and fail-fast, including both APK assemblies. Follow
+  the device-test rules below when running instrumentation.
 - `docs/README.md` separates current guides from dated observations. Historical
   failures and hardware results stay historical; add dated follow-ups rather
   than claiming older runs verify newer code.

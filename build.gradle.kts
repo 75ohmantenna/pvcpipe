@@ -24,3 +24,44 @@ plugins {
     alias(libs.plugins.jetbrains.kotlin.parcelize) apply false
     alias(libs.plugins.jetbrains.kotlinx.serialization) apply false
 }
+
+val extractorBuild = gradle.includedBuild("pvcpipe-extractor")
+
+tasks.register("ciStaticChecks") {
+    group = "verification"
+    description = "Runs application and extractor static checks."
+    dependsOn(
+        ":app:runCheckstyle",
+        ":app:runKtlint",
+        ":app:checkDependenciesOrder",
+        extractorBuild.task(":extractor:checkstyleMain")
+    )
+}
+
+tasks.register("ciJvmTests") {
+    group = "verification"
+    description = "Runs the application and offline extractor JVM tests and builds the timeago generator."
+    dependsOn(
+        ":app:testDebugUnitTest",
+        extractorBuild.task(":extractor:forkCiTest"),
+        extractorBuild.task(":timeago-generator:build")
+    )
+}
+
+tasks.register("ciLint") {
+    group = "verification"
+    description = "Runs Android lint on the debug application."
+    dependsOn(":app:lintDebug")
+}
+
+tasks.register("ciAssembleDebug") {
+    group = "verification"
+    description = "Assembles the debug application for host verification."
+    dependsOn(":app:assembleDebug")
+}
+
+tasks.register("ciAssembleRelease") {
+    group = "verification"
+    description = "Assembles the shrunk release application for host verification."
+    dependsOn(":app:assembleRelease")
+}
