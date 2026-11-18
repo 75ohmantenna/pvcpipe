@@ -22,7 +22,9 @@ from phase2_upgrade_validation import (
     BACKUP, BASELINE, CANDIDATE, CERTIFICATES, PREFERENCE_TYPES, ROOT, TABLES,
     Device, apk_identity, execute, require, sha256, typed_preference,
 )
-from restore_emulator_validation import BARE, Driver, FIXTURE_PACKAGE, PACKAGE, RELEASE_PACKAGE, TEST_PACKAGE
+from restore_emulator_validation import (
+    BARE, Driver, FIXTURE_PACKAGE, NORMAL, PACKAGE, RELEASE_PACKAGE, TEST_PACKAGE,
+)
 
 PORTS = {34: "emulator-5588", 37: "emulator-5590"}
 SERIALIZED_BACKUP = BACKUP.parent.parent / "v0.19.0/backup.zip"
@@ -62,6 +64,7 @@ class Journey(Driver):
 
     def __init__(self, args, clone):
         args.serial = clone.serial
+        args.test_storage_budget = False
         super().__init__(args)
         self.clone = clone
 
@@ -102,6 +105,7 @@ class Journey(Driver):
                        data=ElementTree.tostring(root, encoding="utf-8", xml_declaration=True))
         self.local_hashes = {name: sha256(self.private("shared_prefs/" + name).stdout)
                              for name in LOCAL_FILES}
+        self.event("local-test-fixtures", sha256=self.local_hashes)
 
     def verify_local_settings(self, label):
         nodes = self.preference_nodes(PACKAGE)
@@ -143,11 +147,24 @@ class Journey(Driver):
                     process.wait(timeout=10)
         self.start_main_activity("migration-resume", PACKAGE)
         self.await_production_restart("migration-resume", int(marker["pid"]), PACKAGE)
-        active = self.private("files/settings.preferences_pb").stdout
-        require(b"active/legacy_fixture_note" in active and b"staged/legacy_fixture_note" not in active,
-                "Cold startup did not publish the staged migration")
-        self.normal_test("migration-verify", MIGRATION, *args[2:], "-e", "phase3Phase", "verify")
-        self.event("migration-replayed", staged_sha256=sha256(staged), active_sha256=sha256(active))
+        self.verify_migration_replay(sha256(staged))
+
+    def verify_migration_replay(self, staged_sha256=None):
+        deadline = time.monotonic() + 90
+        while time.monotonic() < deadline:
+            active = self.private("files/settings.preferences_pb").stdout
+            published = b"active/legacy_fixture_note" in active
+            subsequent_write = b"staged/" in active or b"\x0a\x07pending" in active
+            self.event("verify-generation", active=published, pending=subsequent_write,
+                       sha256=sha256(active))
+            if published and not subsequent_write:
+                break
+            time.sleep(2)
+        else:
+            raise RuntimeError("Cold startup did not settle the staged migration")
+        self.normal_test("migration-verify", MIGRATION, "-e", "restoreDisposable", "true",
+                         "-e", "restoreNonce", self.nonce, "-e", "phase3Phase", "verify")
+        self.event("migration-replayed", staged_sha256=staged_sha256, active_sha256=sha256(active))
 
     def restore_checkpoints(self):
         self.clone.guard()
@@ -198,10 +215,27 @@ class Journey(Driver):
 
     def capture_opt_in(self):
         self.clone.guard()
-        self.find_setting("capture", "Logcat%sdumper", "Logcat dumper")
+        self.find_setting("capture", "dumper", "Logcat dumper")
         self.tap("text=/^Logcat dumper$/")
         self.await_preference(CAPTURE, "true")
         self.event("local-opt-in-edited", key=CAPTURE, value=True)
+
+    def report_checks(self):
+        self.clone.guard()
+        tests = [f"{REPORT}#{method}" for method in
+                 ("uncheckedShareUsesCurrentJsonAndHasNoAttachmentOrUriGrant",
+                  "copyUsesCurrentMarkdownAndNeverAttachesSelectedLog",
+                  "recreationResetsLogSelection", "newReportResetsLogSelectionAndUsesNewReportData")]
+        tests.append("org.schabi.newpipe.error.ErrorReportTest"
+                     "#acraSenderCreatesANewTimestampRatherThanUsingOriginalCrashDate")
+        result = self.clone.shell("am", "instrument", "-w", "-r", "-e", "class", ",".join(tests),
+                                  TEST_PACKAGE + "/" + NORMAL, timeout=540)
+        output = result.stdout.decode(errors="replace")
+        self.output.joinpath("report-consent.txt").write_text(output)
+        require(re.search(rf"^OK \({len(tests)} tests\)\s*$", output, re.MULTILINE)
+                and output.count("INSTRUMENTATION_STATUS_CODE: 0") == len(tests),
+                "Per-report consent tests did not pass")
+        self.event("test-pass", label="report-consent", tests=tests)
 
     def open_settings(self, case):
         self.clone.guard()
@@ -213,6 +247,48 @@ class Journey(Driver):
     @staticmethod
     def nodes(layout):
         return [node for window in layout for node in window.get("content", [])]
+
+    def tap(self, selector):
+        selectors = {"id": "resource-id", "desc": "content-desc", "text": "text"}
+        predicates = []
+        for clause in selector.split(","):
+            field, value = clause.split("=", 1)
+            if value.startswith("/"):
+                pattern, flags = value[1:].rsplit("/", 1)
+                pattern = re.compile(pattern, re.IGNORECASE if flags == "i" else 0)
+            else:
+                pattern = re.compile(re.escape(value) + "$")
+            predicates.append((selectors[field], pattern))
+        deadline = time.monotonic() + 60
+        scrolls = 0
+        while time.monotonic() < deadline:
+            path = self.output / f"tap-{self.cli_count:03d}.json"
+            result = self.android("layout", "--device", self.args.serial, "--flat",
+                                  "--output", path, check=False)
+            if result.returncode == 0:
+                windows = json.loads(path.read_text())
+                active = [window for window in windows if window.get("active") or window.get("focused")]
+                matches = [node for node in self.nodes(active or windows)
+                           if all(pattern.match(node.get(field) or "") for field, pattern in predicates)
+                           and not node.get("hidden", False) and not node.get("off-screen", False)]
+                if len(matches) == 1:
+                    center = re.findall(r"\d+", matches[0]["center"])
+                    self.clone.shell("input", "tap", *center)
+                    self.event("ui-tap", selector=selector, center=center)
+                    return
+                if not matches and selector.startswith("text=/^") and "\\.zip$/" in selector:
+                    lists = [node for node in self.nodes(active)
+                             if (node.get("resource-id") or "").endswith("documentsui:id/dir_list")]
+                    if len(lists) == 1 and scrolls < 4:
+                        left, top, right, bottom = map(int, re.findall(r"-?\d+", lists[0]["bounds"]))
+                        center = str((left + right) // 2)
+                        height = bottom - top
+                        self.clone.shell("input", "swipe", center, str(top + 4 * height // 5),
+                                         center, str(top + height // 3), "700")
+                        self.event("picker-scroll", selector=selector, bounds=lists[0]["bounds"])
+                        scrolls += 1
+            time.sleep(1)
+        raise RuntimeError(f"No unique visible UI node matched {selector}")
 
     def find_setting(self, case, query, result):
         self.open_settings(case)
@@ -227,8 +303,24 @@ class Journey(Driver):
             require(any("FOCUSED" in node.get("state", []) and
                         node.get("class") == "android.widget.EditText" for node in search),
                     "Settings query did not receive focus")
-        self.clone.shell("input", "text", query)
-        self.layout(case, "results")
+        typed = query.replace("%s", " ")
+        if self.clone.api >= 37:
+            self.android("input", "--device", self.args.serial, "text", typed,
+                         "class=android.widget.EditText,focused=true", "--wait", "20000")
+        else:
+            # A burst of injected key events can outpace Compose text updates on an emulated CPU.
+            for character in typed:
+                self.clone.shell("input", "text", "%s" if character == " " else character)
+                time.sleep(0.25)
+        for attempt in range(4):
+            label = "results" if attempt == 0 else f"results-settled-{attempt}"
+            results = self.nodes(self.layout(case, label))
+            if any(node.get("text") == typed and node.get("class") == "android.widget.EditText"
+                   for node in results):
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError(f"Search input did not contain the full query {typed!r}")
         self.tap("text=/^" + re.escape(result) + "$/")
 
     def require_exact_highlight(self, case, title):
@@ -290,13 +382,16 @@ class Journey(Driver):
                         for node in choices),
                     "Rollback dialog did not display the candidate's selected value")
         self.tap("text=/^" + re.escape(resolution) + "$/")
+        self.verify_resolution(resolution)
+        self.event("portable-setting-edited", label=label, key=RESOLUTION, value=resolution)
+
+    def verify_resolution(self, resolution):
         self.await_preference(RESOLUTION, resolution)
         # The unique active key and serialized value occur together in the preferences map.
         active_record = ("active/" + RESOLUTION).encode() + b"\x12" + bytes([len(resolution) + 2])
         active_record += b"\x2a" + bytes([len(resolution)]) + resolution.encode()
         require(active_record in self.private("files/settings.preferences_pb").stdout,
                 f"Active DataStore generation lacks {RESOLUTION}={resolution}")
-        self.event("portable-setting-edited", label=label, key=RESOLUTION, value=resolution)
 
     def await_preference(self, key, value):
         deadline = time.monotonic() + 20
@@ -366,6 +461,8 @@ class Journey(Driver):
 
     def restore(self, case, source, include_settings):
         self.clone.guard()
+        self.await_preference(CAPTURE, "true")
+        self.verify_local_settings(f"{case}-before")
         archive = self.output / f"{case}-{self.nonce}.zip"
         archive.write_bytes(source.read_bytes())
         uri = self.restore_archive_with_ui(case, archive, include_settings)
@@ -433,18 +530,18 @@ class Journey(Driver):
         packages = (RELEASE_PACKAGE, PACKAGE)
         identities = [apk_identity(self.args.build_tools, apk, package)
                       for package, apk in zip(packages, apks)]
-        for apk, identity in zip(apks, identities):
+        for identity in identities:
             require((identity["version_name"], identity["version_code"]) == version,
                     f"Unexpected {label} APK version")
             require(identity["target_sdk"] == 37 and
                     identity["min_sdk"] == (26 if version == BASELINE else 34),
                     f"Unexpected SDK bounds for {label} APK")
             package = identity["package"]
-            if installed is None:
-                self.clone.assert_apk(identity)
-                launch = None
-            else:
-                self.clone.assert_apk(installed[package])
+            self.clone.assert_apk(installed[package] if installed is not None else identity)
+        for apk, identity in zip(apks, identities):
+            package = identity["package"]
+            launch = None
+            if installed is not None:
                 self.clone.install(apk, identity)
                 if before_launch is not None and package == PACKAGE:
                     before_launch()
@@ -500,6 +597,11 @@ def verify_candidate(journey, phase2, original, completed):
     candidate = journey.install_stage("candidate", args.candidate, PHASE3, phase2,
                                       before_launch=stop_inside_migration)
     completed.append("cold-migration")
+    return candidate, exercise_candidate(journey, candidate, original, completed)
+
+
+def exercise_candidate(journey, candidate, original, completed):
+    clone = journey.clone
     with ZipFile(BACKUP) as archive:
         for package in candidate:
             require(clone.state(package, archive) == original[package],
@@ -509,20 +611,25 @@ def verify_candidate(journey, phase2, original, completed):
     journey.search()
     completed.append("localized-large-font-search")
     journey.capture_opt_in()
-    for method in ("uncheckedShareUsesCurrentJsonAndHasNoAttachmentOrUriGrant",
-                    "copyUsesCurrentMarkdownAndNeverAttachesSelectedLog",
-                   "recreationResetsLogSelection", "newReportResetsLogSelectionAndUsesNewReportData"):
-        journey.normal_test(method, f"{REPORT}#{method}")
-    journey.normal_test("acra-sender-timestamp",
-                        "org.schabi.newpipe.error.ErrorReportTest"
-                        "#acraSenderCreatesANewTimestampRatherThanUsingOriginalCrashDate")
+    journey.report_checks()
     completed.append("report-consent")
-    if args.acra_smoke:
-        journey.acra_helper()
-        completed.append("acra-helper")
+    return exercise_archives(journey, candidate, completed)
+
+
+def exercise_archives(journey, candidate, completed):
+    args = journey.args
     original_state = journey.snapshot(PACKAGE, "candidate-before-restore")
     journey.edit_resolution("candidate-before-export", "480p")
     archive = journey.export()
+    completed.append("production-export")
+    verified = restore_candidate(journey, candidate, archive, original_state, completed)
+    if args.acra_smoke:
+        journey.acra_helper()
+        completed.append("acra-helper")
+    return verified
+
+
+def restore_candidate(journey, candidate, archive, original_state, completed):
     journey.restore_checkpoints()
     completed.append("restore-process-death")
     journey.serialized_picker()
@@ -534,6 +641,11 @@ def verify_candidate(journey, phase2, original, completed):
     require(old == original_state,
             "Old backup altered library, typed settings or downloads")
     completed.append("old-picker")
+    return restore_modern_pickers(journey, candidate, archive, original_state, completed)
+
+
+def restore_modern_pickers(journey, candidate, archive, original_state, completed):
+    original_state["preferences"].pop(RESOLUTION, None)
     journey.restore("phase3-full", journey.archive_with_local_keys(archive), True)
     journey.await_preference(RESOLUTION, "480p")
     completed.append("new-picker-with-settings")
@@ -547,7 +659,7 @@ def verify_candidate(journey, phase2, original, completed):
     completed.append("new-picker-signed-release")
     verified = {package: journey.snapshot(package, f"candidate-final-{package}")
                 for package in candidate}
-    return candidate, verified
+    return verified
 
 
 def verify_rollback(journey, candidate, verified, completed):
@@ -557,11 +669,11 @@ def verify_rollback(journey, candidate, verified, completed):
         require(journey.snapshot(package, f"rollback-final-{package}") == verified[package],
                 f"Rollback changed candidate state for {package}")
     journey.await_preference(CAPTURE, "true")
-    journey.await_preference(RESOLUTION, "360p")
+    journey.verify_resolution("360p")
     journey.verify_local_settings("rollback")
     journey.edit_resolution("rollback-legacy-screen", "480p", previously_selected="360p")
     clone.launch(PACKAGE)
-    journey.await_preference(RESOLUTION, "480p")
+    journey.verify_resolution("480p")
     verified[PACKAGE]["preferences"][RESOLUTION] = "480p"
     require(journey.snapshot(PACKAGE, "rollback-after-legacy-edit") == verified[PACKAGE],
             "Legacy screen edit changed unrelated settings, library or downloads")
@@ -610,6 +722,10 @@ def main():
         parser.error("--candidate requires the verified 0.3.1 APK pair")
     if not (args.baseline_only or args.candidate_only) and not args.rollback:
         parser.error("--rollback requires the verified 0.3.2 APK pair")
+    for path in (*(args.baseline or []), *(args.phase2 or []), *(args.candidate or []),
+                 *(args.rollback or []), args.test_apk, args.fixture_apk):
+        if path is not None and not path.is_file():
+            parser.error(f"APK file is unavailable: {path}")
     require(re.fullmatch("[a-z0-9]{8,24}", args.run_id), "Invalid clone run ID")
     clone = Clone(args.api, args.run_id)
     clone.guard()
