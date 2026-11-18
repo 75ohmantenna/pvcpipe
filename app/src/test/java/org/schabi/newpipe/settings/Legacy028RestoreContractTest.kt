@@ -10,16 +10,15 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
-import android.os.Looper
 import androidx.preference.PreferenceManager
 import androidx.room.RoomDatabase
 import com.grack.nanojson.JsonParser
 import com.jakewharton.processphoenix.ProcessPhoenix
+import io.reactivex.rxjava3.schedulers.Schedulers
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.HexFormat
-import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -36,13 +35,13 @@ import org.junit.runner.RunWith
 import org.mockito.Mockito
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.SQLiteMode
-import org.robolectric.util.ReflectionHelpers
 import org.schabi.newpipe.NewPipeDatabase
 import org.schabi.newpipe.R
+import org.schabi.newpipe.settings.export.BackupDatabaseValidator
 import org.schabi.newpipe.settings.export.BackupFileLocator
+import org.schabi.newpipe.settings.export.ImportExportManager
 import org.schabi.newpipe.settings.export.PendingDatabaseRestore
 import org.schabi.newpipe.settings.export.PreferencesObjectInputStream
 import org.schabi.newpipe.settings.export.RestoreTransaction
@@ -68,9 +67,8 @@ class Legacy028RestoreContractTest {
     )
 
     @After
-    fun resetBackupWorkflow() {
+    fun closeSettings() {
         SettingsPreferences.closeForTest(RuntimeEnvironment.getApplication())
-        ReflectionHelpers.setStaticField(BackupRestore::class.java, "applicationInstance", null)
     }
 
     @Test
@@ -114,22 +112,35 @@ class Legacy028RestoreContractTest {
         Files.write(pending, pendingBytes)
 
         seedLiveLibrary(context, database)
-        val localSettings = mapOf("local_note" to "local before restore", "default_download_threads" to 13, "last_used_preferences_version" to 10)
-        assertTrue(
-            preferences.edit().clear()
-                .putString("local_note", "local before restore")
-                .putInt("default_download_threads", 13)
-                .putInt("last_used_preferences_version", 10).commit()
+        val browseHideLiveKey = context.getString(R.string.browse_hide_live_key)
+        val localSettings = mapOf(
+            "local_note" to "local before restore",
+            "default_download_threads" to 13,
+            "last_used_preferences_version" to 10,
+            context.getString(R.string.subscriptions_filter_service_key) to "0",
+            context.getString(R.string.subscriptions_sort_order_key) to "Manual",
+            context.getString(R.string.subscriptions_manual_order_key) to "11",
+            context.getString(R.string.library_history_sort_key) to true,
+            browseHideLiveKey to true
         )
+        ImportExportManager.replacePreferences(preferences, localSettings)
         SettingsPreferences.initialize(context)
-        val backups = BackupRestore.forApplication(context)
+        val scheduler = Schedulers.trampoline()
+        val backups = BackupRestore(
+            BackupOperations(scheduler),
+            ImportExportManager(BackupFileLocator(context), BackupDatabaseValidator(context)),
+            SettingsPreferences.get(context),
+            locationKey,
+            BackupRestore.AndroidPlatform(context),
+            scheduler
+        )
 
         val uri = Uri.fromFile(source.toFile())
-        val inspection = backups.inspect(uri).timeout(10, TimeUnit.SECONDS).blockingGet()
+        val inspection = backups.inspect(uri).blockingGet()
         assertTrue(inspection.readable())
         assertEquals(format, inspection.preferenceFormat())
         Mockito.mockStatic(ProcessPhoenix::class.java).use { phoenix ->
-            stageRestore(backups, inspection, choice)
+            backups.restore(inspection, choice).blockingAwait()
             phoenix.verify { ProcessPhoenix.triggerRebirth(context) }
         }
 
@@ -150,12 +161,16 @@ class Legacy028RestoreContractTest {
         SQLiteDatabase.openDatabase(database.toString(), null, SQLiteDatabase.OPEN_READWRITE).use { db ->
             db.execSQL("INSERT INTO search_history(service_id,search) VALUES(0, 'after activation')")
         }
-        assertTrue(SettingsPreferences.get(context).edit().putInt("default_download_threads", 19).putString("local_note", "after activation").commit())
-        activate(context, database)
-        assertEquals(
-            activatedSettings + mapOf("default_download_threads" to 19, "local_note" to "after activation"),
-            preferences.all
+        assertTrue(
+            SettingsPreferences.get(context).edit()
+                .putInt("default_download_threads", 19)
+                .putString("local_note", "after activation")
+                .putBoolean(browseHideLiveKey, false).commit()
         )
+        activate(context, database)
+        val editedSettings = activatedSettings + mapOf("default_download_threads" to 19, "local_note" to "after activation", browseHideLiveKey to false)
+        assertEquals(editedSettings, preferences.all)
+        assertEquals(editedSettings, SettingsPreferences.get(context).all)
         assertEquals(listOf(listOf("after activation")), rows(database, "SELECT search FROM search_history"))
         assertLibrary(database)
         assertDownloads(downloads, downloadBytes, pending, pendingBytes, media, mediaBytes)
@@ -211,15 +226,6 @@ class Legacy028RestoreContractTest {
         } finally {
             room.close()
         }
-    }
-
-    private fun stageRestore(backups: BackupRestore, inspection: BackupRestore.Inspection, choice: BackupRestore.RestoreChoice) {
-        val result = backups.restore(inspection, choice).test()
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        do {
-            shadowOf(Looper.getMainLooper()).idle()
-        } while (!result.await(10, TimeUnit.MILLISECONDS) && System.nanoTime() < deadline)
-        result.assertNoErrors().assertComplete()
     }
 
     private fun activate(context: Context, database: Path) {
