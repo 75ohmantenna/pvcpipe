@@ -18,6 +18,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
@@ -228,7 +229,7 @@ internal fun BrowseToolbarActions(
     activeService: Int,
     onSelectService: (Int) -> Unit,
     onSettings: () -> Unit,
-    iconTint: Color = Color.Unspecified
+    iconTint: Color = MaterialTheme.colorScheme.onSurface
 ) {
     val current = services.first { it.id == activeService }
     var expanded by remember { mutableStateOf(false) }
