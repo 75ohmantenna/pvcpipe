@@ -10,9 +10,9 @@ import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModelProvider;
-import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.R;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 /**
  * State the detail screen shares with the fragments in its pager: the "scroll only below player"
@@ -31,7 +31,7 @@ public final class DetailPagerViewModel extends AndroidViewModel {
 
     public DetailPagerViewModel(@NonNull final Application application) {
         super(application);
-        preferences = PreferenceManager.getDefaultSharedPreferences(application);
+        preferences = SettingsPreferences.get(application);
         scrollOnlyBelowPlayerKey =
                 application.getString(R.string.pvc_settings_scroll_only_below_player_key);
         publish(scrollOnlyBelowPlayer, readScrollOnlyBelowPlayer());

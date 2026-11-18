@@ -1,10 +1,10 @@
 package org.schabi.newpipe.local.feed.notifications
 
 import android.content.Context
-import androidx.preference.PreferenceManager
 import java.util.concurrent.TimeUnit
 import org.schabi.newpipe.R
 import org.schabi.newpipe.ktx.getStringSafe
+import org.schabi.newpipe.settings.SettingsPreferences
 
 /**
  * Information for the Scheduler which checks for new streams.
@@ -18,7 +18,7 @@ data class ScheduleOptions(
     companion object {
 
         fun from(context: Context): ScheduleOptions {
-            val preferences = PreferenceManager.getDefaultSharedPreferences(context)
+            val preferences = SettingsPreferences.get(context)
             return ScheduleOptions(
                 interval = TimeUnit.SECONDS.toMillis(
                     preferences.getStringSafe(

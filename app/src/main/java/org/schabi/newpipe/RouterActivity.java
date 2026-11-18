@@ -34,7 +34,6 @@ import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 import androidx.lifecycle.ViewModelProvider;
-import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.database.stream.model.StreamEntity;
 import org.schabi.newpipe.databinding.ListRadioIconItemBinding;
@@ -85,6 +84,7 @@ import io.reactivex.rxjava3.core.Observable;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 /**
  * Get the url from the intent and open it in the chosen preferred player.
@@ -337,8 +337,7 @@ public class RouterActivity extends AppCompatActivity {
     }
 
     protected void onSuccess() {
-        final SharedPreferences preferences = PreferenceManager
-                .getDefaultSharedPreferences(this);
+        final SharedPreferences preferences = SettingsPreferences.get(this);
 
         final ChoiceAvailabilityChecker choiceChecker = new ChoiceAvailabilityChecker(
                 getChoicesForService(currentService, currentLinkType),
@@ -451,7 +450,7 @@ public class RouterActivity extends AppCompatActivity {
     }
 
     private void showDialog(final List<AdapterChoiceItem> choices) {
-        final SharedPreferences preferences = PreferenceManager.getDefaultSharedPreferences(this);
+        final SharedPreferences preferences = SettingsPreferences.get(this);
 
         final Context themeWrapperContext = getThemeWrapperContext();
         final LayoutInflater layoutInflater = LayoutInflater.from(themeWrapperContext);
@@ -602,8 +601,7 @@ public class RouterActivity extends AppCompatActivity {
         } else {
             // LinkType.NONE is never present because it's filtered out before
             // channels and playlist can be played as they contain a list of videos
-            final SharedPreferences preferences = PreferenceManager
-                    .getDefaultSharedPreferences(this);
+            final SharedPreferences preferences = SettingsPreferences.get(this);
             final boolean isExtVideoEnabled = preferences.getBoolean(
                     getString(R.string.use_external_video_player_key), false);
             final boolean isExtAudioEnabled = preferences.getBoolean(
@@ -651,7 +649,7 @@ public class RouterActivity extends AppCompatActivity {
         final List<String> validChoicesList = Arrays.asList(getResources()
                 .getStringArray(R.array.preferred_open_action_values_list));
         if (validChoicesList.contains(selectedChoiceKey)) {
-            PreferenceManager.getDefaultSharedPreferences(this).edit()
+            SettingsPreferences.get(this).edit()
                     .putString(getString(
                             R.string.preferred_open_action_last_selected_key), selectedChoiceKey)
                     .apply();
@@ -692,7 +690,7 @@ public class RouterActivity extends AppCompatActivity {
     private boolean canHandleChoiceLikeShowInfo(final String selectedChoiceKey) {
         if (!selectedChoiceKey.equals(getString(R.string.video_player_key))
                 || !PlayerHelper.isAutoplayAllowedByUser(getThemeWrapperContext())
-                || PreferenceManager.getDefaultSharedPreferences(this).getBoolean(
+                || SettingsPreferences.get(this).getBoolean(
                         getString(R.string.use_external_video_player_key), false)) {
             return false;
         }
@@ -873,7 +871,7 @@ public class RouterActivity extends AppCompatActivity {
     private boolean playExternally(final String playerChoice, final StreamInfo info,
                                    final String videoPlayerKey,
                                    final String backgroundPlayerKey) {
-        final SharedPreferences preferences = PreferenceManager.getDefaultSharedPreferences(this);
+        final SharedPreferences preferences = SettingsPreferences.get(this);
         if (playerChoice.equals(backgroundPlayerKey) && preferences.getBoolean(
                 getString(R.string.use_external_audio_player_key), false)) {
             NavigationHelper.playOnExternalAudioPlayer(this, info);

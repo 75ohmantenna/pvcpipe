@@ -21,12 +21,12 @@ import android.webkit.CookieManager;
 import androidx.annotation.Dimension;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.App;
 import org.schabi.newpipe.R;
 
 import java.lang.reflect.Method;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 public final class DeviceUtils {
 
@@ -194,7 +194,7 @@ public final class DeviceUtils {
     }
 
     public static boolean isTablet(@NonNull final Context context) {
-        final String tabletModeSetting = PreferenceManager.getDefaultSharedPreferences(context)
+        final String tabletModeSetting = SettingsPreferences.get(context)
                 .getString(context.getString(R.string.tablet_mode_key), "");
 
         if (tabletModeSetting.equals(context.getString(R.string.tablet_mode_on_key))) {

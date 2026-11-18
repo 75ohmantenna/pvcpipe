@@ -13,6 +13,7 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.preference.Preference;
 
 import org.schabi.newpipe.R;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 public class SponsorBlockApiUrlPreference extends Preference {
     public SponsorBlockApiUrlPreference(final Context context, final AttributeSet attrs,
@@ -41,7 +42,7 @@ public class SponsorBlockApiUrlPreference extends Preference {
                 .inflate(R.layout.dialog_sponsor_block_api_url, null);
 
         final EditText editText = alertDialogView.findViewById(R.id.api_url_edit);
-        editText.setText(getSharedPreferences().getString(getKey(), null));
+        editText.setText(SettingsPreferences.get(getContext()).getString(getKey(), null));
         editText.setOnFocusChangeListener((v, hasFocus) -> editText.post(() -> {
             final InputMethodManager inputMethodManager = (InputMethodManager) getContext()
                     .getSystemService(Context.INPUT_METHOD_SERVICE);

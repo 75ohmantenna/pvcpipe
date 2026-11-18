@@ -10,7 +10,6 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
-import androidx.preference.PreferenceManager
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -22,6 +21,7 @@ import io.reactivex.rxjava3.schedulers.Schedulers
 import java.util.concurrent.ConcurrentHashMap
 import org.schabi.newpipe.R
 import org.schabi.newpipe.player.PlayerService
+import org.schabi.newpipe.settings.SettingsPreferences
 
 /** Media3 and legacy browsers share the existing catalog and caller policy. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -174,7 +174,7 @@ class SessionLibraryCallback(
         session: MediaSession,
         controllerInfo: MediaSession.ControllerInfo,
         intent: Intent
-    ): Boolean = PreferenceManager.getDefaultSharedPreferences(service).getBoolean(
+    ): Boolean = SettingsPreferences.get(service).getBoolean(
         service.getString(R.string.ignore_hardware_media_buttons_key),
         false
     )

@@ -19,7 +19,6 @@ import androidx.annotation.StringRes;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.math.MathUtils;
 import androidx.core.os.LocaleListCompat;
-import androidx.preference.PreferenceManager;
 
 import org.ocpsoft.prettytime.PrettyTime;
 import org.ocpsoft.prettytime.units.Decade;
@@ -39,6 +38,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Collectors;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 
 /*
@@ -101,7 +101,7 @@ public final class Localization {
     }
 
     public static ContentCountry getPreferredContentCountry(@NonNull final Context context) {
-        final String contentCountry = PreferenceManager.getDefaultSharedPreferences(context)
+        final String contentCountry = SettingsPreferences.get(context)
                 .getString(context.getString(R.string.content_country_key),
                         context.getString(R.string.default_localization_key));
         if (contentCountry.equals(context.getString(R.string.default_localization_key))) {
@@ -382,8 +382,7 @@ public final class Localization {
                                                @Nullable final String textual) {
         if (parsed == null) {
             return textual;
-        } else if (DEBUG && context != null && PreferenceManager
-                .getDefaultSharedPreferences(context)
+        } else if (DEBUG && context != null && SettingsPreferences.get(context)
                 .getBoolean(context.getString(R.string.show_original_time_ago_key), false)) {
             return relativeTime(parsed.offsetDateTime()) + " (" + textual + ")";
         } else {
@@ -393,7 +392,7 @@ public final class Localization {
 
     private static Locale getLocaleFromPrefs(@NonNull final Context context,
                                              @StringRes final int prefKey) {
-        final SharedPreferences sp = PreferenceManager.getDefaultSharedPreferences(context);
+        final SharedPreferences sp = SettingsPreferences.get(context);
         final String defaultKey = context.getString(R.string.default_localization_key);
         final String languageCode = sp.getString(context.getString(prefKey), defaultKey);
 
@@ -440,7 +439,7 @@ public final class Localization {
     // For reference, see
     // https://android-developers.googleblog.com/2022/11/per-app-language-preferences-part-1.html
     public static void migrateAppLanguageSettingIfNecessary(@NonNull final Context context) {
-        final SharedPreferences sp = PreferenceManager.getDefaultSharedPreferences(context);
+        final SharedPreferences sp = SettingsPreferences.get(context);
         final String appLanguageKey = context.getString(R.string.app_language_key);
         final String appLanguageValue = sp.getString(appLanguageKey, null);
         if (appLanguageValue != null) {

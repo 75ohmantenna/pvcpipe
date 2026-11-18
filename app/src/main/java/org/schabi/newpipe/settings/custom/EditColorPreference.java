@@ -11,6 +11,7 @@ import androidx.preference.Preference;
 import androidx.preference.PreferenceViewHolder;
 
 import org.schabi.newpipe.R;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 public class EditColorPreference extends EditTextPreference
         implements Preference.OnPreferenceChangeListener {
@@ -50,9 +51,7 @@ public class EditColorPreference extends EditTextPreference
         viewHolder = holder;
 
         final String colorStr =
-                getPreferenceManager()
-                        .getSharedPreferences()
-                        .getString(getKey(), null);
+                SettingsPreferences.get(getContext()).getString(getKey(), null);
 
         if (colorStr == null) {
             return;

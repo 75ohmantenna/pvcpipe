@@ -2,7 +2,6 @@ package org.schabi.newpipe.local.feed.service
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.preference.PreferenceManager
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
 import io.reactivex.rxjava3.core.Flowable
 import io.reactivex.rxjava3.core.Notification
@@ -20,6 +19,7 @@ import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.ktx.getStringSafe
 import org.schabi.newpipe.local.feed.FeedDatabaseManager
 import org.schabi.newpipe.local.subscription.SubscriptionManager
+import org.schabi.newpipe.settings.SettingsPreferences
 import org.schabi.newpipe.util.ChannelTabHelper
 import org.schabi.newpipe.util.ExtractorHelper.getChannelInfo
 import org.schabi.newpipe.util.ExtractorHelper.getChannelTab
@@ -42,7 +42,7 @@ class FeedLoadManager(private val context: Context) {
         ignoreOutdatedThreshold: Boolean = false,
         postEvent: (FeedEventManager.Event) -> Unit = {}
     ): FeedRefresh {
-        val defaultSharedPreferences = PreferenceManager.getDefaultSharedPreferences(context)
+        val defaultSharedPreferences = SettingsPreferences.get(context)
         val useFeedExtractor = defaultSharedPreferences.getBoolean(
             context.getString(R.string.feed_use_dedicated_fetch_method_key),
             false

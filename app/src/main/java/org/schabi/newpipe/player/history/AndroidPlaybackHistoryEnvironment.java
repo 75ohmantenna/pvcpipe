@@ -4,7 +4,6 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.Log;
 
-import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.MainActivity;
 import org.schabi.newpipe.R;
@@ -15,6 +14,7 @@ import org.schabi.newpipe.player.playqueue.PlayQueueItem;
 
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Maybe;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 /** Android preferences and the existing Room-backed stream-history implementation. */
 final class AndroidPlaybackHistoryEnvironment implements PlaybackHistory.Environment {
@@ -25,7 +25,7 @@ final class AndroidPlaybackHistoryEnvironment implements PlaybackHistory.Environ
 
     AndroidPlaybackHistoryEnvironment(final Context context) {
         records = new HistoryRecordManager(context);
-        preferences = PreferenceManager.getDefaultSharedPreferences(context);
+        preferences = SettingsPreferences.get(context);
         watchHistoryKey = context.getString(R.string.enable_watch_history_key);
     }
 

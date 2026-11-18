@@ -25,12 +25,12 @@ import java.util.Set;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
-import androidx.preference.PreferenceManager;
 import okhttp3.Dns;
 import okhttp3.HttpUrl;
 import okhttp3.Interceptor;
 import okhttp3.JavaNetCookieJar;
 import okhttp3.OkHttpClient;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 /** PVCPipe networking helpers for downloader configuration and custom-endpoint checks. */
 public final class PvcDownloaderImplUtils {
@@ -102,7 +102,7 @@ public final class PvcDownloaderImplUtils {
 
     public static void addOrRemoveInterceptors(final OkHttpClient.Builder builder) {
         final Context context = App.getInstance().getApplicationContext();
-        final SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(context);
+        final SharedPreferences settings = SettingsPreferences.get(context);
 
         addOrRemoveHostInterceptor(builder, context, settings);
         addOrRemoveRumbleCloudflareInterceptor(builder, context, settings);
@@ -356,7 +356,7 @@ public final class PvcDownloaderImplUtils {
     public static class Config implements SharedPreferences.OnSharedPreferenceChangeListener {
 
         public void registerOnChanged(@NonNull final Context context) {
-            PreferenceManager.getDefaultSharedPreferences(context)
+            SettingsPreferences.get(context)
                     .registerOnSharedPreferenceChangeListener(this);
         }
 
@@ -383,7 +383,7 @@ public final class PvcDownloaderImplUtils {
         }
 
         public void unregisterOnChanged(@NonNull final Context context) {
-            PreferenceManager.getDefaultSharedPreferences(context)
+            SettingsPreferences.get(context)
                     .unregisterOnSharedPreferenceChangeListener(this);
         }
     }

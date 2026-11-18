@@ -51,7 +51,6 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.fragment.app.Fragment;
-import androidx.preference.PreferenceManager;
 
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.PlaybackParameters;
@@ -118,6 +117,7 @@ import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.disposables.Disposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public final class VideoDetailFragment
@@ -625,7 +625,7 @@ public final class VideoDetailFragment
                         : View.GONE
         );
         binding.detailControlsCrashThePlayer.setVisibility(
-                DEBUG && PreferenceManager.getDefaultSharedPreferences(getContext())
+                DEBUG && SettingsPreferences.get(getContext())
                         .getBoolean(getString(R.string.show_crash_the_player_key), false)
                         ? View.VISIBLE
                         : View.GONE
@@ -879,7 +879,7 @@ public final class VideoDetailFragment
     }
 
     private void runWorker(final boolean forceLoad, final boolean addToBackStack) {
-        final SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(activity);
+        final SharedPreferences prefs = SettingsPreferences.get(activity);
         currentWorker = ExtractorHelper.getStreamInfo(serviceId, url, forceLoad)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
@@ -940,8 +940,7 @@ public final class VideoDetailFragment
     }
 
     private void openBackgroundPlayer(final boolean append) {
-        final boolean useExternalAudioPlayer = PreferenceManager
-                .getDefaultSharedPreferences(activity)
+        final boolean useExternalAudioPlayer = SettingsPreferences.get(activity)
                 .getBoolean(activity.getString(R.string.use_external_audio_player_key), false);
 
         toggleFullscreenIfInFullscreenMode();
@@ -1007,7 +1006,7 @@ public final class VideoDetailFragment
             onScreenRotationButtonClicked();
         }
 
-        if (PreferenceManager.getDefaultSharedPreferences(activity)
+        if (SettingsPreferences.get(activity)
                 .getBoolean(this.getString(R.string.use_external_video_player_key), false)) {
             ExternalStreamDialog.showVideo(activity, currentInfo, url,
                     stream -> startOnExternalPlayer(activity, currentInfo, stream));
@@ -1135,7 +1134,7 @@ public final class VideoDetailFragment
     }
 
     private boolean isExternalPlayerEnabled() {
-        return PreferenceManager.getDefaultSharedPreferences(requireContext())
+        return SettingsPreferences.get(requireContext())
                 .getBoolean(getString(R.string.use_external_video_player_key), false);
     }
 

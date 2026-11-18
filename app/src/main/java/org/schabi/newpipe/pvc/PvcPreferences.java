@@ -3,9 +3,9 @@ package org.schabi.newpipe.pvc;
 import android.content.Context;
 
 import androidx.annotation.NonNull;
-import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.R;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 /**
  * Reads PVCPipe's own settings.
@@ -22,7 +22,7 @@ public final class PvcPreferences {
      * of their own
      */
     public static boolean commentRepliesInSameWindow(@NonNull final Context context) {
-        return PreferenceManager.getDefaultSharedPreferences(context).getBoolean(
+        return SettingsPreferences.get(context).getBoolean(
                 context.getString(R.string.pvc_settings_comment_replies_same_window_key), false);
     }
 }

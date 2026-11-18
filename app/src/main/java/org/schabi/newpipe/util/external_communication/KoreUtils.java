@@ -8,10 +8,10 @@ import android.net.Uri;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
-import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.extractor.ServiceList;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 /**
  * Util class that provides methods which are related to the Kodi Media Center and its Kore app.
@@ -28,7 +28,7 @@ public final class KoreUtils {
     public static boolean shouldShowPlayWithKodi(@NonNull final Context context,
                                                  final int serviceId) {
         return isServiceSupportedByKore(serviceId)
-                && PreferenceManager.getDefaultSharedPreferences(context)
+                && SettingsPreferences.get(context)
                 .getBoolean(context.getString(R.string.show_play_with_kodi_key), false);
     }
 

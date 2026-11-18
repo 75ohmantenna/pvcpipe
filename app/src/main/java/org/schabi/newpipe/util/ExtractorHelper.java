@@ -32,7 +32,6 @@ import org.schabi.newpipe.extractor.search.filter.FilterItem;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.MainActivity;
 import org.schabi.newpipe.R;
@@ -62,6 +61,7 @@ import java.util.Locale;
 import io.reactivex.rxjava3.core.Maybe;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 public final class ExtractorHelper {
     private static final String TAG = ExtractorHelper.class.getSimpleName();
@@ -305,7 +305,7 @@ public final class ExtractorHelper {
                                               final CompositeDisposable disposables) {
         final Context context = metaInfoTextView.getContext();
         if (metaInfos == null || metaInfos.isEmpty()
-                || !PreferenceManager.getDefaultSharedPreferences(context).getBoolean(
+                || !SettingsPreferences.get(context).getBoolean(
                 context.getString(R.string.show_meta_info_key), true)) {
             metaInfoTextView.setVisibility(View.GONE);
             metaInfoSeparator.setVisibility(View.GONE);

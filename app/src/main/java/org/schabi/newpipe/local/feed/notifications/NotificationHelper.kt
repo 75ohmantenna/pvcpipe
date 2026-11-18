@@ -10,10 +10,10 @@ import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.getSystemService
-import androidx.preference.PreferenceManager
 import org.schabi.newpipe.R
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.local.feed.service.FeedNotificationInfo
+import org.schabi.newpipe.settings.SettingsPreferences
 import org.schabi.newpipe.util.NavigationHelper
 import org.schabi.newpipe.util.image.CoilHelper
 
@@ -151,7 +151,7 @@ class NotificationHelper(val context: Context) {
         @JvmStatic
         fun areNewStreamsNotificationsEnabled(context: Context): Boolean {
             return (
-                PreferenceManager.getDefaultSharedPreferences(context)
+                SettingsPreferences.get(context)
                     .getBoolean(context.getString(R.string.enable_streams_notifications), false) &&
                     areNotificationsEnabledOnDevice(context)
                 )

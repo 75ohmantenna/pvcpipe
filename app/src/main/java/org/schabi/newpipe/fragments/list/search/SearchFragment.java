@@ -35,7 +35,6 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.FragmentManager;
 import androidx.lifecycle.ViewModelProvider;
-import androidx.preference.PreferenceManager;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -88,6 +87,7 @@ import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.disposables.Disposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import io.reactivex.rxjava3.subjects.PublishSubject;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.InfoItemsPage<?>>
         implements BackPressable {
@@ -181,7 +181,7 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
         final App app = App.getInstance();
 
 
-        final String searchUi = PreferenceManager.getDefaultSharedPreferences(app)
+        final String searchUi = SettingsPreferences.get(app)
                 .getString(app.getString(R.string.search_filter_ui_key),
                         app.getString(R.string.search_filter_ui_value));
         if (app.getString(R.string.search_filter_ui_option_menu_legacy_key).equals(searchUi)) {
@@ -214,7 +214,7 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
     public void onAttach(@NonNull final Context context) {
         super.onAttach(context);
 
-        final SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(activity);
+        final SharedPreferences prefs = SettingsPreferences.get(activity);
         showLocalSuggestions = NewPipeSettings.showLocalSearchSuggestions(activity, prefs);
         showRemoteSuggestions = NewPipeSettings.showRemoteSearchSuggestions(activity, prefs);
 
@@ -1230,7 +1230,7 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
         final FragmentManager fragmentManager = getChildFragmentManager();
         final DialogFragment searchFilterUiDialog;
 
-        final String searchUi = PreferenceManager.getDefaultSharedPreferences(App.getInstance())
+        final String searchUi = SettingsPreferences.get(App.getInstance())
                 .getString(getString(R.string.search_filter_ui_key),
                         getString(R.string.search_filter_ui_value));
         if (getString(R.string.search_filter_ui_option_menu_style_key).equals(searchUi)) {

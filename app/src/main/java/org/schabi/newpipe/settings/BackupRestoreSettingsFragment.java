@@ -17,7 +17,6 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.preference.Preference;
-import androidx.preference.PreferenceManager;
 
 
 import org.schabi.newpipe.R;
@@ -29,6 +28,7 @@ import org.schabi.newpipe.streams.io.NoFileManagerSafeGuard;
 import org.schabi.newpipe.streams.io.StoredFileHelper;
 import org.schabi.newpipe.util.NavigationHelper;
 
+import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -105,10 +105,17 @@ public class BackupRestoreSettingsFragment extends BasePreferenceFragment {
             builder.setMessage(R.string.reset_all_settings);
             builder.setCancelable(true);
             builder.setPositiveButton(R.string.ok, (dialogInterface, i) -> {
-                // Clears the default shared preference values.
                 final SharedPreferences sharedPreferences =
-                        PreferenceManager.getDefaultSharedPreferences(requireContext());
-                sharedPreferences.edit().clear().apply();
+                        SettingsPreferences.get(requireContext());
+                try {
+                    if (!sharedPreferences.edit().clear().commit()) {
+                        throw new IOException("Unable to clear settings");
+                    }
+                    DeviceCredentials.clear(requireContext());
+                } catch (final IOException error) {
+                    showErrorSnackbar(error, "Resetting settings");
+                    return;
+                }
                 // Restarts the app
                 if (getActivity() == null) {
                     return;

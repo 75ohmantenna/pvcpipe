@@ -48,7 +48,6 @@ import androidx.annotation.StringRes;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.app.NotificationCompat;
 import androidx.core.os.HandlerCompat;
-import androidx.preference.PreferenceManager;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.RecyclerView.ViewHolder;
@@ -91,6 +90,7 @@ import us.shandian.giga.service.DownloadManagerService;
 import us.shandian.giga.ui.common.Deleter;
 import us.shandian.giga.ui.common.ProgressDrawable;
 import us.shandian.giga.util.Utility;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 public class MissionAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder>
         implements Handler.Callback {
@@ -381,7 +381,7 @@ public class MissionAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
     private void openFinishedMission(final DownloadManager.MissionItem item) {
         final Context context = App.getInstance();
         final SharedPreferences preferences =
-                PreferenceManager.getDefaultSharedPreferences(context);
+                SettingsPreferences.get(context);
         if (preferences.getBoolean(context
                 .getString(R.string.enable_local_player_key), false)) {
             openInternally(item.mission);

@@ -62,7 +62,7 @@ public class VideoAudioSettingsFragment extends BasePreferenceFragment {
      */
     private void updateResolutionOptions() {
         final Resources resources = getResources();
-        final boolean showHigherResolutions =  getPreferenceManager().getSharedPreferences()
+        final boolean showHigherResolutions =  defaultPreferences
                 .getBoolean(resources.getString(R.string.show_higher_resolutions_key), false);
 
         // get sorted resolution lists
@@ -137,7 +137,7 @@ public class VideoAudioSettingsFragment extends BasePreferenceFragment {
         final List<String> displayedDurationValues = new LinkedList<>();
         final List<String> displayedDescriptionValues = new LinkedList<>();
         int currentDurationValue;
-        final boolean inexactSeek = getPreferenceManager().getSharedPreferences()
+        final boolean inexactSeek = defaultPreferences
                 .getBoolean(res.getString(R.string.use_inexact_seek_key), false);
 
         for (int i = 0; i < durationsValues.length; i++) {
@@ -180,7 +180,7 @@ public class VideoAudioSettingsFragment extends BasePreferenceFragment {
     @Override
     public void onResume() {
         super.onResume();
-        getPreferenceManager().getSharedPreferences()
+        defaultPreferences
                 .registerOnSharedPreferenceChangeListener(listener);
 
     }
@@ -188,7 +188,7 @@ public class VideoAudioSettingsFragment extends BasePreferenceFragment {
     @Override
     public void onPause() {
         super.onPause();
-        getPreferenceManager().getSharedPreferences()
+        defaultPreferences
                 .unregisterOnSharedPreferenceChangeListener(listener);
     }
 }

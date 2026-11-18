@@ -29,8 +29,7 @@ public class SponsorBlockCategoriesSettingsFragment extends BasePreferenceFragme
                     .setMessage(R.string.sponsor_block_confirm_reset_colors)
                     .setPositiveButton(R.string.yes, (dialog, which) -> {
                         final SharedPreferences.Editor editor =
-                                getPreferenceManager()
-                                        .getSharedPreferences()
+                                defaultPreferences
                                         .edit();
 
                         for (final SponsorBlockCategory category

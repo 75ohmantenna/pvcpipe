@@ -64,8 +64,10 @@ import org.schabi.newpipe.player.helper.PlayerHolder;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
 import org.schabi.newpipe.player.playqueue.PlayQueueItem;
 import org.schabi.newpipe.settings.SettingsActivity;
+import org.schabi.newpipe.settings.SettingsPreferences;
 import org.schabi.newpipe.util.external_communication.ShareUtils;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 
@@ -776,6 +778,12 @@ public final class NavigationHelper {
      * @param activity the activity to finish
      */
     public static void restartApp(final Activity activity) {
+        try {
+            SettingsPreferences.flush(activity);
+        } catch (final IOException e) {
+            ErrorUtil.showUiErrorSnackbar(activity, "Saving settings before restart", e);
+            return;
+        }
         NewPipeDatabase.close();
 
         ProcessPhoenix.triggerRebirth(activity.getApplicationContext());

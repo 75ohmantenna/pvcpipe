@@ -5,10 +5,10 @@ import android.content.SharedPreferences;
 
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
-import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.pvc.feature.challenge.PvcCfChallengeConfig;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 /**
  * Passes PVCPipe settings that are needed outside any screen on to the code that uses them.
@@ -52,7 +52,7 @@ public class PvcSharedPrefsListenerToEventsBridge
     }
 
     private void initSharedPrefs() {
-        final SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        final SharedPreferences prefs = SettingsPreferences.get(context);
         initPrefCloudflareChallengeInteractive(prefs);
     }
 

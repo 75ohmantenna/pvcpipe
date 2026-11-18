@@ -6,10 +6,10 @@
 package org.schabi.newpipe.util
 
 import android.content.Context
-import androidx.preference.PreferenceManager
 import java.util.regex.Matcher
 import org.schabi.newpipe.R
 import org.schabi.newpipe.ktx.getStringSafe
+import org.schabi.newpipe.settings.SettingsPreferences
 
 object FilenameUtils {
     private const val CHARSET_MOST_SPECIAL = "[\\n\\r|?*<\":\\\\>/']+"
@@ -26,7 +26,7 @@ object FilenameUtils {
      */
     @JvmStatic
     fun createFilename(context: Context, title: String): String {
-        val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(context)
+        val sharedPreferences = SettingsPreferences.get(context)
 
         val charsetLd = context.getString(R.string.charset_letters_and_digits_value)
         val charsetMs = context.getString(R.string.charset_most_special_value)

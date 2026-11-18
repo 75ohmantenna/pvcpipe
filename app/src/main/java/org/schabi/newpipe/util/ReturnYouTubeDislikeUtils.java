@@ -4,7 +4,6 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.Log;
 
-import androidx.preference.PreferenceManager;
 
 import com.grack.nanojson.JsonObject;
 import com.grack.nanojson.JsonParser;
@@ -14,6 +13,7 @@ import org.schabi.newpipe.R;
 import org.schabi.newpipe.PvcTimeoutInterceptor;
 import org.schabi.newpipe.extractor.ServiceList;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 public final class ReturnYouTubeDislikeUtils {
 
@@ -27,7 +27,7 @@ public final class ReturnYouTubeDislikeUtils {
     @SuppressWarnings("CheckStyle")
     public static int getDislikes(final Context context,
             final StreamInfo streamInfo) {
-        final SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        final SharedPreferences prefs = SettingsPreferences.get(context);
 
         final boolean isReturnYouTubeDislikeEnabled = prefs.getBoolean(context
                 .getString(R.string.enable_return_youtube_dislike_key), false);

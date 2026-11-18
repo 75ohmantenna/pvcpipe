@@ -15,6 +15,7 @@ import androidx.preference.PreferenceViewHolder;
 import org.schabi.newpipe.App;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.player.notification.NotificationConstants;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 import java.util.stream.IntStream;
 
@@ -56,8 +57,9 @@ public class NotificationActionsPreference extends Preference {
     ////////////////////////////////////////////////////////////////////////////
 
     private void setupActions(@NonNull final View view) {
+        final SharedPreferences settings = SettingsPreferences.get(getContext());
         notificationSlots = IntStream.range(0, NotificationConstants.SLOT_PREF_KEYS.length)
-                .mapToObj(i -> new NotificationSlot(getContext(), getSharedPreferences(), i, view))
+                .mapToObj(i -> new NotificationSlot(getContext(), settings, i, view))
                 .toArray(NotificationSlot[]::new);
     }
 
@@ -69,7 +71,7 @@ public class NotificationActionsPreference extends Preference {
 
     private void saveChanges() {
         if (notificationSlots != null) {
-            final SharedPreferences.Editor editor = getSharedPreferences().edit();
+            final SharedPreferences.Editor editor = SettingsPreferences.get(getContext()).edit();
 
             for (int i = 0; i < notificationSlots.length; i++) {
                 editor.putInt(getContext().getString(NotificationConstants.SLOT_PREF_KEYS[i]),

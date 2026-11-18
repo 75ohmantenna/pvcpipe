@@ -21,7 +21,6 @@ import androidx.annotation.StringRes;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.math.MathUtils;
 import androidx.fragment.app.DialogFragment;
-import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.databinding.DialogPlaybackParameterBinding;
@@ -35,6 +34,7 @@ import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
 import java.util.function.DoubleFunction;
 import java.util.function.DoubleSupplier;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 public class PlaybackParameterDialog extends DialogFragment {
     private static final String TAG = "PlaybackParameterDialog";
@@ -341,7 +341,7 @@ public class PlaybackParameterDialog extends DialogFragment {
             final TextView textView
     ) {
         textView.setOnClickListener(view -> {
-            PreferenceManager.getDefaultSharedPreferences(requireContext())
+            SettingsPreferences.get(requireContext())
                     .edit()
                     .putBoolean(getString(R.string.playback_adjust_by_semitones_key), semitones)
                     .apply();
@@ -398,7 +398,7 @@ public class PlaybackParameterDialog extends DialogFragment {
     }
 
     private boolean isCurrentPitchControlModeSemitone() {
-        return PreferenceManager.getDefaultSharedPreferences(requireContext())
+        return SettingsPreferences.get(requireContext())
                 .getBoolean(
                         getString(R.string.playback_adjust_by_semitones_key),
                         PITCH_CTRL_MODE_PERCENT);
@@ -412,7 +412,7 @@ public class PlaybackParameterDialog extends DialogFragment {
     ) {
         setText(textView, PlaybackParameterDialog::getPercentString, stepSizeValue);
         textView.setOnClickListener(view -> {
-            PreferenceManager.getDefaultSharedPreferences(requireContext())
+            SettingsPreferences.get(requireContext())
                     .edit()
                     .putFloat(getString(R.string.adjustment_step_key), (float) stepSizeValue)
                     .apply();
@@ -453,7 +453,7 @@ public class PlaybackParameterDialog extends DialogFragment {
     }
 
     private double getCurrentStepSize() {
-        return PreferenceManager.getDefaultSharedPreferences(requireContext())
+        return SettingsPreferences.get(requireContext())
                 .getFloat(getString(R.string.adjustment_step_key), (float) DEFAULT_STEP);
     }
 
@@ -471,8 +471,7 @@ public class PlaybackParameterDialog extends DialogFragment {
             final boolean defaultValue,
             @NonNull final Consumer<Boolean> onInitialValueOrValueChange
     ) {
-        final boolean prefValue = PreferenceManager
-                .getDefaultSharedPreferences(requireContext())
+        final boolean prefValue = SettingsPreferences.get(requireContext())
                 .getBoolean(getString(resId), defaultValue);
 
         checkBox.setChecked(prefValue);
@@ -481,7 +480,7 @@ public class PlaybackParameterDialog extends DialogFragment {
 
         checkBox.setOnCheckedChangeListener((compoundButton, isChecked) -> {
             // save whether pitch and tempo are unhooked or not
-            PreferenceManager.getDefaultSharedPreferences(requireContext())
+            SettingsPreferences.get(requireContext())
                     .edit()
                     .putBoolean(getString(resId), isChecked)
                     .apply();

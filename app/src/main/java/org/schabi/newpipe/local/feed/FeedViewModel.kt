@@ -8,7 +8,6 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.preference.PreferenceManager
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
 import io.reactivex.rxjava3.core.Flowable
 import io.reactivex.rxjava3.functions.Function7
@@ -26,6 +25,7 @@ import org.schabi.newpipe.local.feed.service.FeedEventManager.Event.ErrorResultE
 import org.schabi.newpipe.local.feed.service.FeedEventManager.Event.IdleEvent
 import org.schabi.newpipe.local.feed.service.FeedEventManager.Event.ProgressEvent
 import org.schabi.newpipe.local.feed.service.FeedEventManager.Event.SuccessResultEvent
+import org.schabi.newpipe.settings.SettingsPreferences
 import org.schabi.newpipe.util.DEFAULT_THROTTLE_TIMEOUT
 
 class FeedViewModel(
@@ -133,7 +133,7 @@ class FeedViewModel(
 
     fun setSaveShowPlayedItems(showPlayedItems: Boolean) {
         this.showPlayedItems.onNext(showPlayedItems)
-        PreferenceManager.getDefaultSharedPreferences(application).edit {
+        SettingsPreferences.get(application).edit {
             putBoolean(application.getString(R.string.feed_show_watched_items_key), showPlayedItems)
         }
     }
@@ -142,7 +142,7 @@ class FeedViewModel(
 
     fun setSaveShowPartiallyPlayedItems(showPartiallyPlayedItems: Boolean) {
         this.showPartiallyPlayedItems.onNext(showPartiallyPlayedItems)
-        PreferenceManager.getDefaultSharedPreferences(application).edit {
+        SettingsPreferences.get(application).edit {
             putBoolean(application.getString(R.string.feed_show_partially_watched_items_key), showPartiallyPlayedItems)
         }
     }
@@ -151,7 +151,7 @@ class FeedViewModel(
 
     fun setSaveShowFutureItems(showFutureItems: Boolean) {
         this.showFutureItems.onNext(showFutureItems)
-        PreferenceManager.getDefaultSharedPreferences(application).edit {
+        SettingsPreferences.get(application).edit {
             putBoolean(application.getString(R.string.feed_show_future_items_key), showFutureItems)
         }
     }
@@ -159,13 +159,13 @@ class FeedViewModel(
     fun getShowFutureItemsFromPreferences() = getShowFutureItemsFromPreferences(application)
 
     companion object {
-        private fun getShowPlayedItemsFromPreferences(context: Context) = PreferenceManager.getDefaultSharedPreferences(context)
+        private fun getShowPlayedItemsFromPreferences(context: Context) = SettingsPreferences.get(context)
             .getBoolean(context.getString(R.string.feed_show_watched_items_key), true)
 
-        private fun getShowPartiallyPlayedItemsFromPreferences(context: Context) = PreferenceManager.getDefaultSharedPreferences(context)
+        private fun getShowPartiallyPlayedItemsFromPreferences(context: Context) = SettingsPreferences.get(context)
             .getBoolean(context.getString(R.string.feed_show_partially_watched_items_key), true)
 
-        private fun getShowFutureItemsFromPreferences(context: Context) = PreferenceManager.getDefaultSharedPreferences(context)
+        private fun getShowFutureItemsFromPreferences(context: Context) = SettingsPreferences.get(context)
             .getBoolean(context.getString(R.string.feed_show_future_items_key), true)
 
         fun getFactory(context: Context, groupId: Long) = viewModelFactory {

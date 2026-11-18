@@ -8,12 +8,13 @@ import org.schabi.newpipe.extractor.services.odysee.OdyseeAuth;
 import org.schabi.newpipe.extractor.services.odysee.settings.OdyseeSettings;
 import org.schabi.newpipe.extractor.services.rumble.settings.RumbleSettings;
 import org.schabi.newpipe.extractor.services.youtube.settings.YoutubeSettings;
+import org.schabi.newpipe.settings.DeviceCredentials;
 
 import java.util.Objects;
 
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
-import androidx.preference.PreferenceManager;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 /**
  * PVCPipeExtractor Settings that will be pushed into the extractor library.
@@ -27,7 +28,7 @@ public class PvcExtractorSettings {
     }
 
     public void initExtractorConfig() {
-        final SharedPreferences sharedCfg = PreferenceManager.getDefaultSharedPreferences(context);
+        final SharedPreferences sharedCfg = SettingsPreferences.get(context);
         initExtractorPremiumSetting(sharedCfg);
         initOdyseeCounts(sharedCfg);
     }
@@ -35,16 +36,17 @@ public class PvcExtractorSettings {
     /**
      * Odysee gives view counts and follower counts only to a visitor it has registered. The
      * extractor registers an anonymous one when the user wants the counts, and its token is
-     * kept in the preferences so that the next start of the app uses the same one. Switching
+     * kept in private storage so that the next start of the app uses the same one. Switching
      * the counts off also forgets the token.
      *
-     * @param sharedCfg the preferences that hold the user's choice and the token
+     * @param sharedCfg the preferences that hold the user's choice
      */
     private void initOdyseeCounts(final SharedPreferences sharedCfg) {
         if (!odyseeTokenStoreSet) {
             // Once: this runs again on every tap in the settings.
-            OdyseeAuth.setTokenStore(new OdyseeTokenStore(sharedCfg,
-                    context.getString(R.string.pvc_odysee_visitor_token_key)));
+            OdyseeAuth.setTokenStore(new OdyseeTokenStore(
+                    DeviceCredentials.odyseePreferences(context),
+                    DeviceCredentials.ODYSEE_TOKEN_KEY));
             odyseeTokenStoreSet = true;
         }
         final boolean showCounts = sharedCfg.getBoolean(context.getString(

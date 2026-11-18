@@ -25,7 +25,6 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.IntentCompat;
 import androidx.core.math.MathUtils;
-import androidx.preference.PreferenceManager;
 
 import androidx.media3.common.C;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
@@ -96,6 +95,7 @@ import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.disposables.Disposable;
 import io.reactivex.rxjava3.disposables.SerialDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public final class Player implements PlaybackListener, Listener {
@@ -248,7 +248,7 @@ public final class Player implements PlaybackListener, Listener {
     public Player(@NonNull final PlayerService service) {
         this.service = service;
         context = service;
-        prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        prefs = SettingsPreferences.get(context);
         playbackHistory = new PlaybackHistory(context);
         casting = new CastPlayback(this);
 
@@ -539,7 +539,7 @@ public final class Player implements PlaybackListener, Listener {
         UIs.call(PlayerUi::initPlayer);
 
         // Disable media tunneling if requested by the user from ExoPlayer settings
-        if (!PreferenceManager.getDefaultSharedPreferences(context)
+        if (!SettingsPreferences.get(context)
                 .getBoolean(context.getString(R.string.disable_media_tunneling_key), false)) {
             trackSelector.setParameters(trackSelector.buildUponParameters()
                     .setTunnelingEnabled(true));

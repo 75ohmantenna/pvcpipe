@@ -15,7 +15,6 @@ import android.view.View;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.ActionBar;
-import androidx.preference.PreferenceManager;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -41,6 +40,7 @@ import org.schabi.newpipe.views.SuperScrollLayoutManager;
 import java.util.List;
 import java.util.Queue;
 import java.util.function.Supplier;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
         implements ListViewContract<I, N>, StateSaver.WriteRead,
@@ -75,7 +75,7 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
     public void onCreate(final Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setHasOptionsMenu(true);
-        PreferenceManager.getDefaultSharedPreferences(activity)
+        SettingsPreferences.get(activity)
                 .registerOnSharedPreferenceChangeListener(this);
     }
 
@@ -83,7 +83,7 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
     public void onDestroy() {
         super.onDestroy();
         StateSaver.onDestroy(savedState);
-        PreferenceManager.getDefaultSharedPreferences(activity)
+        SettingsPreferences.get(activity)
                 .unregisterOnSharedPreferenceChangeListener(this);
     }
 

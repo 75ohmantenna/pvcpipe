@@ -36,7 +36,6 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.Toolbar;
 import androidx.collection.SparseArrayCompat;
 import androidx.fragment.app.DialogFragment;
-import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.MainActivity;
 import org.schabi.newpipe.R;
@@ -80,6 +79,7 @@ import io.reactivex.rxjava3.disposables.Disposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import us.shandian.giga.service.DownloadManagerService;
 import us.shandian.giga.service.DownloadManagerService.DownloadManagerBinder;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 public class DownloadDialog extends DialogFragment
         implements RadioGroup.OnCheckedChangeListener, AdapterView.OnItemSelectedListener {
@@ -343,7 +343,7 @@ public class DownloadDialog extends DialogFragment
 
         setupDownloadOptions();
 
-        prefs = PreferenceManager.getDefaultSharedPreferences(requireContext());
+        prefs = SettingsPreferences.get(requireContext());
 
         final int threads = prefs.getInt(getString(R.string.default_download_threads), 3);
         dialogBinding.threadsCount.setText(String.valueOf(threads));
@@ -714,7 +714,7 @@ public class DownloadDialog extends DialogFragment
         dialogBinding.subtitleButton.setVisibility(isSubtitleStreamsAvailable
                 ? View.VISIBLE : View.GONE);
 
-        prefs = PreferenceManager.getDefaultSharedPreferences(requireContext());
+        prefs = SettingsPreferences.get(requireContext());
         final String defaultMedia = prefs.getString(getString(R.string.last_used_download_type),
                 getString(R.string.last_download_type_video_key));
 

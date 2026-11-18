@@ -11,7 +11,6 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.graphics.BitmapCompat;
 import androidx.core.math.MathUtils;
-import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.util.DeviceUtils;
@@ -23,6 +22,7 @@ import static java.lang.annotation.RetentionPolicy.SOURCE;
 import static org.schabi.newpipe.player.seekbarpreview.SeekbarPreviewThumbnailHelper.SeekbarPreviewThumbnailType.HIGH_QUALITY;
 import static org.schabi.newpipe.player.seekbarpreview.SeekbarPreviewThumbnailHelper.SeekbarPreviewThumbnailType.LOW_QUALITY;
 import static org.schabi.newpipe.player.seekbarpreview.SeekbarPreviewThumbnailHelper.SeekbarPreviewThumbnailType.NONE;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 /**
  * Helper for the seekbar preview.
@@ -50,7 +50,7 @@ public final class SeekbarPreviewThumbnailHelper {
 
     @SeekbarPreviewThumbnailType
     public static int getSeekbarPreviewThumbnailType(@NonNull final Context context) {
-        final String type = PreferenceManager.getDefaultSharedPreferences(context).getString(
+        final String type = SettingsPreferences.get(context).getString(
                 context.getString(R.string.seekbar_preview_thumbnail_key), "");
         if (type.equals(context.getString(R.string.seekbar_preview_thumbnail_none))) {
             return NONE;

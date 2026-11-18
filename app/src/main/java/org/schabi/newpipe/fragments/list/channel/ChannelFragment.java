@@ -23,7 +23,6 @@ import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.view.MenuProvider;
-import androidx.preference.PreferenceManager;
 
 import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.tabs.TabLayout;
@@ -72,6 +71,7 @@ import io.reactivex.rxjava3.functions.Action;
 import io.reactivex.rxjava3.functions.Consumer;
 import io.reactivex.rxjava3.functions.Function;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 public class ChannelFragment extends BaseStateFragment<ChannelInfo>
         implements StateSaver.WriteRead {
@@ -529,8 +529,7 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
 
         if (currentInfo != null && !channelContentNotSupported) {
             final Context context = requireContext();
-            final SharedPreferences preferences = PreferenceManager
-                    .getDefaultSharedPreferences(context);
+            final SharedPreferences preferences = SettingsPreferences.get(context);
 
             ListLinkHandler initialClips = null;
             if (!initialKickTabApplied && serviceId == ServiceList.Kick.getServiceId()) {

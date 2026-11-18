@@ -23,7 +23,6 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
-import androidx.preference.PreferenceManager;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -41,6 +40,7 @@ import us.shandian.giga.service.DownloadManager;
 import us.shandian.giga.service.DownloadManagerService;
 import us.shandian.giga.service.DownloadManagerService.DownloadManagerBinder;
 import us.shandian.giga.ui.adapter.MissionAdapter;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 public class MissionsFragment extends Fragment {
 
@@ -114,7 +114,7 @@ public class MissionsFragment extends Fragment {
                              final Bundle savedInstanceState) {
         final View v = inflater.inflate(R.layout.missions, container, false);
 
-        mPrefs = PreferenceManager.getDefaultSharedPreferences(requireActivity());
+        mPrefs = SettingsPreferences.get(requireActivity());
         mLinear = mPrefs.getBoolean("linear", false);
 
         // Views

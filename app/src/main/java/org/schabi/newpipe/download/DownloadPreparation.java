@@ -7,7 +7,6 @@ import android.content.Context;
 import android.net.Uri;
 
 import androidx.documentfile.provider.DocumentFile;
-import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.extractor.MediaFormat;
@@ -37,6 +36,7 @@ import us.shandian.giga.postprocessing.Postprocessing;
 import us.shandian.giga.service.DownloadManager;
 import us.shandian.giga.service.DownloadManagerService;
 import us.shandian.giga.service.MissionState;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 /**
  * Owns destination preparation and submission; presentation supplies user decisions.
@@ -637,7 +637,7 @@ final class DownloadPreparation {
                     StoredDirectoryHelper.PERMISSION_FLAGS);
             final int key = kind == Kind.AUDIO ? R.string.download_path_audio_key
                     : R.string.download_path_video_key;
-            PreferenceManager.getDefaultSharedPreferences(context).edit()
+            SettingsPreferences.get(context).edit()
                     .putString(context.getString(key), uri.toString()).apply();
             return new StoredDirectoryHelper(context, uri, kind == Kind.AUDIO
                     ? DownloadManager.TAG_AUDIO : DownloadManager.TAG_VIDEO);
@@ -692,7 +692,7 @@ final class DownloadPreparation {
                 default:
                     throw new IllegalArgumentException("Unknown media kind");
             }
-            PreferenceManager.getDefaultSharedPreferences(context).edit()
+            SettingsPreferences.get(context).edit()
                     .putString(context.getString(R.string.last_used_download_type),
                             context.getString(value)).apply();
         }

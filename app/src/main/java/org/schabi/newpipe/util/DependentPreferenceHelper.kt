@@ -6,8 +6,8 @@
 package org.schabi.newpipe.util
 
 import android.content.Context
-import androidx.preference.PreferenceManager
 import org.schabi.newpipe.R
+import org.schabi.newpipe.settings.SettingsPreferences
 
 /**
  * For preferences with dependencies and multiple use case,
@@ -23,7 +23,7 @@ object DependentPreferenceHelper {
      */
     @JvmStatic
     fun getResumePlaybackEnabled(context: Context): Boolean {
-        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        val prefs = SettingsPreferences.get(context)
 
         return prefs.getBoolean(context.getString(R.string.enable_watch_history_key), true) &&
             prefs.getBoolean(context.getString(R.string.enable_playback_resume_key), true)
@@ -38,7 +38,7 @@ object DependentPreferenceHelper {
      */
     @JvmStatic
     fun getPositionsInListsEnabled(context: Context): Boolean {
-        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        val prefs = SettingsPreferences.get(context)
 
         return prefs.getBoolean(context.getString(R.string.enable_watch_history_key), true) &&
             prefs.getBoolean(context.getString(R.string.enable_playback_state_lists_key), true)

@@ -4,10 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
 import androidx.core.content.edit
-import androidx.preference.PreferenceManager
 import com.grack.nanojson.JsonParserException
 import org.schabi.newpipe.pvc.feature.savesearchpresets.domain.SortDirection
 import org.schabi.newpipe.pvc.feature.savesearchpresets.domain.SortType
+import org.schabi.newpipe.settings.SettingsPreferences
 
 /**
  * this is Preset database based just on a JSON String that is stored into SharedPreferences.
@@ -33,7 +33,7 @@ import org.schabi.newpipe.pvc.feature.savesearchpresets.domain.SortType
  *}
  */
 class EntryDatabase internal constructor(private val prefs: SharedPreferences) {
-    constructor(context: Context) : this(PreferenceManager.getDefaultSharedPreferences(context))
+    constructor(context: Context) : this(SettingsPreferences.get(context))
 
     private var unreadableJson: String? = null
 

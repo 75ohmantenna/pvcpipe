@@ -13,7 +13,6 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
-import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.App;
 import org.schabi.newpipe.R;
@@ -30,6 +29,7 @@ import org.schabi.newpipe.util.external_communication.KoreUtils;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 /**
  * Dialog for a {@link StreamInfoItem}.
@@ -283,8 +283,7 @@ public final class InfoItemDialog {
          * @return the current {@link Builder} instance
          */
         public Builder addMarkAsWatchedEntryIfNeeded() {
-            final boolean isWatchHistoryEnabled = PreferenceManager
-                    .getDefaultSharedPreferences(context)
+            final boolean isWatchHistoryEnabled = SettingsPreferences.get(context)
                     .getBoolean(context.getString(R.string.enable_watch_history_key), false);
             if (isWatchHistoryEnabled && !StreamTypeUtil.isLiveStream(infoItem.getStreamType())) {
                 addEntry(StreamDialogDefaultEntry.MARK_AS_WATCHED);

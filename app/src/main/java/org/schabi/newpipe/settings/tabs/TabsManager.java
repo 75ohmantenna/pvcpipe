@@ -4,11 +4,11 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.widget.Toast;
 
-import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.R;
 
 import java.util.List;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 public final class TabsManager {
     private final SharedPreferences sharedPreferences;
@@ -17,14 +17,19 @@ public final class TabsManager {
     private SavedTabsChangeListener savedTabsChangeListener;
     private SharedPreferences.OnSharedPreferenceChangeListener preferenceChangeListener;
 
-    private TabsManager(final Context context) {
+    private TabsManager(final Context context, final SharedPreferences preferences) {
         this.context = context;
-        this.sharedPreferences = PreferenceManager.getDefaultSharedPreferences(context);
+        this.sharedPreferences = preferences;
         this.savedTabsKey = context.getString(R.string.saved_tabs_key);
     }
 
     public static TabsManager getManager(final Context context) {
-        return new TabsManager(context);
+        return new TabsManager(context, SettingsPreferences.get(context));
+    }
+
+    public static TabsManager getManager(final Context context,
+                                         final SharedPreferences preferences) {
+        return new TabsManager(context, preferences);
     }
 
     public List<Tab> getTabs() {

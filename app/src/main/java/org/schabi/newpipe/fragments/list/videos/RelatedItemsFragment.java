@@ -11,7 +11,6 @@ import android.view.ViewGroup;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
-import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.databinding.RelatedItemsHeaderBinding;
@@ -29,6 +28,7 @@ import java.io.Serializable;
 import java.util.function.Supplier;
 
 import io.reactivex.rxjava3.core.Single;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 public class RelatedItemsFragment
         extends PagerHostedListInfoFragment<InfoItem, RelatedItemsInfo>
@@ -79,12 +79,11 @@ public class RelatedItemsFragment
         headerBinding = RelatedItemsHeaderBinding
                 .inflate(activity.getLayoutInflater(), itemsList, false);
 
-        final SharedPreferences pref = PreferenceManager
-                .getDefaultSharedPreferences(requireContext());
+        final SharedPreferences pref = SettingsPreferences.get(requireContext());
         final boolean autoplay = pref.getBoolean(getString(R.string.auto_queue_key), false);
         headerBinding.autoplaySwitch.setChecked(autoplay);
         headerBinding.autoplaySwitch.setOnCheckedChangeListener((compoundButton, b) ->
-                PreferenceManager.getDefaultSharedPreferences(requireContext()).edit()
+                SettingsPreferences.get(requireContext()).edit()
                         .putBoolean(getString(R.string.auto_queue_key), b).apply());
 
         return headerBinding::getRoot;

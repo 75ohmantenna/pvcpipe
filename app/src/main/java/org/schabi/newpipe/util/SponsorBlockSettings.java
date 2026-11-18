@@ -4,13 +4,13 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import androidx.annotation.Nullable;
-import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.R;
 
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 /** Typed access to all SponsorBlock preferences. */
 public final class SponsorBlockSettings {
@@ -24,7 +24,7 @@ public final class SponsorBlockSettings {
 
     public static SponsorBlockSettings from(final Context context) {
         return new SponsorBlockSettings(context,
-                PreferenceManager.getDefaultSharedPreferences(context));
+                SettingsPreferences.get(context));
     }
 
     public boolean isEnabled() {

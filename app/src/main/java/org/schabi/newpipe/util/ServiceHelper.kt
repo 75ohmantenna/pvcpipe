@@ -9,7 +9,6 @@ import android.content.Context
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.core.content.edit
-import androidx.preference.PreferenceManager
 import java.util.concurrent.TimeUnit
 import org.schabi.newpipe.R
 import org.schabi.newpipe.extractor.NewPipe
@@ -17,6 +16,7 @@ import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.StreamingService
 import org.schabi.newpipe.extractor.search.filter.LibraryStringIds
 import org.schabi.newpipe.ktx.getStringSafe
+import org.schabi.newpipe.settings.SettingsPreferences
 
 object ServiceHelper : PvcServiceHelper() {
     private val DEFAULT_FALLBACK_SERVICE: StreamingService = ServiceList.YouTube
@@ -86,7 +86,7 @@ object ServiceHelper : PvcServiceHelper() {
 
     @JvmStatic
     fun getSelectedService(context: Context): StreamingService? {
-        val serviceName: String = PreferenceManager.getDefaultSharedPreferences(context)
+        val serviceName: String = SettingsPreferences.get(context)
             .getStringSafe(
                 context.getString(R.string.current_service_key),
                 context.getString(R.string.default_service_value)
@@ -144,7 +144,7 @@ object ServiceHelper : PvcServiceHelper() {
     }
 
     private fun setSelectedServicePreferences(context: Context, serviceName: String?) {
-        val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(context)
+        val sharedPreferences = SettingsPreferences.get(context)
         sharedPreferences.edit { putString(context.getString(R.string.current_service_key), serviceName) }
     }
 

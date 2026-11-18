@@ -22,7 +22,6 @@ import android.widget.SeekBar;
 
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.preference.PreferenceManager;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -56,6 +55,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.schabi.newpipe.util.SponsorBlockSeekBar.markSegments;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public final class PlayQueueActivity extends AppCompatActivity
@@ -231,7 +231,7 @@ public final class PlayQueueActivity extends AppCompatActivity
                         final PlayQueueItem item = player.getPlayQueue().getItem();
                         final Context context = getApplicationContext();
                         final SharedPreferences prefs =
-                                PreferenceManager.getDefaultSharedPreferences(context);
+                                SettingsPreferences.get(context);
                         markSegments(item, queueControlBinding.seekBar, context, prefs);
 
                         player.setActivityListener(PlayQueueActivity.this);

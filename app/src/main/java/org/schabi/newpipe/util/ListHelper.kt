@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.res.Resources
 import android.net.ConnectivityManager
 import androidx.annotation.StringRes
-import androidx.preference.PreferenceManager
 import java.util.Collections
 import java.util.Locale
 import org.schabi.newpipe.MainActivity
@@ -16,6 +15,7 @@ import org.schabi.newpipe.extractor.stream.AudioTrackType
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.Stream
 import org.schabi.newpipe.extractor.stream.VideoStream
+import org.schabi.newpipe.settings.SettingsPreferences
 
 object ListHelper {
     // Video format in order of quality. 0=lowest quality, n=highest quality
@@ -248,7 +248,7 @@ object ListHelper {
         preferVideoOnlyStreams: Boolean
     ): MutableList<VideoStream> {
         val preferences =
-            PreferenceManager.getDefaultSharedPreferences(context)
+            SettingsPreferences.get(context)
         val showHigherResolutions = preferences.getBoolean(
             context.getString(R.string.show_higher_resolutions_key),
             false
@@ -400,7 +400,7 @@ object ListHelper {
         value: Int
     ): String {
         val preferences =
-            PreferenceManager.getDefaultSharedPreferences(context)
+            SettingsPreferences.get(context)
         val bestResolutionKey = context.getString(R.string.best_resolution_key)
 
         // Load the preferred resolution otherwise the best available
@@ -731,7 +731,7 @@ object ListHelper {
         @StringRes defaultFormatValueKey: Int
     ): MediaFormat? {
         val preferences =
-            PreferenceManager.getDefaultSharedPreferences(context)
+            SettingsPreferences.get(context)
         val defaultFormat = context.getString(defaultFormatValueKey)
         val defaultFormatString = preferences.getString(
             context.getString(defaultFormatKey),
@@ -783,7 +783,7 @@ object ListHelper {
         var resolutionLimit: String? = null
         if (isMeteredNetwork(context)) {
             val preferences =
-                PreferenceManager.getDefaultSharedPreferences(context)
+                SettingsPreferences.get(context)
             val defValue = context.getString(R.string.limit_data_usage_none_key)
             val value = preferences.getString(
                 context.getString(R.string.limit_mobile_data_usage_key),
@@ -890,7 +890,7 @@ object ListHelper {
         context: Context
     ): Comparator<AudioStream> {
         val preferences =
-            PreferenceManager.getDefaultSharedPreferences(context)
+            SettingsPreferences.get(context)
         val preferredLanguage = Localization.getPreferredLocale(context)
         val preferOriginalAudio =
             preferences.getBoolean(

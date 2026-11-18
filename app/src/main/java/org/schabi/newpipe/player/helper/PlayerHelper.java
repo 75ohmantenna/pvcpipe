@@ -18,7 +18,6 @@ import android.view.accessibility.CaptioningManager;
 import androidx.annotation.IntDef;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.preference.PreferenceManager;
 
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.exoplayer.SeekParameters;
@@ -54,6 +53,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public final class PlayerHelper {
@@ -389,7 +389,7 @@ public final class PlayerHelper {
 
     @NonNull
     private static SharedPreferences getPreferences(@NonNull final Context context) {
-        return PreferenceManager.getDefaultSharedPreferences(context);
+        return SettingsPreferences.get(context);
     }
 
     private static boolean isUsingInexactSeek(@NonNull final Context context) {

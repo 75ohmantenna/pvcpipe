@@ -22,7 +22,6 @@ import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.SeekParameters;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
-import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.DownloaderImpl;
 import org.schabi.newpipe.R;
@@ -35,6 +34,7 @@ import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.core.Observable;
 import io.reactivex.rxjava3.disposables.Disposable;
 import io.reactivex.rxjava3.disposables.SerialDisposable;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public class LocalPlayer implements androidx.media3.common.Player.Listener {
@@ -52,7 +52,7 @@ public class LocalPlayer implements androidx.media3.common.Player.Listener {
 
     public LocalPlayer(final Context context) {
         this.context = context;
-        this.mPrefs = PreferenceManager.getDefaultSharedPreferences(context);
+        this.mPrefs = SettingsPreferences.get(context);
     }
 
     public void initialize(final String uri, final SponsorBlockSegment[] segments) {

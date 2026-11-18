@@ -34,13 +34,13 @@ import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.appcompat.content.res.AppCompatResources;
-import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.extractor.NewPipe;
 import org.schabi.newpipe.extractor.StreamingService;
 import org.schabi.newpipe.extractor.exceptions.ExtractionException;
 import org.schabi.newpipe.info_list.ItemViewMode;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 public final class ThemeHelper {
     private ThemeHelper() {
@@ -263,7 +263,7 @@ public final class ThemeHelper {
     private static String getSelectedThemeKey(final Context context) {
         final String themeKey = context.getString(R.string.theme_key);
         final String defaultTheme = context.getString(R.string.default_theme_value);
-        return PreferenceManager.getDefaultSharedPreferences(context)
+        return SettingsPreferences.get(context)
                 .getString(themeKey, defaultTheme);
     }
 
@@ -271,7 +271,7 @@ public final class ThemeHelper {
         final String nightThemeKey = context.getString(R.string.night_theme_key);
         final String defaultNightTheme = context.getResources()
                 .getString(R.string.default_night_theme_value);
-        return PreferenceManager.getDefaultSharedPreferences(context)
+        return SettingsPreferences.get(context)
                 .getString(nightThemeKey, defaultNightTheme);
     }
 
@@ -361,7 +361,7 @@ public final class ThemeHelper {
      * @return Returns one of ItemViewMode
      */
     public static ItemViewMode getItemViewMode(final Context context) {
-        final String listMode = PreferenceManager.getDefaultSharedPreferences(context)
+        final String listMode = SettingsPreferences.get(context)
                 .getString(context.getString(R.string.list_view_mode_key),
                         context.getString(R.string.list_view_mode_value));
         final ItemViewMode result;

@@ -10,7 +10,6 @@ import android.view.View;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
-import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.pvc.fragments.PvcHostFragment;
@@ -23,6 +22,7 @@ import org.schabi.newpipe.fragments.EmptyFragment;
 import org.schabi.newpipe.fragments.list.comments.CommentsFragment;
 import org.schabi.newpipe.fragments.list.videos.RelatedItemsFragment;
 import org.schabi.newpipe.util.DeviceUtils;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 /** Owns detail page selection, content placement and scrolling independently of playback. */
 final class DetailContentCoordinator {
@@ -60,7 +60,7 @@ final class DetailContentCoordinator {
 
     DetailContentCoordinator(final Fragment fragment) {
         this.fragment = fragment;
-        final SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(
+        final SharedPreferences prefs = SettingsPreferences.get(
                 fragment.requireContext());
         showComments = prefs.getBoolean(fragment.getString(R.string.show_comments_key), true);
         showRelatedItems = prefs.getBoolean(fragment.getString(R.string.show_next_video_key), true);
@@ -88,12 +88,12 @@ final class DetailContentCoordinator {
     }
 
     void destroy() {
-        PreferenceManager.getDefaultSharedPreferences(fragment.requireContext())
+        SettingsPreferences.get(fragment.requireContext())
                 .unregisterOnSharedPreferenceChangeListener(preferenceChangeListener);
     }
 
     void saveSelection() {
-        PreferenceManager.getDefaultSharedPreferences(fragment.requireContext()).edit()
+        SettingsPreferences.get(fragment.requireContext()).edit()
                 .putString(fragment.getString(R.string.stream_info_selected_tab_key),
                         pageAdapter.getItemTitle(binding.viewPager.getCurrentItem())).apply();
     }

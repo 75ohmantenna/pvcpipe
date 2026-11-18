@@ -5,7 +5,6 @@ import android.os.Bundle;
 
 import androidx.annotation.Nullable;
 import androidx.preference.Preference;
-import androidx.preference.PreferenceManager;
 import androidx.preference.SwitchPreferenceCompat;
 
 import org.schabi.newpipe.R;
@@ -21,8 +20,7 @@ public class ExoPlayerSettingsFragment extends BasePreferenceFragment {
                 getString(R.string.disabled_media_tunneling_automatically_key);
         final SwitchPreferenceCompat disableMediaTunnelingPref =
                 (SwitchPreferenceCompat) requirePreference(R.string.disable_media_tunneling_key);
-        final SharedPreferences prefs = PreferenceManager
-                .getDefaultSharedPreferences(requireContext());
+        final SharedPreferences prefs = SettingsPreferences.get(requireContext());
         final boolean mediaTunnelingAutomaticallyDisabled =
                 prefs.getInt(disabledMediaTunnelingAutomaticallyKey, -1) == 1;
         final String summaryText = getString(R.string.disable_media_tunneling_summary);
@@ -32,7 +30,7 @@ public class ExoPlayerSettingsFragment extends BasePreferenceFragment {
 
         disableMediaTunnelingPref.setOnPreferenceChangeListener((Preference p, Object enabled) -> {
                     if (Boolean.FALSE.equals(enabled)) {
-                        PreferenceManager.getDefaultSharedPreferences(requireContext())
+                        SettingsPreferences.get(requireContext())
                                 .edit()
                                 .putInt(disabledMediaTunnelingAutomaticallyKey, 0)
                                 .apply();

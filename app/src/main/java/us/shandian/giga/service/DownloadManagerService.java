@@ -35,7 +35,6 @@ import androidx.core.app.NotificationCompat.Builder;
 import androidx.core.app.PendingIntentCompat;
 import androidx.core.app.ServiceCompat;
 import androidx.core.content.IntentCompat;
-import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.download.DownloadActivity;
@@ -56,6 +55,7 @@ import us.shandian.giga.get.DownloadMission;
 import us.shandian.giga.get.MissionRecoveryInfo;
 import us.shandian.giga.postprocessing.Postprocessing;
 import us.shandian.giga.service.DownloadManager.NetworkState;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 public class DownloadManagerService extends PvcDownloadManagerService {
 
@@ -152,7 +152,7 @@ public class DownloadManagerService extends PvcDownloadManagerService {
         mBinder = new DownloadManagerBinder();
         mHandler = new Handler(Looper.getMainLooper(), this::handleMessage);
 
-        mPrefs = PreferenceManager.getDefaultSharedPreferences(this);
+        mPrefs = SettingsPreferences.get(this);
 
         if (timeoutRecoveryManager != null) {
             mManager = timeoutRecoveryManager;

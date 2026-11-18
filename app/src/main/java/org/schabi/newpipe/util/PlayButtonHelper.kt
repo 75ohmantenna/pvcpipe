@@ -10,11 +10,11 @@ import android.view.View
 import android.view.View.OnLongClickListener
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.preference.PreferenceManager
 import org.schabi.newpipe.R
 import org.schabi.newpipe.databinding.PlaylistControlBinding
 import org.schabi.newpipe.fragments.list.playlist.PlaylistControlViewHolder
 import org.schabi.newpipe.player.PlayerType
+import org.schabi.newpipe.settings.SettingsPreferences
 
 /**
  * Utility class for play buttons and their respective click listeners.
@@ -90,7 +90,7 @@ object PlayButtonHelper {
      */
     @JvmStatic
     fun shouldShowHoldToAppendTip(context: Context): Boolean {
-        return PreferenceManager.getDefaultSharedPreferences(context)
+        return SettingsPreferences.get(context)
             .getBoolean(context.getString(R.string.show_hold_to_append_key), true)
     }
 }

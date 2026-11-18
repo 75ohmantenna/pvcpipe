@@ -2,6 +2,7 @@ package org.schabi.newpipe.settings;
 
 import android.content.Context;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -42,8 +43,7 @@ public class HistorySettingsFragment extends BasePreferenceFragment {
         recordManager = new HistoryRecordManager(getActivity());
         final Preference clearCookiePref = requirePreference(R.string.clear_cookie_key);
         clearCookiePref.setOnPreferenceClickListener(preference -> {
-            defaultPreferences.edit()
-                    .putString(getString(R.string.recaptcha_cookies_key), "").apply();
+            CaptchaCookies.set(requireContext(), "");
             DownloaderImpl.getInstance().setCookie(ReCaptchaActivity.RECAPTCHA_COOKIES_KEY, "");
             Toast.makeText(getActivity(), R.string.recaptcha_cookies_cleared,
                     Toast.LENGTH_SHORT).show();
@@ -51,7 +51,7 @@ public class HistorySettingsFragment extends BasePreferenceFragment {
             return true;
         });
 
-        if (defaultPreferences.getString(getString(R.string.recaptcha_cookies_key), "").isEmpty()) {
+        if (TextUtils.isEmpty(CaptchaCookies.get(requireContext()))) {
             clearCookiePref.setEnabled(false);
         }
     }

@@ -52,7 +52,7 @@ public class SponsorBlockSettingsFragment extends BasePreferenceFragment {
                         return true;
                     }
                     localNetworkPermission.run(url, () -> {
-                        getPreferenceManager().getSharedPreferences().edit()
+                        defaultPreferences.edit()
                                 .putString(preference.getKey(), url).apply();
                         updateDependencies(preference, url);
                     });
@@ -65,7 +65,7 @@ public class SponsorBlockSettingsFragment extends BasePreferenceFragment {
             if (!Boolean.TRUE.equals(newValue)) {
                 return true;
             }
-            final String url = getPreferenceManager().getSharedPreferences()
+            final String url = defaultPreferences
                     .getString(getString(R.string.sponsor_block_api_url_key), "");
             localNetworkPermission.run(url, () -> enabled.setChecked(true));
             return false;
@@ -77,8 +77,8 @@ public class SponsorBlockSettingsFragment extends BasePreferenceFragment {
             new AlertDialog.Builder(p.getContext())
                     .setMessage(R.string.sponsor_block_confirm_clear_whitelist)
                     .setPositiveButton(R.string.yes, (dialog, which) -> {
-                        new SponsorBlockSettings(p.getContext(), getPreferenceManager()
-                                .getSharedPreferences()).clearIgnoredUploaders();
+                        new SponsorBlockSettings(p.getContext(), defaultPreferences)
+                                .clearIgnoredUploaders();
                         Toast.makeText(p.getContext(),
                                 R.string.sponsor_block_whitelist_cleared_toast,
                                 Toast.LENGTH_SHORT).show();
@@ -98,13 +98,12 @@ public class SponsorBlockSettingsFragment extends BasePreferenceFragment {
         final Preference sponsorBlockApiUrlPreference =
                 findPreference(getString(R.string.sponsor_block_api_url_key));
         final String sponsorBlockApiUrlPreferenceValue =
-                getPreferenceManager()
-                        .getSharedPreferences()
+                defaultPreferences
                         .getString(getString(R.string.sponsor_block_api_url_key), null);
         updateDependencies(sponsorBlockApiUrlPreference, sponsorBlockApiUrlPreferenceValue);
         if (sponsorBlockApiUrlPreferenceValue != null
                 && !sponsorBlockApiUrlPreferenceValue.isEmpty()
-                && getPreferenceManager().getSharedPreferences()
+                && defaultPreferences
                 .getBoolean(getString(R.string.sponsor_block_enable_key), false)) {
             localNetworkPermission.run(sponsorBlockApiUrlPreferenceValue,
                     () -> updateDependencies(sponsorBlockApiUrlPreference,

@@ -6,7 +6,6 @@ import android.view.MotionEvent
 import android.widget.ProgressBar
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.isVisible
-import androidx.preference.PreferenceManager
 import org.schabi.newpipe.MainActivity
 import org.schabi.newpipe.R
 import org.schabi.newpipe.databinding.PlayerBinding
@@ -14,6 +13,7 @@ import org.schabi.newpipe.ktx.AnimationType
 import org.schabi.newpipe.ktx.animate
 import org.schabi.newpipe.player.audio.PlaybackAudio
 import org.schabi.newpipe.player.ui.MainPlayerUi
+import org.schabi.newpipe.settings.SettingsPreferences
 
 /**
  * GestureListenerHelper for the player.
@@ -26,7 +26,7 @@ class PvcMainPlayerGestureListenerHelper {
     fun resetGesture() = volumeGesture.reset()
 
     private fun isInternalVolumeEnabled(context: Context): Boolean {
-        return PreferenceManager.getDefaultSharedPreferences(context)
+        return SettingsPreferences.get(context)
             .getBoolean(context.getString(R.string.pvc_settings_internal_volume_key), false)
     }
 

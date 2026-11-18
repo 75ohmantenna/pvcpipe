@@ -3,7 +3,6 @@ package org.schabi.newpipe.local.feed.item
 import android.content.Context
 import android.text.TextUtils
 import android.view.View
-import androidx.preference.PreferenceManager
 import com.xwray.groupie.viewbinding.BindableItem
 import java.util.concurrent.TimeUnit
 import java.util.function.Consumer
@@ -18,6 +17,7 @@ import org.schabi.newpipe.extractor.stream.StreamType.LIVE_STREAM
 import org.schabi.newpipe.extractor.stream.StreamType.POST_LIVE_AUDIO_STREAM
 import org.schabi.newpipe.extractor.stream.StreamType.POST_LIVE_STREAM
 import org.schabi.newpipe.extractor.stream.StreamType.VIDEO_STREAM
+import org.schabi.newpipe.settings.SettingsPreferences
 import org.schabi.newpipe.util.Localization
 import org.schabi.newpipe.util.StreamTypeUtil
 import org.schabi.newpipe.util.image.CoilHelper
@@ -137,7 +137,7 @@ data class StreamItem(
 
             if (MainActivity.DEBUG) {
                 val key = context.getString(R.string.show_original_time_ago_key)
-                if (PreferenceManager.getDefaultSharedPreferences(context).getBoolean(key, false)) {
+                if (SettingsPreferences.get(context).getBoolean(key, false)) {
                     formattedRelativeTime += " (" + stream.textualUploadDate + ")"
                 }
             }

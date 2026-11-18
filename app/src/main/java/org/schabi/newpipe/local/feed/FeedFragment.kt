@@ -41,7 +41,6 @@ import androidx.core.content.edit
 import androidx.core.os.bundleOf
 import androidx.core.view.isVisible
 import androidx.lifecycle.ViewModelProvider
-import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.xwray.groupie.GroupieAdapter
@@ -77,6 +76,7 @@ import org.schabi.newpipe.local.feed.service.FeedErrorContext
 import org.schabi.newpipe.local.feed.service.FeedLoadService
 import org.schabi.newpipe.local.feed.service.FeedRefresh
 import org.schabi.newpipe.local.subscription.SubscriptionManager
+import org.schabi.newpipe.settings.SettingsPreferences
 import org.schabi.newpipe.util.DeviceUtils
 import org.schabi.newpipe.util.Localization
 import org.schabi.newpipe.util.NavigationHelper
@@ -133,7 +133,7 @@ class FeedFragment : BaseStateFragment<FeedState>() {
                 updateListViewModeOnResume = true
             }
         }
-        PreferenceManager.getDefaultSharedPreferences(activity)
+        SettingsPreferences.get(activity)
             .registerOnSharedPreferenceChangeListener(onSettingsChangeListener)
     }
 
@@ -225,7 +225,7 @@ class FeedFragment : BaseStateFragment<FeedState>() {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         if (item.itemId == R.id.menu_item_feed_help) {
-            val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(requireContext())
+            val sharedPreferences = SettingsPreferences.get(requireContext())
 
             val usingDedicatedMethod = sharedPreferences
                 .getBoolean(getString(R.string.feed_use_dedicated_fetch_method_key), false)
@@ -291,7 +291,7 @@ class FeedFragment : BaseStateFragment<FeedState>() {
     override fun onDestroy() {
         disposables.dispose()
         if (onSettingsChangeListener != null) {
-            PreferenceManager.getDefaultSharedPreferences(activity)
+            SettingsPreferences.get(activity)
                 .unregisterOnSharedPreferenceChangeListener(onSettingsChangeListener)
             onSettingsChangeListener = null
         }
@@ -518,7 +518,7 @@ class FeedFragment : BaseStateFragment<FeedState>() {
         cause: Throwable?,
         nextItemsErrors: List<Throwable>
     ) {
-        val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(requireContext())
+        val sharedPreferences = SettingsPreferences.get(requireContext())
         val isFastFeedModeEnabled = sharedPreferences.getBoolean(
             getString(R.string.feed_use_dedicated_fetch_method_key),
             false
