@@ -31,7 +31,7 @@ import java.util.Optional;
 
 @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 @RunWith(RobolectricTestRunner.class)
-@Config(manifest = Config.NONE, application = Application.class, sdk = 26)
+@Config(manifest = Config.NONE, application = Application.class, sdk = 34)
 public class NavigationHelperPlayerHandoffTest {
     @Test
     public void explicitHandoffSurvivesSerializationWithoutABoundPlayerHolder() {

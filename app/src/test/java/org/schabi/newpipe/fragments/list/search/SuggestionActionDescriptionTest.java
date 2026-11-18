@@ -20,7 +20,7 @@ import org.schabi.newpipe.R;
 import java.util.List;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class, sdk = 26)
+@Config(application = Application.class, sdk = 34)
 public class SuggestionActionDescriptionTest {
     @Test
     public void recycledInsertionTargetKeepsCurrentQueryAndSeparateAction() {

@@ -27,7 +27,7 @@ import org.schabi.newpipe.extractor.exceptions.PrivateContentException
 import org.schabi.newpipe.player.mediasource.FailedMediaSource
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [26])
+@Config(application = Application::class, sdk = [34])
 class WrappedPlaybackErrorTest {
     private var previousHandler: Thread.UncaughtExceptionHandler? = null
 

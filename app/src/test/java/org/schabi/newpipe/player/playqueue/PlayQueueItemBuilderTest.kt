@@ -26,7 +26,7 @@ import org.schabi.newpipe.util.Localization
 
 /** A RecyclerView binds the same holder again, so each bind has to replace everything it sets. */
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, application = Application::class, sdk = [26])
+@Config(manifest = Config.NONE, application = Application::class, sdk = [34])
 class PlayQueueItemBuilderTest {
     private val context = RuntimeEnvironment.getApplication()
     private val builder = PlayQueueItemBuilder(

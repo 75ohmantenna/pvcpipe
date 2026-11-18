@@ -25,7 +25,7 @@ import org.robolectric.shadows.ShadowToast
 import org.schabi.newpipe.R
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [26])
+@Config(application = Application::class, sdk = [34])
 class ErrorNotificationAvailabilityTest {
     @Test
     fun `disabled application gives neutral toast`() {

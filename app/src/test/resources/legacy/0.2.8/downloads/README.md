@@ -31,7 +31,8 @@ exercise worker and process death, including Android storage grants.
 
 ## Reproduce
 
-Copy `Legacy028DownloadFixtureTest.java` to the same source path on the
+Copy `Legacy028DownloadFixtureTest.java` from phase 1 commit
+`9f24ea9cd7682acb734bf29e1c4236278b127011` to the same source path on the
 recorded baseline. Run the generator with a fresh absolute directory.
 
 ```sh

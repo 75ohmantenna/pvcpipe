@@ -54,7 +54,7 @@ import us.shandian.giga.util.Utility;
 
 /**
  * One warm Start through the real service binder and manager; no process death or fake manager.
- * Run only with tools/download_warm_retry.py on its explicitly acknowledged disposable API26 AVD.
+ * Run only with tools/download_warm_retry.py on its explicitly acknowledged disposable API 34 AVD.
  * The host withholds the reconnect's 503 until the other original worker has actually exited.
  * The normal queue toggle disables automatic service retry so only the explicit warm Start runs.
  */
@@ -78,7 +78,7 @@ public class DownloadWarmRetryIntegrationTest {
         assumeTrue("Requires the disposable warm-retry host launcher",
                 arguments.containsKey("warmUrl"));
         assertEquals("Disposable acknowledgement is required", "true", required("warmDisposable"));
-        assertEquals("Only API26 is authorized", 26, Build.VERSION.SDK_INT);
+        assertEquals("Only API 34 is authorized", 34, Build.VERSION.SDK_INT);
         assertEquals("Only the debug app is authorized",
                 "org.seventyfiveohmantenna.pvcpipe.debug", context.getPackageName());
         final String name = required("warmName");

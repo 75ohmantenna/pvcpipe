@@ -44,7 +44,7 @@ import coil3.SingletonImageLoader;
 import coil3.memory.MemoryCache;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class, sdk = 28, manifest = Config.NONE)
+@Config(application = Application.class, sdk = 34, manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class SharePreviewStoreTest {
     @Rule

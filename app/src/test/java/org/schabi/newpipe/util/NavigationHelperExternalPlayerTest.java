@@ -21,7 +21,7 @@ import org.schabi.newpipe.extractor.stream.DeliveryMethod;
 import org.schabi.newpipe.util.external_communication.ShareUtils;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(manifest = Config.NONE, application = Application.class, sdk = 26)
+@Config(manifest = Config.NONE, application = Application.class, sdk = 34)
 public class NavigationHelperExternalPlayerTest {
     @Test
     public void externalProgressiveAudioUsesExtractedFormatMime() {

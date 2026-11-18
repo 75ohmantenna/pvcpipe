@@ -38,7 +38,7 @@ import org.schabi.newpipe.local.playlist.LocalPlaylistManager
 
 /** Generated Room queries with native host SQLite; no downloader or persistence double. */
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, application = Application::class, sdk = [26])
+@Config(manifest = Config.NONE, application = Application::class, sdk = [34])
 class StreamOrphanRetentionTest {
     private lateinit var database: AppDatabase
     private lateinit var playlists: LocalPlaylistManager

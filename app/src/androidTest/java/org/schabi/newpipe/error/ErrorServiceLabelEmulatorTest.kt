@@ -45,7 +45,7 @@ class ErrorServiceLabelEmulatorTest {
         val arguments = InstrumentationRegistry.getArguments()
         assumeTrue("Requires disposable invocation", arguments.getString("serviceLabelDisposable") == "true")
         check(Build.HARDWARE in setOf("ranchu", "goldfish"))
-        check(Build.VERSION.SDK_INT == 26)
+        check(Build.VERSION.SDK_INT == 34)
         check(context.packageName == "org.seventyfiveohmantenna.pvcpipe.debug")
         check(InstrumentationRegistry.getInstrumentation().context.packageName == context.packageName + ".test")
         val nonce = requireNotNull(arguments.getString("serviceLabelNonce"))
@@ -134,7 +134,7 @@ class ErrorServiceLabelEmulatorTest {
         }
     }
 
-    @Suppress("DEPRECATION") // Exercise the API 26 parcel transport.
+    @Suppress("DEPRECATION") // Exercise the untyped parcel reader.
     private fun parcel(info: ErrorInfo): ErrorInfo {
         val parcel = Parcel.obtain()
         return try {

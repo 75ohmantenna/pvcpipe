@@ -44,7 +44,7 @@ import org.schabi.newpipe.streams.io.StoredFileHelper
 import us.shandian.giga.io.FileStream
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [26])
+@Config(application = Application::class, sdk = [34])
 class DiagnosticPrivacyTest {
     private val context get() = RuntimeEnvironment.getApplication()
     private val preferences get() = PreferenceManager.getDefaultSharedPreferences(context)

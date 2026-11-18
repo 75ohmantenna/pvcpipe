@@ -21,7 +21,7 @@ import org.schabi.newpipe.util.ListHelper;
 import java.util.List;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class, sdk = 26)
+@Config(application = Application.class, sdk = 34)
 public class DownloadAudioStreamsTest {
     private final Context context = RuntimeEnvironment.getApplication();
 

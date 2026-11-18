@@ -38,7 +38,7 @@ import org.schabi.newpipe.util.ThemeHelper
 
 /** Real resume/adapter code with a minimal binding and controlled theme readings; no Settings UI. */
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, application = Application::class, sdk = [26])
+@Config(manifest = Config.NONE, application = Application::class, sdk = [34])
 class SubscriptionLayoutRefreshTest {
     private lateinit var themes: MockedStatic<ThemeHelper>
     private lateinit var fragment: SubscriptionFragment

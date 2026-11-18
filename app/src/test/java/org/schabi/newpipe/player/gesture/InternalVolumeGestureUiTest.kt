@@ -32,7 +32,7 @@ import org.schabi.newpipe.player.ui.MainPlayerUi
 
 /** Real helper, touch routing and views, with controlled audio and detector callbacks. */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [28])
+@Config(application = Application::class, sdk = [34])
 class InternalVolumeGestureUiTest {
     private lateinit var context: Context
     private lateinit var binding: PlayerBinding

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One real-manager warm retry/Start on an explicitly disposable API26 emulator.
+"""One real-manager warm retry/Start on an explicitly disposable API 34 emulator.
 
 Build the debug app and androidTest APK separately. This launcher never builds,
 uninstalls, clears data, kills/force-stops an Android process, edits a checkpoint,
@@ -115,8 +115,8 @@ class Adb:
             raise RuntimeError("Explicit emulator transport is not ready")
         if self.run("shell", "getprop", "ro.kernel.qemu") != "1":
             raise RuntimeError("Refusing a non-emulator target")
-        if self.run("shell", "getprop", "ro.build.version.sdk") != "26":
-            raise RuntimeError("Refusing an API other than 26")
+        if self.run("shell", "getprop", "ro.build.version.sdk") != "34":
+            raise RuntimeError("Refusing an API other than 34")
         names = [line.strip() for line in self.run("emu", "avd", "name").splitlines()
                  if line.strip() and line.strip() != "OK"]
         if names != [self.args.disposable_avd_name]:
@@ -542,7 +542,7 @@ def main():
         summary = dict(success=success, failure=failure, serial=args.serial,
                        avd=args.disposable_avd_name, provenance=provenance, result=result, wire=wire,
                        limitations=["Controlled HTTP peer, not a public-origin/network campaign",
-                                    "Single API26 emulator/process, no physical device or API37",
+                                    "Single API 34 emulator/process, no physical device or API 37",
                                     "Warm Start only; no kill/cold-loader coverage",
                                     "Checkpoint snapshots do not prove terminal prefix durability",
                                     "No UI assertion; logical progress and exact bytes are checked",

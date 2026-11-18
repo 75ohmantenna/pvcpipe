@@ -33,7 +33,7 @@ import org.schabi.newpipe.local.playlist.LocalPlaylistManager
 
 /** Real Room/native host SQLite; deterministic admission/execution, no device or services. */
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, application = Application::class, sdk = [26])
+@Config(manifest = Config.NONE, application = Application::class, sdk = [34])
 class BookmarkSaveManagerTest {
     private lateinit var database: AppDatabase
     private lateinit var scheduler: TestScheduler

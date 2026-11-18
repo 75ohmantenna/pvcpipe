@@ -49,7 +49,7 @@ import org.schabi.newpipe.views.NewPipeTextView
 
 /** Real view-model grouping and header binding; managers and label resources are controlled. */
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, application = Application::class, sdk = [26])
+@Config(manifest = Config.NONE, application = Application::class, sdk = [34])
 class SubscriptionHeadingTest {
     private val source = BehaviorProcessor.createDefault<List<SubscriptionEntity>>(emptyList())
     private val clock = TestScheduler()

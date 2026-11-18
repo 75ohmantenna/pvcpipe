@@ -26,7 +26,7 @@ import static org.junit.Assert.assertTrue;
 
 /** Real private receipt writes/readback; no provider or finished-database doubles. */
 @RunWith(RobolectricTestRunner.class)
-@Config(manifest = Config.NONE, application = Application.class, sdk = 26)
+@Config(manifest = Config.NONE, application = Application.class, sdk = 34)
 public class FinishedDeletionReceiptsTest {
     @Rule public final TemporaryFolder folder = new TemporaryFolder();
 

@@ -43,7 +43,7 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(manifest = Config.NONE, application = Application.class, sdk = 26)
+@Config(manifest = Config.NONE, application = Application.class, sdk = 34)
 public class Legacy028DownloadFixtureTest {
     private static final String BASE = "https://download.fixture.invalid/";
     private static final String ETAG = "\"pvcpipe-fixture-b1\"";

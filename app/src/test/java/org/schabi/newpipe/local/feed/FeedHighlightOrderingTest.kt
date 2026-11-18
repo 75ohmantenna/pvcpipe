@@ -43,7 +43,7 @@ import org.schabi.newpipe.views.NewPipeTextView
 
 /** Real fragment, views and adapter notifications; only theme drawable lookup is stubbed. */
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, application = Application::class, sdk = [26])
+@Config(manifest = Config.NONE, application = Application::class, sdk = [34])
 class FeedHighlightOrderingTest {
     private lateinit var fragment: FeedFragment
     private lateinit var adapter: GroupieAdapter

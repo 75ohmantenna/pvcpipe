@@ -28,7 +28,7 @@ import static org.mockito.Mockito.when;
 
 /** Real service message dispatch with controlled manager and failed-notification cache entries. */
 @RunWith(RobolectricTestRunner.class)
-@Config(manifest = Config.NONE, application = Application.class, sdk = 26)
+@Config(manifest = Config.NONE, application = Application.class, sdk = 34)
 public class DownloadDeletionMessagesTest {
     private DownloadManagerService service() {
         final DownloadManagerService service = new DownloadManagerService();

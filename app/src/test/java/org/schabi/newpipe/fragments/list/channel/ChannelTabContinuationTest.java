@@ -36,7 +36,7 @@ import static org.mockito.Mockito.when;
 
 /** Real continuation parser and dispatcher; only HTTP execution/client headers are controlled. */
 @RunWith(RobolectricTestRunner.class)
-@Config(manifest = Config.NONE, application = Application.class, sdk = 26)
+@Config(manifest = Config.NONE, application = Application.class, sdk = 34)
 public class ChannelTabContinuationTest {
     private static final String ID = "UC1234567890123456789012";
     private static final String RESPONSE = """

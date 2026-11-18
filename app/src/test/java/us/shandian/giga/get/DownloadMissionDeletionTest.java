@@ -40,7 +40,7 @@ import static org.mockito.Mockito.verify;
 
 /** Actual files, AtomicFile checkpoints and serialization; storage refusals are injected. */
 @RunWith(RobolectricTestRunner.class)
-@Config(manifest = Config.NONE, application = Application.class, sdk = 26)
+@Config(manifest = Config.NONE, application = Application.class, sdk = 34)
 public class DownloadMissionDeletionTest {
     @Rule public final TemporaryFolder folder = new TemporaryFolder();
     private final byte[] bytes = {9, 8, 7, 6};

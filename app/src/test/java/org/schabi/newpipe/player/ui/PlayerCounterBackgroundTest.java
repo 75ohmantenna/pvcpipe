@@ -99,7 +99,7 @@ public class PlayerCounterBackgroundTest {
     }
 
     @Test
-    @Config(sdk = 26)
+    @Config(sdk = 34)
     public void solidPressedRippleDrawsAboveBothControlVersions() {
         assertFeedback(true);
     }

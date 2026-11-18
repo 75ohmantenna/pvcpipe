@@ -38,7 +38,7 @@ import static org.mockito.Mockito.verify;
 
 @org.robolectric.annotation.LooperMode(org.robolectric.annotation.LooperMode.Mode.PAUSED)
 @RunWith(RobolectricTestRunner.class)
-@Config(manifest = Config.NONE, application = Application.class, sdk = 26)
+@Config(manifest = Config.NONE, application = Application.class, sdk = 34)
 public class DownloadTimeoutTest {
     private DownloadManager manager(final DownloadMission... missions) {
         final DownloadManager manager = mock(DownloadManager.class, CALLS_REAL_METHODS);

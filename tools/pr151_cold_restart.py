@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PR151 disposable-API26 cold-death integration orchestrator (Python stdlib only).
+"""PR151 disposable API 34 cold-death integration orchestrator (Python stdlib only).
 
 Build/install the debug app and androidTest APK separately. This program never
 builds, installs, uninstalls, clears data, pauses a mission, or edits checkpoints.
@@ -8,7 +8,7 @@ service, manager, checkpoint loader and output storage.
 
 Example:
   python3 tools/pr151_cold_restart.py --serial emulator-5554 \
-      --disposable-avd-name pvcpipe-pr151-api26 --allow-disposable
+      --disposable-avd-name pvcpipe-pr151-api34 --allow-disposable
 
 Artifacts include every HTTP request/response, instrumentation output, checkpoint
 results, process-death evidence and a final summary. A failed assertion exits 1.
@@ -342,8 +342,8 @@ class Adb:
             raise RuntimeError("Selected adb transport is not ready")
         if self.run("shell", "getprop", "ro.kernel.qemu") != "1":
             raise RuntimeError("Refusing a non-emulator target")
-        if self.run("shell", "getprop", "ro.build.version.sdk") != "26":
-            raise RuntimeError("This harness requires API26, not another API level")
+        if self.run("shell", "getprop", "ro.build.version.sdk") != "34":
+            raise RuntimeError("This harness requires API 34")
         lines = self.run("emu", "avd", "name").splitlines()
         actual = [line.strip() for line in lines if line.strip() and line.strip() != "OK"]
         if actual != [avd_name]:
@@ -993,7 +993,7 @@ def arguments():
     parser.add_argument("--disposable-avd-name", required=True,
                         help="Exact name returned by adb emu avd name")
     parser.add_argument("--allow-disposable", action="store_true", required=True,
-                        help="Acknowledge that this named API26 AVD is disposable")
+                        help="Acknowledge that this named API 34 AVD is disposable")
     parser.add_argument("--adb", default=os.environ.get("ADB", "adb"))
     parser.add_argument("--app-apk", type=Path,
                         default=Path("app/build/outputs/apk/debug/app-debug.apk"),

@@ -25,7 +25,7 @@ import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.StreamType
 
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, application = Application::class, sdk = [26])
+@Config(manifest = Config.NONE, application = Application::class, sdk = [34])
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class SubscriptionImportPreferenceTest {
     private lateinit var database: AppDatabase

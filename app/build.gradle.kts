@@ -65,7 +65,7 @@ configure<ApplicationExtension> {
     defaultConfig {
         applicationId = "org.seventyfiveohmantenna.pvcpipe"
         resValue("string", "app_name", "PVCPipe")
-        minSdk = 26
+        minSdk = 34
         targetSdk = 37
 
         // PVCPipe's own version: change it in version.properties, the code follows from it

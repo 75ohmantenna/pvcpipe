@@ -22,7 +22,7 @@ import org.schabi.newpipe.databinding.PlayerBinding;
 import org.schabi.newpipe.player.Player;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class, sdk = 26)
+@Config(application = Application.class, sdk = 34)
 public class MuteActionDescriptionTest {
     @Test
     public void initialBindingTransitionsAndStateResyncDescribeTheNextAction() {

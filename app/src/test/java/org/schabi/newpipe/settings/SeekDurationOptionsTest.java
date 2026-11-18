@@ -39,7 +39,7 @@ import java.lang.reflect.Method;
 
 /** Actual update method and AndroidX preferences; label resources are controlled doubles. */
 @RunWith(RobolectricTestRunner.class)
-@Config(manifest = Config.NONE, application = Application.class, sdk = 26)
+@Config(manifest = Config.NONE, application = Application.class, sdk = 34)
 public class SeekDurationOptionsTest {
     private static final String SEEK_KEY = "seek_duration";
     private static final String INEXACT_KEY = "use_inexact_seek_key";

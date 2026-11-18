@@ -3,7 +3,7 @@
 ## What you need
 
 - Android SDK platform 37. PVCPipe compiles against and targets API 37; its
-  minimum is API 26 (Android 8.0).
+  minimum is API 34 (Android 14).
 - JDK 21 for app and extractor compilation, and JDK 25 for Gradle and
   Checkstyle. Install both so Gradle can resolve the declared toolchains.
   The daemon JVM criteria in both builds select Java 25 even when the shell's
@@ -344,8 +344,8 @@ only the offline deletion-driver orchestration unit tests run in the gate.
 | `restore_emulator_validation.py` | Restore choices, interrupted activation and rollback; normal and fixture test APKs |
 | `bookmark_emulator_validation.py` | Bookmark queue, draft ownership and failures |
 | `subscriptions_screen_validation.py`, `subscriptions_release_fixture.py` | Controlled subscription presentation and release fixtures |
-| `pr151_cold_restart.py`, `download_warm_retry.py` | Controlled HTTP download restart/retry fixtures |
-| `download_deletion_crashes.py` | Guarded deletion SIGKILL phases and retained-data checks |
+| `pr151_cold_restart.py`, `download_warm_retry.py` | Controlled HTTP download restart/retry fixtures on API 34 |
+| `download_deletion_crashes.py` | Guarded deletion SIGKILL phases and retained-data checks on API 34 |
 
 Restore validation also needs a separate AndroidTest APK built with
 `./gradlew --no-daemon -Ppvcpipe.restoreFixture=true :app:assembleDebugAndroidTest`.

@@ -51,7 +51,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 /** Real timers/loops with controlled manager, iterator, Snackbar, reporting and labels. */
 @RunWith(RobolectricTestRunner.class)
-@Config(manifest = Config.NONE, application = Application.class, sdk = 26)
+@Config(manifest = Config.NONE, application = Application.class, sdk = 34)
 public class DeletionPresentationTest {
     private DownloadManager manager;
     private DownloadManager.MissionIterator iterator;

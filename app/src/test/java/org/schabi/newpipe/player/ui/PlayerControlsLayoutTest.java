@@ -32,7 +32,7 @@ import org.schabi.newpipe.databinding.FragmentVideoDetailBinding;
 
 /** Measures the shipped player XML without starting playback, networking or the application. */
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class, sdk = {26, 36}, qualifiers = "mdpi")
+@Config(application = Application.class, sdk = {34, 36}, qualifiers = "mdpi")
 public class PlayerControlsLayoutTest {
     @Test
     public void embeddedControlsStayAtTheVideoEdges() {

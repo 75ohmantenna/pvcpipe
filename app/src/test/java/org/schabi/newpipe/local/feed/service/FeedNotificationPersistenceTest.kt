@@ -42,7 +42,7 @@ import org.schabi.newpipe.util.KEY_TITLE
 import org.schabi.newpipe.util.KEY_URL
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [26])
+@Config(application = Application::class, sdk = [34])
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class FeedNotificationPersistenceTest {
     private lateinit var database: AppDatabase

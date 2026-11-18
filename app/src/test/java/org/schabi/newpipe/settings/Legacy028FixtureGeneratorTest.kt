@@ -37,7 +37,7 @@ import us.shandian.giga.io.FileStream
 
 /** Opt-in provenance harness. Run against the recorded baseline, with a fresh output path. */
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, application = Application::class, sdk = [26])
+@Config(manifest = Config.NONE, application = Application::class, sdk = [34])
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class Legacy028FixtureGeneratorTest {
 

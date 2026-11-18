@@ -38,7 +38,7 @@ import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.Disposable;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class, sdk = 26)
+@Config(application = Application.class, sdk = 34)
 public class SearchDraftOwnershipTest {
     private static final String SUFFIX =
             "org.schabi.newpipe.fragments.list.search.SearchFragment$$StateSaver";

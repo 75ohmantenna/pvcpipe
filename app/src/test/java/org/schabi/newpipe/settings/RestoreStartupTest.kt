@@ -42,7 +42,7 @@ import org.schabi.newpipe.settings.export.RestoreTransaction
 
 /** Production attach/recovery with host SQLite and Android preferences; no real providers/device. */
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, application = Application::class, sdk = [26])
+@Config(manifest = Config.NONE, application = Application::class, sdk = [34])
 class RestoreStartupTest {
     @get:Rule val temporary = TemporaryFolder()
     private lateinit var context: Context

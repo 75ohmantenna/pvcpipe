@@ -39,7 +39,7 @@ import org.schabi.newpipe.settings.export.BackupFileLocator
 import org.schabi.newpipe.settings.export.PendingDatabaseRestore
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [26])
+@Config(application = Application::class, sdk = [34])
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class HistoricalBackupRestoreContractTest {
     @get:Rule val temporary = TemporaryFolder()

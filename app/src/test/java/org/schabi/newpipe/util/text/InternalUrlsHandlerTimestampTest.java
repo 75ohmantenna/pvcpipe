@@ -25,7 +25,7 @@ import org.schabi.newpipe.player.PlayerService;
 import org.schabi.newpipe.player.TimestampChangeData;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(manifest = Config.NONE, application = Application.class, sdk = 26)
+@Config(manifest = Config.NONE, application = Application.class, sdk = 34)
 public class InternalUrlsHandlerTimestampTest {
     @Test
     public void ordinaryTimestampsAreKept() {

@@ -57,8 +57,9 @@ marks the search suggestions string set as already migrated.
 ## Reproduce the export
 
 On a checkout of the recorded baseline, place `seed.sql` and
-`Legacy028FixtureGeneratorTest.kt` at their corresponding paths. Use a fresh
-absolute output path.
+`Legacy028FixtureGeneratorTest.kt` from phase 1 commit
+`9f24ea9cd7682acb734bf29e1c4236278b127011` at their corresponding paths. Use a
+fresh absolute output path.
 
 ```sh
 PVCPIPE_LEGACY_028_EXPORT=/tmp/pvcpipe-legacy-028-replay.zip \

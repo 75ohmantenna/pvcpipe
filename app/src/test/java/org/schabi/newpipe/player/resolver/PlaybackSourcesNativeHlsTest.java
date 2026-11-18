@@ -38,7 +38,7 @@ import org.schabi.newpipe.player.mediaitem.StreamInfoTag;
 import java.util.List;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(manifest = Config.NONE, application = Application.class, sdk = 26)
+@Config(manifest = Config.NONE, application = Application.class, sdk = 34)
 @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public class PlaybackSourcesNativeHlsTest {
     @Test

@@ -46,7 +46,7 @@ import io.reactivex.rxjava3.disposables.Disposable;
 
 /** Real parent refresh/tab selection with controlled metadata and child destruction. */
 @RunWith(RobolectricTestRunner.class)
-@Config(manifest = Config.NONE, application = Application.class, sdk = 26)
+@Config(manifest = Config.NONE, application = Application.class, sdk = 34)
 public class KickChannelRefreshTest {
     private static final int SERVICE = ServiceList.Kick.getServiceId();
     private static final String URL = "https://kick.com/example/videos";

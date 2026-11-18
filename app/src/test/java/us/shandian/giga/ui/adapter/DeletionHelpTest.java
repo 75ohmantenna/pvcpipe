@@ -42,7 +42,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 /** Actual adapter/menu/dialog resources; manager and storage are controlled, untouched doubles. */
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class, sdk = 26)
+@Config(application = Application.class, sdk = 34)
 public class DeletionHelpTest {
     private Activity activity;
     private MissionAdapter adapter;

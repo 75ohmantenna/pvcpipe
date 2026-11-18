@@ -27,7 +27,7 @@ import static org.mockito.Mockito.when;
 
 @org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner.class)
 @org.robolectric.annotation.Config(manifest = org.robolectric.annotation.Config.NONE,
-        application = android.app.Application.class, sdk = 26)
+        application = android.app.Application.class, sdk = 34)
 public class HlsPendingPreparationTest {
     private DownloadMission mission() {
         final StoredFileHelper storage = mock(StoredFileHelper.class);

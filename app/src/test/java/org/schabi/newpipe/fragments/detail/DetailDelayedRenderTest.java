@@ -34,7 +34,7 @@ import java.util.List;
 import io.reactivex.rxjava3.core.Single;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class, sdk = 26)
+@Config(application = Application.class, sdk = 34)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class DetailDelayedRenderTest {
     @Test

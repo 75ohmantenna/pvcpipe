@@ -50,7 +50,7 @@ import org.schabi.newpipe.util.debounce.DebounceSaver
 
 /** Actual saveImmediate with deferred persistence; adapters/managers are controlled doubles. */
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, application = Application::class, sdk = [26])
+@Config(manifest = Config.NONE, application = Application::class, sdk = [34])
 class BookmarkSaveOwnershipTest {
     private lateinit var errorConstruction: MockedConstruction<ErrorInfo>
     private lateinit var fragment: BookmarkFragment

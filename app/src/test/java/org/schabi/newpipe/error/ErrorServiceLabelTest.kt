@@ -38,7 +38,7 @@ import org.schabi.newpipe.util.text.getText
 
 /** Real HTML formatter with controlled resources; packaged strings/activity are tested natively. */
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, application = Application::class, sdk = [26])
+@Config(manifest = Config.NONE, application = Application::class, sdk = [34])
 class ErrorServiceLabelTest {
     private lateinit var resources: Resources
     private val context get() = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
@@ -148,7 +148,7 @@ class ErrorServiceLabelTest {
     }
 
     @Test
-    @Suppress("DEPRECATION") // Exercise the API 26 parcel transport.
+    @Suppress("DEPRECATION") // Exercise the untyped parcel reader.
     fun `parcel transport preserves deferred localization and diagnostic identity`() {
         for (id in unknownIds) {
             val info = captured(id)

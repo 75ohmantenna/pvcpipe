@@ -65,7 +65,7 @@ public class DownloadDeletionCrashTest {
                 args.getString("deleteCrashDisposable") != null);
         assertEquals("true", args.getString("deleteCrashDisposable"));
         DeletionDocumentsProvider.requireEmulator();
-        assertEquals(26, Build.VERSION.SDK_INT);
+        assertEquals(34, Build.VERSION.SDK_INT);
         assertEquals(PACKAGE, context.getPackageName());
         assertEquals(TEST_PACKAGE,
                 InstrumentationRegistry.getInstrumentation().getContext().getPackageName());

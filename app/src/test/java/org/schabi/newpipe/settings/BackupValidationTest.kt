@@ -43,7 +43,7 @@ import org.schabi.newpipe.streams.io.StoredFileHelper
 
 /** Native host SQLite and real Room/preference/file paths; no device or service access. */
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, application = Application::class, sdk = [26])
+@Config(manifest = Config.NONE, application = Application::class, sdk = [34])
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class BackupValidationTest {
     @get:Rule val temporary = TemporaryFolder()

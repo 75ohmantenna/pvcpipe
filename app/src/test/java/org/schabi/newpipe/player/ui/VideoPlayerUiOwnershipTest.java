@@ -62,7 +62,7 @@ import java.util.Optional;
 
 /** Exercises real attachment/teardown with a controlled player and engine; no playback starts. */
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class, sdk = {26, 36},
+@Config(application = Application.class, sdk = {34, 36},
         shadows = VideoPlayerUiOwnershipTest.SurfaceViewWithSurface.class)
 @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public class VideoPlayerUiOwnershipTest {

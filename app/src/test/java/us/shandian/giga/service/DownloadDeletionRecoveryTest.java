@@ -42,7 +42,7 @@ import static org.mockito.Mockito.when;
 
 /** Real checkpoint serialization/loader and media files; finished-store calls are doubled. */
 @RunWith(RobolectricTestRunner.class)
-@Config(manifest = Config.NONE, application = Application.class, sdk = 26)
+@Config(manifest = Config.NONE, application = Application.class, sdk = 34)
 public class DownloadDeletionRecoveryTest {
     @Rule public final TemporaryFolder folder = new TemporaryFolder();
 

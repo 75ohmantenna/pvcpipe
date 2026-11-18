@@ -64,7 +64,7 @@ public class DownloadDeletionEmulatorTest {
         final Bundle args = InstrumentationRegistry.getArguments();
         assumeTrue("Explicit disposable invocation required", args.containsKey("deleteDisposable"));
         assertEquals("true", args.getString("deleteDisposable"));
-        assertEquals(26, Build.VERSION.SDK_INT);
+        assertEquals(34, Build.VERSION.SDK_INT);
         DeletionDocumentsProvider.requireEmulator();
         assertEquals(PACKAGE, context.getPackageName());
         assertEquals(TEST_PACKAGE,

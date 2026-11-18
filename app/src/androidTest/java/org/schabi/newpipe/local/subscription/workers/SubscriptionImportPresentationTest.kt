@@ -5,16 +5,12 @@
 
 package org.schabi.newpipe.local.subscription.workers
 
+import android.app.LocaleManager
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.res.Configuration
-import android.os.Build
-import androidx.appcompat.app.AppCompatDelegate
-import androidx.core.os.LocaleListCompat
+import android.os.LocaleList
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
-import java.io.File
-import java.io.FileInputStream
 import java.text.NumberFormat
 import java.util.Locale
 import org.junit.After
@@ -22,22 +18,23 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.schabi.newpipe.R
 
 /**
  * Uses packaged Android resources. Run only in disposable environments: tests change
- * AppCompat/framework language state; teardown is not an installation-isolation boundary.
+ * framework language state; teardown is not an installation-isolation boundary.
  */
 class SubscriptionImportPresentationTest {
-    private lateinit var originalAppLocales: LocaleListCompat
+    private val localeManager: LocaleManager
+        get() = checkNotNull(ApplicationProvider.getApplicationContext<Context>().getSystemService(LocaleManager::class.java))
+    private lateinit var originalAppLocales: LocaleList
     private lateinit var originalDefaultLocale: Locale
 
     @Before
     fun saveLocales() {
-        originalAppLocales = AppCompatDelegate.getApplicationLocales()
+        originalAppLocales = localeManager.applicationLocales
         originalDefaultLocale = Locale.getDefault()
     }
 
@@ -82,7 +79,7 @@ class SubscriptionImportPresentationTest {
     @Test
     fun progressFormatsBothPositionsWithGroupedAppLocaleNumbers() {
         for (locale in listOf(Locale.US, Locale.GERMANY, Locale.forLanguageTag("ar-EG"))) {
-            setAppLocales(LocaleListCompat.create(locale))
+            setAppLocales(LocaleList(locale))
             val context = localizedContext(locale)
             val format = NumberFormat.getIntegerInstance(locale)
             for ((current, total) in listOf(0 to 0, 999 to 1_000, 1_234_567 to Int.MAX_VALUE)) {
@@ -123,7 +120,7 @@ class SubscriptionImportPresentationTest {
     @Test
     fun progressUsesAppUiLocaleRatherThanDefaultOrResourceLocale() {
         val uiLocale = Locale.forLanguageTag("ar-EG")
-        setAppLocales(LocaleListCompat.create(uiLocale))
+        setAppLocales(LocaleList(uiLocale))
         // Keep both the process default and this context's resources deliberately different.
         Locale.setDefault(Locale.US)
         val context = localizedContext(Locale.GERMANY)
@@ -147,31 +144,20 @@ class SubscriptionImportPresentationTest {
     }
 
     @Test
-    fun progressUsesSavedUiLocaleBeforeAnAppCompatActivityStarts() {
-        assumeTrue(Build.VERSION.SDK_INT < 33)
-        setAppLocales(LocaleListCompat.getEmptyLocaleList())
+    fun progressUsesPlatformUiLocaleBeforeAnActivityStarts() {
+        val uiLocale = Locale.forLanguageTag("ar-EG")
+        setAppLocales(LocaleList(uiLocale))
         Locale.setDefault(Locale.US)
         val context = localizedContext(Locale.US)
-        val record = File.createTempFile("import-locale-", ".xml", context.cacheDir)
-        try {
-            record.writeText("""<locales application_locales="ar-EG"/>""")
-            val isolatedContext = object : ContextWrapper(context) {
-                override fun openFileInput(name: String): FileInputStream = FileInputStream(record)
+        val uiFormat = NumberFormat.getIntegerInstance(uiLocale)
+        val current = 1_234_567
+        val total = Int.MAX_VALUE
 
-                override fun deleteFile(name: String): Boolean = record.delete()
-            }
-            val uiFormat = NumberFormat.getIntegerInstance(Locale.forLanguageTag("ar-EG"))
-            val current = 1_234_567
-            val total = Int.MAX_VALUE
+        val progress = SubscriptionImportPresentation.progress(context, current, total)
 
-            val progress = SubscriptionImportPresentation.progress(isolatedContext, current, total)
-
-            assertTrue(progress.contains(uiFormat.format(current)))
-            assertTrue(progress.contains(uiFormat.format(total)))
-            assertFalse(progress.any { it in '0'..'9' })
-        } finally {
-            record.delete()
-        }
+        assertTrue(progress.contains(uiFormat.format(current)))
+        assertTrue(progress.contains(uiFormat.format(total)))
+        assertFalse(progress.any { it in '0'..'9' })
     }
 
     private fun localizedContext(locale: Locale): Context {
@@ -180,9 +166,9 @@ class SubscriptionImportPresentationTest {
         return context.createConfigurationContext(configuration)
     }
 
-    private fun setAppLocales(locales: LocaleListCompat) {
+    private fun setAppLocales(locales: LocaleList) {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            AppCompatDelegate.setApplicationLocales(locales)
+            localeManager.applicationLocales = locales
         }
     }
 }

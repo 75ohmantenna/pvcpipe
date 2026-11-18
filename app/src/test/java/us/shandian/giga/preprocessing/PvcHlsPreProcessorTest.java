@@ -53,7 +53,7 @@ import us.shandian.giga.get.MissionRecoveryInfo;
 import us.shandian.giga.preprocessing.PvcHlsPreProcessor.FetchWithDownloaderImpl;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(manifest = Config.NONE, application = Application.class, sdk = 26)
+@Config(manifest = Config.NONE, application = Application.class, sdk = 34)
 public class PvcHlsPreProcessorTest {
     @Test
     public void audioRequiresEndedMediaAndPreservesSupportedByteWindows() throws Exception {

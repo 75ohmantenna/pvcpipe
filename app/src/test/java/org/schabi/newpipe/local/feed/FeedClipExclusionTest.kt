@@ -34,7 +34,7 @@ import org.schabi.newpipe.extractor.stream.StreamType
 import org.schabi.newpipe.util.ChannelTabHelper
 
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, application = Application::class, sdk = [26])
+@Config(manifest = Config.NONE, application = Application::class, sdk = [34])
 class FeedClipExclusionTest {
     private lateinit var database: AppDatabase
     private lateinit var manager: FeedDatabaseManager

@@ -36,7 +36,7 @@ import us.shandian.giga.get.sqlite.FinishedMissionStore;
 import us.shandian.giga.util.Utility;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(manifest = Config.NONE, application = Application.class, sdk = 26)
+@Config(manifest = Config.NONE, application = Application.class, sdk = 34)
 public class DownloadFinalCheckpointTest {
     @Rule public final TemporaryFolder folder = new TemporaryFolder();
 

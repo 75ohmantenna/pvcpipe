@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class, sdk = 26, manifest = Config.NONE)
+@Config(application = Application.class, sdk = 34, manifest = Config.NONE)
 public class SharePreviewCoordinatorTest {
     @Rule
     public TemporaryFolder temporary = new TemporaryFolder();

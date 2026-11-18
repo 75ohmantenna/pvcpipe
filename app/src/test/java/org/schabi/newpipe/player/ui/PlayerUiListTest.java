@@ -50,7 +50,7 @@ import java.util.Optional;
 
 /** Real mode UIs and views with a controlled player; no playback or overlay window is started. */
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class, sdk = {26, 36})
+@Config(application = Application.class, sdk = {34, 36})
 public class PlayerUiListTest {
     private ActivityController<Activity> activity;
     private Context context;

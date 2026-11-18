@@ -27,7 +27,7 @@ import org.schabi.newpipe.views.NewPipeTextView
 
 /** Real binding and clicks with controlled label resources and drawable loading. */
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, application = Application::class, sdk = [26])
+@Config(manifest = Config.NONE, application = Application::class, sdk = [34])
 class GroupsHeaderTest {
     private fun binding(): SubscriptionGroupsHeaderBinding {
         val context = spy(RuntimeEnvironment.getApplication())

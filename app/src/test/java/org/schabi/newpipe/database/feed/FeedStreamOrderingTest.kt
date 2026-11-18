@@ -30,7 +30,7 @@ import org.schabi.newpipe.local.subscription.FeedGroupIcon
 
 /** Exercise the generated feed query, including sorting before its result limit. */
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, application = Application::class, sdk = [26])
+@Config(manifest = Config.NONE, application = Application::class, sdk = [34])
 class FeedStreamOrderingTest {
     private lateinit var database: AppDatabase
     private var subscription = 0L

@@ -26,7 +26,7 @@ import org.schabi.newpipe.R;
 
 /** Keeps a short About page from determining the viewport used by the long licenses page. */
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class, sdk = {26, 36},
+@Config(application = Application.class, sdk = {34, 36},
         qualifiers = "w360dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class AboutActivityLayoutTest {

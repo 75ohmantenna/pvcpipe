@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kill only an explicitly allowed disposable emulator's debug app at deletion barriers.
+"""Kill only an explicitly allowed disposable API 34 emulator's debug app at deletion barriers.
 
 Build/install APKs with Android CLI first. This driver verifies both installed APK
 hashes, exact AVD identity and each PID's command line. It never installs,
@@ -65,7 +65,7 @@ class Driver:
         require(re.fullmatch(r"emulator-\d+", self.args.serial), "Physical devices refused")
         name = self.adb("emu", "avd", "name").stdout.decode().splitlines()[0].strip()
         require(name == self.args.avd_name, "AVD name mismatch")
-        for prop, value in [("ro.kernel.qemu", b"1"), ("ro.build.version.sdk", b"26"),
+        for prop, value in [("ro.kernel.qemu", b"1"), ("ro.build.version.sdk", b"34"),
                             ("sys.boot_completed", b"1")]:
             require(self.shell("getprop", prop).stdout.strip() == value, "Unexpected " + prop)
         hashes = {}

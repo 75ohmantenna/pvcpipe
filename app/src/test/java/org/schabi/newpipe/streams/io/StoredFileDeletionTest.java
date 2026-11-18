@@ -38,7 +38,7 @@ import static org.mockito.Mockito.when;
 
 /** Real filesystem operations; SAF query/deletion/grant results are controlled doubles. */
 @RunWith(RobolectricTestRunner.class)
-@Config(manifest = Config.NONE, application = Application.class, sdk = 26)
+@Config(manifest = Config.NONE, application = Application.class, sdk = 34)
 public class StoredFileDeletionTest {
     @Rule public final TemporaryFolder folder = new TemporaryFolder();
 

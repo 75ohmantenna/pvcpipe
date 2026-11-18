@@ -27,7 +27,7 @@ import org.schabi.newpipe.util.urlfinder.UrlFinder;
 
 /** Exercises the merged manifest and offline link classification without starting an activity. */
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class, sdk = 28)
+@Config(application = Application.class, sdk = 34)
 public class RouterIntentFiltersTest {
     private static final String YOUTUBE_ID = "aB012345678";
     private static final String YOUTUBE_WATCH = "https://www.youtube.com/watch?v=" + YOUTUBE_ID;

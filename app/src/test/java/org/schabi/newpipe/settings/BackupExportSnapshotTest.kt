@@ -41,7 +41,7 @@ import us.shandian.giga.io.FileStream
 
 /** Native host SQLite, real concurrent-generation writes and actual ZIP/file bytes. */
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, application = Application::class, sdk = [26])
+@Config(manifest = Config.NONE, application = Application::class, sdk = [34])
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class BackupExportSnapshotTest {
     @get:Rule val temporary = TemporaryFolder()

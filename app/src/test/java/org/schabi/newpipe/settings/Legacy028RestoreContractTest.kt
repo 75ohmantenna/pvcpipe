@@ -50,7 +50,7 @@ import us.shandian.giga.get.sqlite.FinishedMissionStore
 
 /** The 0.2.8 exporter fixture restored with native host SQLite and a real local file URI. */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [26])
+@Config(application = Application::class, sdk = [34])
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 @Suppress("DEPRECATION") // The serialized 0.2.8 settings entry is part of the contract.
 class Legacy028RestoreContractTest {
