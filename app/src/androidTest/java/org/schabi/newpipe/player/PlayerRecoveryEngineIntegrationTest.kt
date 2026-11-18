@@ -6,6 +6,7 @@
 package org.schabi.newpipe.player
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.net.Uri
 import android.os.SystemClock
 import androidx.media3.common.Player as EnginePlayer
