@@ -70,6 +70,8 @@
     <string name="default_audio_format_title">Default audio format</string>
     <string name="default_video_format_title">Default video format</string>
     <string name="theme_title">Theme</string>
+    <string name="use_system_palette_title">Use system colors</string>
+    <string name="use_system_palette_summary">Use Android’s color palette for settings search, About, and error reports</string>
     <string name="night_theme_title">Night theme</string>
     <string name="light_theme_title">Light</string>
     <string name="dark_theme_title">Dark</string>

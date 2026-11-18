@@ -8,6 +8,7 @@
         android:entries="@array/theme_description_list"
         android:entryValues="@array/theme_values_list"
         android:key="@string/theme_key"
+        app:settingsSearchKeywords="@string/settings_search_keywords_theme"
         android:title="@string/theme_title"
         app:singleLineTitle="false"
         app:iconSpaceReserved="false"
@@ -21,6 +22,13 @@
         android:summary="@string/night_theme_summary"
         android:title="@string/night_theme_title"
         app:singleLineTitle="false"
+        app:iconSpaceReserved="false" />
+
+    <SwitchPreferenceCompat
+        android:defaultValue="true"
+        android:key="@string/use_system_palette_key"
+        android:summary="@string/use_system_palette_summary"
+        android:title="@string/use_system_palette_title"
         app:iconSpaceReserved="false" />
 
     <SwitchPreferenceCompat

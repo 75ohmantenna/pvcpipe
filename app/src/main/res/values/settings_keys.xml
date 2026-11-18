@@ -244,6 +244,7 @@
 
     <!-- THEMES -->
     <string name="theme_key">theme</string>
+    <string name="use_system_palette_key" translatable="false">use_system_palette</string>
     <string name="night_theme_key">night_theme</string>
     <string name="light_theme_key">light_theme</string>
     <string name="dark_theme_key">dark_theme</string>
