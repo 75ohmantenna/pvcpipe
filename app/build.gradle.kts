@@ -405,6 +405,10 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.mockito.core)
     testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi.android) {
+        // View capture needs Roborazzi's Android API. Its Compose artifact supplies Espresso at test runtime.
+        exclude(group = "androidx.test.espresso", module = "espresso-core")
+    }
     testImplementation(libs.roborazzi.compose)
 
     androidTestImplementation(platform(libs.androidx.compose.bom))
