@@ -41,7 +41,7 @@ private val behavior = SettingsSearchRow(
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(application = Application::class, sdk = [34], qualifiers = "en-rUS-w393dp-h960dp-mdpi-notnight")
+@Config(application = Application::class, sdk = [34], qualifiers = "en-rUS-w393dp-h960dp-notnight-mdpi")
 class SettingsSearchScreenshotTest {
     @Test
     fun light() = captureResults("settings-search-light", PvcThemeMode.Light)
@@ -53,7 +53,7 @@ class SettingsSearchScreenshotTest {
     fun largeText() = captureResults("settings-search-large-text", PvcThemeMode.Light, fontScale = 2f)
 
     @Test
-    @Config(qualifiers = "en-rUS-sw800dp-w800dp-h1024dp-mdpi-notnight")
+    @Config(qualifiers = "en-rUS-sw800dp-w800dp-h1024dp-notnight-mdpi")
     fun blackTablet() = captureResults("settings-search-black-tablet", PvcThemeMode.Black)
 
     @Test
@@ -81,7 +81,7 @@ class SettingsSearchScreenshotTest {
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [34], qualifiers = "en-rUS-w393dp-h960dp-mdpi-notnight")
+@Config(application = Application::class, sdk = [34], qualifiers = "en-rUS-w393dp-h960dp-notnight-mdpi")
 class SettingsSearchSemanticsTest {
     @get:Rule
     val compose = createComposeRule()

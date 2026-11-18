@@ -20,7 +20,7 @@ import org.schabi.newpipe.error.ErrorReportScreen
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(application = Application::class, sdk = [34], qualifiers = "en-rUS-w393dp-h960dp-mdpi-notnight")
+@Config(application = Application::class, sdk = [34], qualifiers = "en-rUS-w393dp-h960dp-notnight-mdpi")
 class LeafScreensScreenshotTest {
     @Test
     fun aboutLight() = captureAbout("about-light", PvcThemeMode.Light)
@@ -32,7 +32,7 @@ class LeafScreensScreenshotTest {
     fun aboutLargeText() = captureAbout("about-large-text", PvcThemeMode.Light, fontScale = 2f)
 
     @Test
-    @Config(qualifiers = "en-rUS-sw800dp-w800dp-h1024dp-mdpi-notnight")
+    @Config(qualifiers = "en-rUS-sw800dp-w800dp-h1024dp-notnight-mdpi")
     fun aboutTablet() = captureAbout("about-tablet", PvcThemeMode.Light)
 
     @Test
@@ -45,7 +45,7 @@ class LeafScreensScreenshotTest {
     fun reportLargeText() = captureReport("error-report-large-text", PvcThemeMode.Light, fontScale = 2f)
 
     @Test
-    @Config(qualifiers = "en-rUS-sw800dp-w800dp-h1024dp-mdpi-notnight")
+    @Config(qualifiers = "en-rUS-sw800dp-w800dp-h1024dp-notnight-mdpi")
     fun reportBlackTablet() = captureReport("error-report-black-tablet", PvcThemeMode.Black)
 
     private fun captureAbout(name: String, mode: PvcThemeMode, fontScale: Float = 1f) {
@@ -53,7 +53,7 @@ class LeafScreensScreenshotTest {
         captureRoboImage("src/test/screenshots/$name.png") {
             CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
                 PvcTheme(mode) {
-                    AboutScreen("0.3.0", "org.seventyfiveohmantenna.pvcpipe", "release") {}
+                    AboutScreen("0.3.1", "org.seventyfiveohmantenna.pvcpipe.debug", "debug") {}
                 }
             }
         }
@@ -69,8 +69,8 @@ class LeafScreensScreenshotTest {
                             message = "The app encountered an unexpected error.",
                             values = listOf(
                                 "UI Error", "Open settings", "en", "US", "en_US", "YouTube",
-                                "2026-11-18T12:00:00Z", "org.seventyfiveohmantenna.pvcpipe",
-                                "0.3.0", "Android 14 (34)"
+                                "2026-11-18T12:00:00Z", "org.seventyfiveohmantenna.pvcpipe.debug",
+                                "0.3.1", "Android 14 (34)"
                             ),
                             stackTrace = "java.lang.IllegalStateException: Synthetic fixture"
                         ),
