@@ -187,7 +187,8 @@ class Benchmark:
         require(self.shell("getprop", "sys.boot_completed").strip() == b"1", "Boot incomplete")
         require(int(self.shell("getprop", "ro.build.version.sdk").strip()) >= 34,
                 "Use an API 34 or newer AVD")
-        paths = self.shell("pm", "path", PACKAGE).decode().splitlines()
+        require(self.shell("am", "get-current-user").strip() == b"0", "Expected Android user 0")
+        paths = self.shell("pm", "path", "--user", "0", PACKAGE).decode().splitlines()
         require(len(paths) == 1 and paths[0].startswith("package:"),
                 f"Install the isolated benchmark APK ({PACKAGE}) first")
         apk_hash = digest(self.args.apk.read_bytes())
@@ -227,7 +228,7 @@ class Benchmark:
         self.force_stop()
         if self.args.renderer == "compose":
             # Reimport the same legacy settings seed even after previous Compose runs.
-            cleared = self.shell("pm", "clear", PACKAGE)
+            cleared = self.shell("pm", "clear", "--user", "0", PACKAGE)
             require(cleared.strip() == b"Success", "Could not reset the isolated benchmark app")
         # Only this isolated package is touched. Remove its stale journals before installing the seed.
         self.shell("run-as", PACKAGE, "mkdir", "-p", "databases", "shared_prefs")
@@ -278,13 +279,16 @@ class Benchmark:
         require(first == 1, f"{label}: feed did not start at row 001")
         return bounds
 
-    def scroll(self, label, bounds):
+    def swipe(self, bounds):
         left, top, right, bottom = bounds
         x = str((left + right) // 2)
         start_y = str(top + (bottom - top) * 4 // 5)
         end_y = str(top + (bottom - top) // 5)
-        self.shell("dumpsys", "gfxinfo", PACKAGE, "reset")
         self.shell("input", "swipe", x, start_y, x, end_y, str(SWIPE_MS))
+
+    def scroll(self, label, bounds):
+        self.shell("dumpsys", "gfxinfo", PACKAGE, "reset")
+        self.swipe(bounds)
         time.sleep(0.4)
         raw = self.shell("dumpsys", "gfxinfo", PACKAGE, "framestats")
         self.save(f"{label}-framestats.txt", raw)
@@ -307,6 +311,88 @@ class Benchmark:
         self.shell("rm", "-f", trace)
         require(local.stat().st_size > 1024, f"Empty trace: {local}")
         return {"file": local.name, "sha256": digest(local.read_bytes())}
+
+    def browse_item(self, label, item, selected=None):
+        path = self.prefix + "-browse.xml"
+        for _ in range(6):
+            self.shell("uiautomator", "dump", path)
+            try:
+                xml = self.shell("cat", path)
+            except subprocess.CalledProcessError:
+                continue
+            finally:
+                self.shell("rm", "-f", path)
+            root = ET.fromstring(xml)
+            for node in root.iter("node"):
+                if (node.get("package") == PACKAGE and node.get("resource-id") == f"browse_{item}"
+                        and (selected is None or node.get("selected") == selected)):
+                    self.save(f"{label}.xml", xml)
+                    left, top, right, bottom = map(int, re.findall(r"\d+", node.attrib["bounds"]))
+                    require(left < right and top < bottom, f"{label}: invalid browse target")
+                    return (left + right) // 2, (top + bottom) // 2
+        raise RuntimeError(f"{label}: expected Browse {item} destination item")
+
+    def verify_restoration(self):
+        self.validate_target()
+        self.output.mkdir(parents=True, exist_ok=False)
+        seed_hash = self.prepare()
+        start = self.shell("am", "start", "-W", "-a", "org.schabi.newpipe.action.OPEN_FEED", "-n", COMPONENT)
+        self.save("restoration-start.txt", start)
+        require(b"Status: ok" in start, "Could not launch the feed shortcut")
+        self.browse_item("restoration-feed-selected", "feed", "true")
+        bounds = self.top_of_feed("restoration")
+        self.swipe(bounds)
+        first, _ = self.feed_ui("restoration-after-swipe")
+        require(1 < first < ROW_COUNT, "Feed swipe did not advance the viewport")
+
+        self.shell("input", "keyevent", "KEYCODE_BACK")
+        self.browse_item("restoration-back-home", "home", "true")
+        x, y = self.browse_item("restoration-feed-button", "feed", "false")
+        self.shell("input", "tap", str(x), str(y))
+        self.browse_item("restoration-feed-reselected", "feed", "true")
+        after_back, back_bounds = self.feed_ui("restoration-after-back")
+        require((after_back, back_bounds) == (first, bounds),
+                f"Feed viewport after back and re-entry changed from row {first} to {after_back}")
+
+        original_pid = self.shell("pidof", PACKAGE).decode().strip()
+        require(original_pid.isdecimal(), "Expected a single benchmark app process")
+        self.shell("input", "keyevent", "KEYCODE_HOME")
+        # Wait for the task to lose its foreground Activity before killing its process.
+        for _ in range(20):
+            activities = self.shell("dumpsys", "activity", "activities").decode()
+            resumed = [line for line in activities.splitlines()
+                       if "topResumedActivity" in line or "mResumedActivity" in line]
+            if resumed and not any(PACKAGE in line for line in resumed):
+                break
+            time.sleep(0.25)
+        else:
+            raise RuntimeError("Feed task did not move to the background")
+        require(self.shell("pidof", PACKAGE).decode().strip() == original_pid,
+                "App process changed before the planned kill")
+        self.shell("run-as", PACKAGE, "kill", "-9", original_pid)
+        for _ in range(20):
+            if not self.shell("sh", "-c", f"pidof {PACKAGE} || true").strip():
+                break
+            time.sleep(0.25)
+        else:
+            raise RuntimeError("App process remained alive after SIGKILL")
+        self.shell("am", "start", "-W", "-a", "android.intent.action.MAIN",
+                   "-c", "android.intent.category.LAUNCHER", "-f", "0x10200000", "-n", COMPONENT)
+        self.browse_item("restoration-selected-after-kill", "feed", "true")
+        after_kill, killed_bounds = self.feed_ui("restoration-after-kill")
+        new_pid = self.shell("pidof", PACKAGE).decode().strip()
+        require(new_pid.isdecimal() and new_pid != original_pid, "No new app process after SIGKILL")
+        require((after_kill, killed_bounds) == (first, bounds),
+                f"Feed viewport after process death changed from row {first} to {after_kill}")
+        self.check_offline()
+        summary = {"renderer": self.args.renderer, "serial": self.args.serial,
+                   "avd_name": self.args.avd_name, "build_sha": self.args.build_sha,
+                   "seed_db_sha256": seed_hash, "apk_sha256": digest(self.args.apk.read_bytes()),
+                   "first_visible_after_swipe": first, "first_visible_after_back": after_back,
+                   "first_visible_after_process_death": after_kill,
+                   "pid_before": original_pid, "pid_after": new_pid}
+        self.save_json("restoration.json", summary)
+        print(json.dumps(summary, indent=2))
 
     def run(self):
         apk_hash = self.validate_target()
@@ -391,10 +477,18 @@ def main():
     parser.add_argument("--samples", default=20, type=int, help="Use fewer only for smoke checks")
     parser.add_argument("--renderer", choices=FEED_RESOURCE_IDS, default="views",
                         help="Require the selected renderer in the UI. Compose resets isolated app data.")
+    parser.add_argument("--restore-only", action="store_true",
+                        help="Seed the Compose fixture and verify scrolled feed restoration without timing.")
     args = parser.parse_args()
+    if args.restore_only and args.renderer != "compose":
+        parser.error("--restore-only requires the Compose renderer")
     if args.samples < 1 or not re.fullmatch(r"[0-9a-f]{40}", args.build_sha):
         parser.error("Provide a positive sample count and a full build commit SHA")
-    Benchmark(args).run()
+    benchmark = Benchmark(args)
+    if args.restore_only:
+        benchmark.verify_restoration()
+    else:
+        benchmark.run()
 
 
 if __name__ == "__main__":
