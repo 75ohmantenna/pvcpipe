@@ -102,6 +102,7 @@ class LibraryStateTest {
         compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).performScrollToIndex(38)
         compose.onNodeWithText("After second occurrence").assertIsDisplayed()
         compose.onNode(hasSetTextAction()).performTextInput("Track")
+        compose.onNodeWithText("Track").assertIsDisplayed()
         compose.runOnIdle { width.value = 400.dp }
         compose.onNodeWithText("Track").assertIsDisplayed()
         restoration.emulateSavedInstanceStateRestore()

@@ -45,8 +45,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -108,19 +110,27 @@ internal fun LibraryLayout(
     val density = LocalDensity.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     var windowStart by remember { mutableStateOf<Int?>(null) }
-    val compactContent: @Composable () -> Unit = {
-        if (showDetail) {
-            paneState.SaveableStateProvider("detail", detail)
-        } else {
-            paneState.SaveableStateProvider("primary") { primary(false) }
+    // Moving an active pane between slots keeps its live focus, filter, and viewport.
+    // The holder saves panes that leave the composition and supports process recreation.
+    val primaryContent = rememberUpdatedState(primary)
+    val selectedDetail = rememberUpdatedState(showDetail)
+    val detailContent = rememberUpdatedState(detail)
+    val primaryPane = remember(paneState) {
+        movableContentOf<Boolean> { expanded ->
+            paneState.SaveableStateProvider("primary") { primaryContent.value(expanded) }
         }
     }
-    val detailContent: @Composable () -> Unit = {
-        if (showDetail) {
-            paneState.SaveableStateProvider("detail", detail)
-        } else {
-            LibraryMessage(R.string.library_select_playlist)
+    val detailPane = remember(paneState) {
+        movableContentOf {
+            if (selectedDetail.value) {
+                paneState.SaveableStateProvider("detail", detailContent.value)
+            } else {
+                LibraryMessage(R.string.library_select_playlist)
+            }
         }
+    }
+    val compactContent: @Composable () -> Unit = {
+        if (showDetail) detailPane() else primaryPane(false)
     }
     BoxWithConstraints(
         modifier.fillMaxSize().onGloballyPositioned { coordinates ->
@@ -144,16 +154,16 @@ internal fun LibraryLayout(
         if (split != null) {
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.width(with(density) { split.primary.toDp() })) {
-                    paneState.SaveableStateProvider("primary") { primary(true) }
+                    primaryPane(true)
                 }
                 Spacer(Modifier.width(with(density) { split.divider.toDp() }))
-                Box(Modifier.width(with(density) { split.detail.toDp() })) { detailContent() }
+                Box(Modifier.width(with(density) { split.detail.toDp() })) { detailPane() }
             }
         } else if (!touchesHinge && allowsTwoPanes && maxWidth >= 720.dp) {
             Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(0.43f)) { paneState.SaveableStateProvider("primary") { primary(true) } }
+                Box(Modifier.weight(0.43f)) { primaryPane(true) }
                 VerticalDivider(Modifier.fillMaxHeight())
-                Box(Modifier.weight(0.57f)) { detailContent() }
+                Box(Modifier.weight(0.57f)) { detailPane() }
             }
         } else if (touchesHinge) {
             val rightPane = layoutWidth - hingeRight
