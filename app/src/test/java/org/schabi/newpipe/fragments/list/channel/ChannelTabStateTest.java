@@ -20,6 +20,7 @@ import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs;
 import org.schabi.newpipe.extractor.linkhandler.ReadyChannelTabListLinkHandler;
 import org.schabi.newpipe.extractor.services.youtube.extractors.YoutubeChannelTabPlaylistExtractor;
 import org.schabi.newpipe.info_list.InfoListAdapter;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 import java.util.ArrayList;
 import java.util.LinkedList;
@@ -50,7 +51,8 @@ public class ChannelTabStateTest {
     private static final String URL = "https://www.youtube.com/channel/" + ID + "/videos";
 
     @Before
-    public void initializeExtractor() {
+    public void initializeApplicationState() {
+        SettingsPreferences.initialize(RuntimeEnvironment.getApplication());
         NewPipe.init(mock(Downloader.class));
     }
 

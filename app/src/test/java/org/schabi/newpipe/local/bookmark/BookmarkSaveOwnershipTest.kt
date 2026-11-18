@@ -46,6 +46,7 @@ import org.schabi.newpipe.error.ErrorInfo
 import org.schabi.newpipe.error.ErrorUtil
 import org.schabi.newpipe.error.UserAction
 import org.schabi.newpipe.local.LocalItemListAdapter
+import org.schabi.newpipe.settings.SettingsPreferences
 import org.schabi.newpipe.util.debounce.DebounceSaver
 
 /** Actual saveImmediate with deferred persistence; adapters/managers are controlled doubles. */
@@ -95,6 +96,7 @@ class BookmarkSaveOwnershipTest {
         } finally {
             if (::errorConstruction.isInitialized) errorConstruction.close()
             RxAndroidPlugins.reset()
+            SettingsPreferences.closeForTest(RuntimeEnvironment.getApplication())
         }
     }
 
@@ -279,6 +281,8 @@ class BookmarkSaveOwnershipTest {
 
     @Test
     fun `failed accepted write reports after full fragment destruction`() {
+        val appContext = RuntimeEnvironment.getApplication()
+        SettingsPreferences.initialize(appContext)
         field("activity", Robolectric.buildActivity(AppCompatActivity::class.java).get())
         saver.setHasChangesToSave()
         fragment.saveImmediate()
@@ -294,7 +298,6 @@ class BookmarkSaveOwnershipTest {
             UserAction::class.java,
             String::class.java
         )
-        val appContext = RuntimeEnvironment.getApplication()
         errors.verify {
             report.invoke(
                 null,
