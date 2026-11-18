@@ -108,8 +108,7 @@ class HistoricalBackupRestoreDeviceTest {
         val isolated = object : ContextWrapper(context) {
             override fun getDatabasePath(name: String): File = temporary.root.resolve(name)
 
-            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
-                context.getSharedPreferences(preferenceName, mode)
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = context.getSharedPreferences(preferenceName, mode)
         }
         val preferences = isolated.getSharedPreferences(preferenceName, Context.MODE_PRIVATE)
         try {

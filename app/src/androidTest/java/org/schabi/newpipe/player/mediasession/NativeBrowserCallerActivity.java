@@ -35,14 +35,15 @@ public class NativeBrowserCallerActivity extends Activity implements ServiceConn
     protected void onCreate(final Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         receiver = getIntent().getParcelableExtra(RESULT, ResultReceiver.class);
-        final ComponentName component = getIntent().getParcelableExtra(SERVICE, ComponentName.class);
+        final ComponentName component =
+                getIntent().getParcelableExtra(SERVICE, ComponentName.class);
         if (receiver == null || component == null) {
             finish();
             return;
         }
         // Prove the public binder is reachable before checking the browser connection decision.
-        bound = bindService(new Intent(MediaBrowserService.SERVICE_INTERFACE).setComponent(component),
-                this, BIND_AUTO_CREATE);
+        final Intent bindIntent = new Intent(MediaBrowserService.SERVICE_INTERFACE);
+        bound = bindService(bindIntent.setComponent(component), this, BIND_AUTO_CREATE);
         if (bound) {
             handler.postDelayed(timeout, 15_000);
         } else {

@@ -49,12 +49,18 @@ class NativeMediaBrowserIntegrationTest {
             "Pass media3DisposableEnvironment=true and expectedPackage on a disposable emulator",
             arguments.containsKey("media3DisposableEnvironment")
         )
-        assertEquals("Explicit disposable acknowledgement required", "true",
-            arguments.getString("media3DisposableEnvironment"))
+        assertEquals(
+            "Explicit disposable acknowledgement required",
+            "true",
+            arguments.getString("media3DisposableEnvironment")
+        )
         assertTrue("Requires Android Emulator hardware", Build.HARDWARE in setOf("ranchu", "goldfish"))
         assertTrue("Requires a debug target", BuildConfig.DEBUG && context.packageName.endsWith(".debug"))
-        assertEquals("Expected package must match the instrumentation target",
-            context.packageName, arguments.getString("expectedPackage"))
+        assertEquals(
+            "Expected package must match the instrumentation target",
+            context.packageName,
+            arguments.getString("expectedPackage")
+        )
         assertEquals(BuildConfig.APPLICATION_ID, context.packageName)
     }
 
@@ -79,15 +85,18 @@ class NativeMediaBrowserIntegrationTest {
                 assertEquals("//${BuildConfig.APPLICATION_ID}", browser.root)
                 assertTrue(browser.extras!!.getBoolean("android.media.browse.SEARCH_SUPPORTED"))
                 assertNotNull(browser.sessionToken)
-                browser.subscribe(browser.root, object : MediaBrowser.SubscriptionCallback() {
-                    override fun onChildrenLoaded(parentId: String, items: MutableList<MediaBrowser.MediaItem>) {
-                        children.add(items)
-                    }
+                browser.subscribe(
+                    browser.root,
+                    object : MediaBrowser.SubscriptionCallback() {
+                        override fun onChildrenLoaded(parentId: String, items: MutableList<MediaBrowser.MediaItem>) {
+                            children.add(items)
+                        }
 
-                    override fun onError(parentId: String) {
-                        children.add(emptyList())
+                        override fun onError(parentId: String) {
+                            children.add(emptyList())
+                        }
                     }
-                })
+                )
             }
             val rootChildren = checkNotNull(children.poll(20, TimeUnit.SECONDS)) { "No root children callback" }
             assertEquals(2, rootChildren.size)
@@ -95,8 +104,14 @@ class NativeMediaBrowserIntegrationTest {
             assertIdleService()
 
             // Inspect the application player only after exercising the native-only bind.
-            assertTrue(context.bindService(Intent().setComponent(serviceComponent)
-                .setAction(PlayerService.BIND_PLAYER_HOLDER_ACTION), connection, 0))
+            assertTrue(
+                context.bindService(
+                    Intent().setComponent(serviceComponent)
+                        .setAction(PlayerService.BIND_PLAYER_HOLDER_ACTION),
+                    connection,
+                    0
+                )
+            )
             try {
                 val service = checkNotNull(serviceBinding.poll(20, TimeUnit.SECONDS))
                 instrumentation.runOnMainSync { assertNull(service.player) }
@@ -132,8 +147,7 @@ class NativeMediaBrowserIntegrationTest {
             "Restrict listener changes to the instrumentation user",
             "package:${context.packageName} uid:${Process.myUid()}" in packages.lineSequence()
         )
-        fun isEnabled(): Boolean =
-            listener.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
+        fun isEnabled(): Boolean = listener.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
         fun setEnabled(enabled: Boolean) {
             val action = if (enabled) "allow_listener" else "disallow_listener"
             val output = shell("cmd notification $action ${listener.flattenToString()} $userId")
@@ -178,11 +192,13 @@ class NativeMediaBrowserIntegrationTest {
                 completed.countDown()
             }
         }
-        context.startActivity(Intent()
-            .setComponent(ComponentName(instrumentation.context.packageName, NativeBrowserCallerActivity::class.java.name))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            .putExtra(NativeBrowserCallerActivity.SERVICE, serviceComponent)
-            .putExtra(NativeBrowserCallerActivity.RESULT, result))
+        context.startActivity(
+            Intent()
+                .setComponent(ComponentName(instrumentation.context.packageName, NativeBrowserCallerActivity::class.java.name))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(NativeBrowserCallerActivity.SERVICE, serviceComponent)
+                .putExtra(NativeBrowserCallerActivity.RESULT, result)
+        )
         assertTrue("The cross-UID native browser did not report a result", completed.await(20, TimeUnit.SECONDS))
         assertEquals("Native service bind and browser connection status", expectedStatus, receivedStatus)
         return checkNotNull(receivedData)
@@ -195,31 +211,37 @@ class NativeMediaBrowserIntegrationTest {
     private fun connect(connected: LinkedBlockingQueue<Boolean>, rootHints: Bundle? = null): MediaBrowser {
         lateinit var browser: MediaBrowser
         instrumentation.runOnMainSync {
-            browser = MediaBrowser(context, serviceComponent, object : MediaBrowser.ConnectionCallback() {
-                override fun onConnected() {
-                    connected.add(true)
-                }
+            browser = MediaBrowser(
+                context,
+                serviceComponent,
+                object : MediaBrowser.ConnectionCallback() {
+                    override fun onConnected() {
+                        connected.add(true)
+                    }
 
-                override fun onConnectionFailed() {
-                    connected.add(false)
-                }
-            }, rootHints)
+                    override fun onConnectionFailed() {
+                        connected.add(false)
+                    }
+                },
+                rootHints
+            )
             browser.connect()
         }
         return browser
     }
 
     @Suppress("DEPRECATION")
-    private fun runningService(): ActivityManager.RunningServiceInfo? =
-        context.getSystemService(ActivityManager::class.java).getRunningServices(100)
-            .singleOrNull { it.service == serviceComponent }
+    private fun runningService(): ActivityManager.RunningServiceInfo? = context.getSystemService(ActivityManager::class.java).getRunningServices(100)
+        .singleOrNull { it.service == serviceComponent }
 
     private fun assertIdleService() {
         val running = checkNotNull(runningService())
         assertFalse("Browser binding must not start the service", running.started)
         assertFalse("Browser binding must not bring the service to the foreground", running.foreground)
-        assertTrue(context.getSystemService(NotificationManager::class.java).activeNotifications
-            .none { it.id == NotificationUtil.NOTIFICATION_ID })
+        assertTrue(
+            context.getSystemService(NotificationManager::class.java).activeNotifications
+                .none { it.id == NotificationUtil.NOTIFICATION_ID }
+        )
     }
 
     private fun awaitServiceUnbound() {
