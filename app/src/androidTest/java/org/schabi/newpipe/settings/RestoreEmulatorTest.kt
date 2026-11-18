@@ -126,7 +126,7 @@ class RestoreEmulatorTest {
         assertFalse("Refusing to replace an earlier case", Files.exists(directory))
         Files.createDirectories(directory)
         assertFalse("Earlier restore must have been handled", PendingDatabaseRestore.hasPending(database))
-        val baseline = context.getSharedPreferences("restore-emulator-baseline", Context.MODE_PRIVATE)
+        val baseline = context.getSharedPreferences("restore-emulator-baseline-$nonce", Context.MODE_PRIVATE)
         if (baseline.all.isEmpty()) {
             assertTrue("Launch production App once before fixtures", preferences.contains(context.getString(R.string.last_used_preferences_version)))
             ImportExportManager.replacePreferences(baseline, preferences.all)
