@@ -3,319 +3,381 @@ package org.schabi.newpipe.local.subscription
 import android.content.Context
 import android.content.DialogInterface
 import android.os.Bundle
-import android.os.Parcelable
 import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuInflater
-import android.view.MenuItem
-import android.view.SubMenu
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.MimeTypeMap
 import android.widget.Toast
-import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.painterResource
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
-import androidx.recyclerview.widget.GridLayoutManager
-import com.xwray.groupie.Group
-import com.xwray.groupie.GroupAdapter
-import com.xwray.groupie.Section
-import com.xwray.groupie.viewbinding.GroupieViewHolder
-import io.reactivex.rxjava3.disposables.CompositeDisposable
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import org.schabi.newpipe.BaseFragment
 import org.schabi.newpipe.R
+import org.schabi.newpipe.database.feed.model.FeedGroupEntity
 import org.schabi.newpipe.database.feed.model.FeedGroupEntity.Companion.GROUP_ALL_ID
+import org.schabi.newpipe.database.subscription.SubscriptionEntity
 import org.schabi.newpipe.databinding.DialogTitleBinding
-import org.schabi.newpipe.databinding.FeedItemCarouselBinding
-import org.schabi.newpipe.databinding.FragmentSubscriptionBinding
 import org.schabi.newpipe.error.ErrorInfo
+import org.schabi.newpipe.error.ErrorUtil
 import org.schabi.newpipe.error.UserAction
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.channel.ChannelInfoItem
-import org.schabi.newpipe.fragments.BaseStateFragment
-import org.schabi.newpipe.ktx.animate
-import org.schabi.newpipe.local.subscription.SubscriptionViewModel.SubscriptionState
-import org.schabi.newpipe.local.subscription.dialog.FeedGroupDialog
-import org.schabi.newpipe.local.subscription.dialog.FeedGroupReorderDialog
-import org.schabi.newpipe.local.subscription.item.ChannelItem
-import org.schabi.newpipe.local.subscription.item.FeedGroupAddNewGridItem
-import org.schabi.newpipe.local.subscription.item.FeedGroupAddNewItem
-import org.schabi.newpipe.local.subscription.item.FeedGroupCardGridItem
-import org.schabi.newpipe.local.subscription.item.FeedGroupCardItem
-import org.schabi.newpipe.local.subscription.item.FeedGroupCarouselItem
-import org.schabi.newpipe.local.subscription.item.GroupsHeader
-import org.schabi.newpipe.local.subscription.item.Header
-import org.schabi.newpipe.local.subscription.item.ImportSubscriptionsHintPlaceholderItem
+import org.schabi.newpipe.local.feed.FeedArtwork
+import org.schabi.newpipe.local.feed.feedLayoutPreference
+import org.schabi.newpipe.local.feed.feedServiceAccent
+import org.schabi.newpipe.local.feed.observeDisplay
+import org.schabi.newpipe.settings.SettingsPreferences
+import org.schabi.newpipe.ui.feed.FeedLayout
+import org.schabi.newpipe.ui.feed.GroupEditorChannel
+import org.schabi.newpipe.ui.feed.GroupEditorLabels
+import org.schabi.newpipe.ui.feed.OrderDialogItem
+import org.schabi.newpipe.ui.feed.OrderDialogLabels
+import org.schabi.newpipe.ui.feed.SubscriptionChoice
+import org.schabi.newpipe.ui.feed.SubscriptionGroup
+import org.schabi.newpipe.ui.feed.SubscriptionGroupEditor
+import org.schabi.newpipe.ui.feed.SubscriptionOptionsDialog
+import org.schabi.newpipe.ui.feed.SubscriptionOrderDialog
+import org.schabi.newpipe.ui.feed.SubscriptionRow
+import org.schabi.newpipe.ui.feed.SubscriptionSection
+import org.schabi.newpipe.ui.feed.SubscriptionTransferOption
+import org.schabi.newpipe.ui.feed.SubscriptionsActions
+import org.schabi.newpipe.ui.feed.SubscriptionsScreen
+import org.schabi.newpipe.ui.feed.SubscriptionsScreenLabels
+import org.schabi.newpipe.ui.feed.SubscriptionsScreenState
+import org.schabi.newpipe.util.Localization
 import org.schabi.newpipe.util.NavigationHelper
-import org.schabi.newpipe.util.OnClickGesture
+import org.schabi.newpipe.util.PvcAppTheme
 import org.schabi.newpipe.util.ServiceHelper
-import org.schabi.newpipe.util.ThemeHelper.getGridSpanCountChannels
 import org.schabi.newpipe.util.external_communication.ShareUtils
 
-class SubscriptionFragment : BaseStateFragment<SubscriptionState>() {
-    private var _binding: FragmentSubscriptionBinding? = null
-    private val binding get() = _binding!!
-
+class SubscriptionFragment : BaseFragment() {
     private lateinit var viewModel: SubscriptionViewModel
     private lateinit var subscriptionManager: SubscriptionManager
-    private lateinit var importExportHelper: SubscriptionsImportExportHelper
-    private val disposables: CompositeDisposable = CompositeDisposable()
+    private lateinit var transfer: SubscriptionsImportExportHelper
 
-    private val groupAdapter = GroupAdapter<GroupieViewHolder<FeedItemCarouselBinding>>()
-    private lateinit var carouselAdapter: GroupAdapter<GroupieViewHolder<FeedItemCarouselBinding>>
-    private lateinit var feedGroupsCarousel: FeedGroupCarouselItem
-    private lateinit var feedGroupsSortMenuItem: GroupsHeader
-    private val subscriptionsSection = Section()
-    private var subscriptionItemVersion = ChannelItem.ItemVersion.MINI
-
-    var itemsListState: Parcelable? = null
-
-    var feedGroupsCarouselState: Parcelable? = null
+    private var content by mutableStateOf(SubscriptionViewModel.Content())
+    private var layout by mutableStateOf(FeedLayout.Auto)
+    private var groupWriteInProgress by mutableStateOf(false)
 
     init {
         setHasOptionsMenu(true)
     }
 
-    // /////////////////////////////////////////////////////////////////////////
-    // Fragment LifeCycle
-    // /////////////////////////////////////////////////////////////////////////
-
-    override fun saveFragmentState(state: Bundle) {
-        super.saveFragmentState(state)
-        state.putParcelable("itemsListState" + STATE_SUFFIX, itemsListState)
-        state.putParcelable("feedGroupsCarouselState" + STATE_SUFFIX, feedGroupsCarouselState)
-    }
-
-    override fun restoreFragmentState(state: Bundle) {
-        super.restoreFragmentState(state)
-        if (state.containsKey("itemsListState" + STATE_SUFFIX)) {
-            itemsListState = state.getParcelable("itemsListState" + STATE_SUFFIX)
-        }
-        if (state.containsKey("feedGroupsCarouselState" + STATE_SUFFIX)) {
-            feedGroupsCarouselState = state.getParcelable("feedGroupsCarouselState" + STATE_SUFFIX)
-        }
-    }
-
     override fun onAttach(context: Context) {
         super.onAttach(context)
-        subscriptionManager = SubscriptionManager(requireContext())
-        importExportHelper = SubscriptionsImportExportHelper(this)
+        subscriptionManager = SubscriptionManager(context.applicationContext)
+        transfer = SubscriptionsImportExportHelper(this)
     }
 
-    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
-        return inflater.inflate(R.layout.fragment_subscription, container, false)
-    }
-
-    override fun onPause() {
-        super.onPause()
-        itemsListState = binding.itemsList.layoutManager?.onSaveInstanceState()
-        feedGroupsCarouselState = feedGroupsCarousel.onSaveInstanceState()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        refreshSubscriptionLayout()
-    }
-
-    private fun refreshSubscriptionLayout() {
-        val useGrid = SubscriptionViewModel.shouldUseGridForSubscription(requireContext())
-        val itemVersion = if (useGrid) ChannelItem.ItemVersion.GRID else ChannelItem.ItemVersion.MINI
-        val spanCount = if (useGrid) getGridSpanCountChannels(requireContext()) else 1
-        val layoutManager = binding.itemsList.layoutManager as GridLayoutManager
-        if (subscriptionItemVersion == itemVersion && layoutManager.spanCount == spanCount) return
-
-        val state = layoutManager.onSaveInstanceState()
-        subscriptionItemVersion = itemVersion
-        groupAdapter.spanCount = spanCount
-        layoutManager.spanCount = spanCount
-        for (position in 0 until subscriptionsSection.itemCount) {
-            (subscriptionsSection.getItem(position) as? ChannelItem)?.itemVersion = itemVersion
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
+        return ComposeView(requireContext()).apply {
+            id = R.id.compose_subscriptions_screen
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent { PvcAppTheme { SubscriptionDestination() } }
         }
-        // Groupie cannot detect a view-type change by diffing these mutated items against themselves.
-        subscriptionsSection.notifyChanged()
-        layoutManager.onRestoreInstanceState(state)
     }
 
-    override fun onDestroyView() {
-        super.onDestroyView()
-        _binding?.itemsList?.adapter = null
-        _binding = null
+    override fun onViewCreated(rootView: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(rootView, savedInstanceState)
+        viewModel = ViewModelProvider(this)[SubscriptionViewModel::class.java]
+        val settings = SettingsPreferences.get(requireContext())
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    viewModel.content.collect {
+                        content = it
+                        it.error?.let { error ->
+                            ErrorUtil.showSnackbar(
+                                this@SubscriptionFragment,
+                                ErrorInfo(error, UserAction.SOMETHING_ELSE, "Reading subscriptions")
+                            )
+                        }
+                    }
+                }
+                launch {
+                    settings.observeDisplay { feedLayoutPreference(requireContext()) }.collect { layout = it }
+                }
+            }
+        }
     }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        disposables.dispose()
-    }
-
-    // ////////////////////////////////////////////////////////////////////////
-    // Menu
-    // ////////////////////////////////////////////////////////////////////////
 
     override fun onCreateOptionsMenu(menu: Menu, inflater: MenuInflater) {
         super.onCreateOptionsMenu(menu, inflater)
-
         activity.supportActionBar?.setDisplayShowTitleEnabled(true)
         activity.supportActionBar?.setTitle(R.string.tab_subscriptions)
-
-        buildImportExportMenu(menu)
     }
 
-    private fun buildImportExportMenu(menu: Menu) {
-        // -- Import --
-        val importSubMenu = menu.addSubMenu(R.string.import_from)
-
-        addMenuItemToSubmenu(importSubMenu, R.string.previous_export) { importExportHelper.onImportPreviousSelected() }
-            .setIcon(R.drawable.ic_backup)
-
-        for (service in ServiceList.all()) {
-            val subscriptionExtractor = service.subscriptionExtractor ?: continue
-
-            val supportedSources = subscriptionExtractor.supportedSources
-            if (supportedSources.isEmpty()) continue
-
-            addMenuItemToSubmenu(importSubMenu, service.serviceInfo.name) {
-                onImportFromServiceSelected(service.serviceId)
-            }
-                .setIcon(ServiceHelper.getIcon(service.serviceId))
+    @Composable
+    private fun SubscriptionDestination() {
+        var dialog by rememberSaveable { mutableStateOf<String?>(null) }
+        var editGroupId by rememberSaveable { mutableStateOf<Long?>(null) }
+        val dismiss = { dialog = null }
+        val display = content.display
+        val grid = when (layout) {
+            FeedLayout.List -> false
+            FeedLayout.Grid, FeedLayout.Card -> true
+            FeedLayout.Auto -> LocalConfiguration.current.screenWidthDp >= 640
         }
-
-        // -- Export --
-        val exportSubMenu = menu.addSubMenu(R.string.export_to)
-
-        addMenuItemToSubmenu(exportSubMenu, R.string.file) { importExportHelper.onExportSelected() }
-            .setIcon(R.drawable.ic_save)
-    }
-
-    private fun addMenuItemToSubmenu(
-        subMenu: SubMenu,
-        @StringRes title: Int,
-        onClick: Runnable
-    ): MenuItem {
-        return setClickListenerToMenuItem(subMenu.add(title), onClick)
-    }
-
-    private fun addMenuItemToSubmenu(
-        subMenu: SubMenu,
-        title: String,
-        onClick: Runnable
-    ): MenuItem {
-        return setClickListenerToMenuItem(subMenu.add(title), onClick)
-    }
-
-    private fun setClickListenerToMenuItem(
-        menuItem: MenuItem,
-        onClick: Runnable
-    ): MenuItem {
-        menuItem.setOnMenuItemClickListener {
-            onClick.run()
-            true
-        }
-        return menuItem
-    }
-
-    private fun onImportFromServiceSelected(serviceId: Int) {
-        val fragmentManager = fm
-        NavigationHelper.openSubscriptionsImportFragment(fragmentManager, serviceId)
-    }
-
-    private fun openReorderDialog() {
-        FeedGroupReorderDialog().show(parentFragmentManager, null)
-    }
-
-    // ////////////////////////////////////////////////////////////////////////
-    // Fragment Views
-    // ////////////////////////////////////////////////////////////////////////
-
-    override fun initViews(rootView: View, savedInstanceState: Bundle?) {
-        super.initViews(rootView, savedInstanceState)
-        _binding = FragmentSubscriptionBinding.bind(rootView)
-
-        val useGrid = SubscriptionViewModel.shouldUseGridForSubscription(requireContext())
-        subscriptionItemVersion = if (useGrid) ChannelItem.ItemVersion.GRID else ChannelItem.ItemVersion.MINI
-        groupAdapter.spanCount = if (useGrid) getGridSpanCountChannels(requireContext()) else 1
-        binding.itemsList.layoutManager = GridLayoutManager(requireContext(), groupAdapter.spanCount).apply {
-            spanSizeLookup = groupAdapter.spanSizeLookup
-        }
-        binding.itemsList.adapter = groupAdapter
-        binding.itemsList.itemAnimator = null
-
-        viewModel = ViewModelProvider(this)[SubscriptionViewModel::class.java]
-        viewModel.stateLiveData.observe(viewLifecycleOwner) { it?.let(this::handleResult) }
-        viewModel.feedGroupsLiveData.observe(viewLifecycleOwner) {
-            it?.let { (groups, listViewMode) ->
-                handleFeedGroups(groups, listViewMode)
-            }
-        }
-
-        setupInitialLayout()
-    }
-
-    private fun setupInitialLayout() {
-        Section().apply {
-            carouselAdapter = GroupAdapter<GroupieViewHolder<FeedItemCarouselBinding>>()
-
-            carouselAdapter.setOnItemClickListener { item, _ ->
-                when (item) {
-                    is FeedGroupCardItem ->
-                        NavigationHelper.openFeedFragment(fm, item.groupId, item.name)
-
-                    is FeedGroupCardGridItem ->
-                        NavigationHelper.openFeedFragment(fm, item.groupId, item.name)
-
-                    is FeedGroupAddNewItem ->
-                        FeedGroupDialog.newInstance().show(fm, null)
-
-                    is FeedGroupAddNewGridItem ->
-                        FeedGroupDialog.newInstance().show(fm, null)
+        val groupGrid = display.groupGrid ?: grid
+        val openGroup: (Long) -> Unit = { id ->
+            if (id == GROUP_ALL_ID) {
+                NavigationHelper.openFeedFragment(fm)
+            } else {
+                content.groups.firstOrNull { it.uid == id }?.let { group ->
+                    NavigationHelper.openFeedFragment(fm, group.uid, group.name)
                 }
             }
-            carouselAdapter.setOnItemLongClickListener { item, _ ->
-                if ((item is FeedGroupCardItem && item.groupId == GROUP_ALL_ID) ||
-                    (item is FeedGroupCardGridItem && item.groupId == GROUP_ALL_ID)
-                ) {
-                    return@setOnItemLongClickListener false
-                }
-
-                when (item) {
-                    is FeedGroupCardItem ->
-                        FeedGroupDialog.newInstance(item.groupId).show(fm, null)
-
-                    is FeedGroupCardGridItem ->
-                        FeedGroupDialog.newInstance(item.groupId).show(fm, null)
-                }
-                return@setOnItemLongClickListener true
-            }
-
-            feedGroupsCarousel = FeedGroupCarouselItem(
-                carouselAdapter = carouselAdapter,
-                listViewMode = viewModel.getListViewMode()
-            )
-
-            feedGroupsSortMenuItem = GroupsHeader(
-                title = getString(R.string.feed_groups_header_title),
-                onSortClicked = ::openReorderDialog,
-                onToggleListViewModeClicked = ::toggleListViewMode,
-                listViewMode = viewModel.getListViewMode()
-            )
-
-            add(Section(feedGroupsSortMenuItem, listOf(feedGroupsCarousel)))
-            groupAdapter.clear()
-            groupAdapter.add(this)
         }
 
-        subscriptionsSection.setPlaceholder(ImportSubscriptionsHintPlaceholderItem())
-        subscriptionsSection.setHideWhenEmpty(true)
+        SubscriptionsScreen(
+            state = SubscriptionsScreenState(
+                groups = listOf(
+                    SubscriptionGroup(GROUP_ALL_ID, getString(R.string.all), FeedGroupIcon.WHATS_NEW.drawableResource, false)
+                ) + content.groups.map { SubscriptionGroup(it.uid, it.name, it.icon.drawableResource) },
+                sections = remember(content.subscriptions, display) { sections() },
+                grid = grid,
+                groupGrid = groupGrid,
+                filtersActive = display.serviceId != null,
+                loading = content.loading,
+                error = content.error?.let { getString(R.string.subscriptions_load_error) }
+            ),
+            labels = screenLabels(groupGrid),
+            actions = SubscriptionsActions(
+                openGroup = openGroup,
+                editGroup = { id ->
+                    editGroupId = id
+                    dialog = GROUP_EDITOR
+                },
+                addGroup = {
+                    editGroupId = null
+                    dialog = GROUP_EDITOR
+                },
+                reorderGroups = { dialog = GROUP_ORDER },
+                switchGroupLayout = { viewModel.display.setGroupGrid(!groupGrid) },
+                filters = { dialog = DISPLAY_OPTIONS },
+                export = transfer::onExportSelected,
+                openChannel = { id -> withChannel(id, ::openChannel) },
+                channelActions = { id -> withChannel(id, ::showLongTapDialog) }
+            ),
+            imports = importOptions(),
+            avatar = { url, modifier -> FeedArtwork(url, modifier, avatar = true) },
+            groupIcon = { Icon(painterResource(it), contentDescription = null) }
+        )
 
-        groupAdapter.add(
-            Section(
-                Header(getString(R.string.tab_subscriptions)),
-                listOf(subscriptionsSection)
+        when (dialog) {
+            DISPLAY_OPTIONS -> DisplayOptions(dismiss) { dialog = CHANNEL_ORDER }
+
+            CHANNEL_ORDER -> SubscriptionOrderDialog(
+                items = orderSubscriptions(content.subscriptions, display.copy(serviceId = null))
+                    .map { OrderDialogItem(it.uid, channelName(it)) },
+                labels = orderLabels(R.string.subscriptions_reorder_action),
+                onSave = {
+                    viewModel.display.setManualOrder(it)
+                    dismiss()
+                },
+                onClose = dismiss
             )
+
+            GROUP_ORDER -> SubscriptionOrderDialog(
+                items = content.groups.map { OrderDialogItem(it.uid, it.name) },
+                labels = orderLabels(R.string.subscriptions_reorder_groups),
+                onSave = { ids -> writeGroup(dismiss) { viewModel.reorderGroups(ids) } },
+                onClose = dismiss
+            )
+
+            GROUP_EDITOR -> {
+                val group = content.groups.firstOrNull { it.uid == editGroupId }
+                if (!content.loading && (editGroupId == null || group != null)) {
+                    key(editGroupId) { GroupEditor(group, dismiss) }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun DisplayOptions(onClose: () -> Unit, onReorder: () -> Unit) {
+        val display = content.display
+        val serviceIds = content.subscriptions.map { it.serviceId }.distinct().sorted()
+        SubscriptionOptionsDialog(
+            title = getString(R.string.subscriptions_display_options),
+            sortLabel = getString(R.string.subscriptions_sort_order),
+            filterLabel = getString(R.string.subscriptions_filter_service),
+            sortChoices = SubscriptionOrder.entries.map { order ->
+                SubscriptionChoice(getString(orderLabel(order)), display.order == order) {
+                    viewModel.display.setOrder(order)
+                }
+            },
+            filterChoices = (listOf(null) + serviceIds + listOfNotNull(display.serviceId)).distinct().map { service ->
+                SubscriptionChoice(service?.let(::serviceName) ?: getString(R.string.all), display.serviceId == service) {
+                    viewModel.display.setService(service)
+                }
+            },
+            close = getString(R.string.done),
+            onClose = onClose,
+            reorder = if (content.subscriptions.size > 1) {
+                SubscriptionTransferOption(getString(R.string.subscriptions_reorder_action), onReorder)
+            } else {
+                null
+            }
         )
     }
 
-    private fun toggleListViewMode() {
-        viewModel.setListViewMode(!viewModel.getListViewMode())
+    @Composable
+    private fun GroupEditor(group: FeedGroupEntity?, onClose: () -> Unit) {
+        val memberships = content.memberships.groupBy { it.subscriptionId }
+        val initial = content.memberships.filter { it.feedGroupId == group?.uid }
+            .mapTo(mutableSetOf()) { it.subscriptionId }
+        SubscriptionGroupEditor(
+            initialName = group?.name.orEmpty(),
+            initialIcon = group?.icon?.id ?: FeedGroupIcon.ALL.id,
+            initialMembers = initial,
+            editing = group != null,
+            icons = FeedGroupIcon.entries.associate { it.id to getString(it.nameResource) },
+            channels = content.subscriptions.map { channel ->
+                GroupEditorChannel(
+                    channel.uid,
+                    channelName(channel),
+                    memberships[channel.uid]?.any { it.feedGroupId != group?.uid } == true
+                )
+            },
+            labels = GroupEditorLabels(
+                title = getString(if (group == null) R.string.subscriptions_add_group else R.string.subscriptions_edit_group),
+                name = getString(R.string.name),
+                icon = getString(R.string.feed_group_choose_icon),
+                search = getString(R.string.search),
+                onlyUngrouped = getString(R.string.feed_group_show_only_ungrouped_subscriptions),
+                empty = getString(R.string.feed_group_dialog_empty_selection),
+                done = getString(R.string.done),
+                cancel = getString(R.string.cancel),
+                delete = getString(R.string.feed_group_delete),
+                confirmDelete = getString(R.string.feed_group_dialog_delete_message)
+            ),
+            onSave = { name, icon, members ->
+                writeGroup(onClose) {
+                    viewModel.saveGroup(group?.uid, name, FeedGroupIcon.entries.first { it.id == icon }, members)
+                }
+            },
+            onDelete = {
+                group?.let { writeGroup(onClose) { viewModel.deleteGroup(group.uid) } }
+            },
+            onClose = onClose,
+            busy = groupWriteInProgress
+        )
     }
+
+    private fun writeGroup(onComplete: () -> Unit, write: suspend () -> Unit) {
+        if (groupWriteInProgress) return
+        groupWriteInProgress = true
+        lifecycleScope.launch {
+            try {
+                write()
+                onComplete()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                ErrorUtil.showSnackbar(this@SubscriptionFragment, ErrorInfo(failure, UserAction.SUBSCRIPTION_CHANGE, "Updating feed groups"))
+            } finally {
+                groupWriteInProgress = false
+            }
+        }
+    }
+
+    private fun screenLabels(groupGrid: Boolean) = SubscriptionsScreenLabels(
+        groups = getString(R.string.feed_groups_header_title),
+        subscriptions = getString(R.string.tab_subscriptions),
+        newGroup = getString(R.string.subscriptions_add_group),
+        reorder = getString(R.string.subscriptions_reorder_groups),
+        changeGroupLayout = getString(if (groupGrid) R.string.show_channel_groups_as_list else R.string.show_channel_groups_as_grid),
+        filters = getString(R.string.subscriptions_display_options),
+        import = getString(R.string.import_from),
+        export = getString(R.string.export_subscriptions_title),
+        empty = getString(R.string.subscriptions_empty_import),
+        noMatches = getString(R.string.subscriptions_no_matches),
+        actions = getString(R.string.subscriptions_channel_actions),
+        editGroup = getString(R.string.subscriptions_edit_group)
+    )
+
+    private fun orderLabels(title: Int) = OrderDialogLabels(
+        getString(title),
+        getString(R.string.done),
+        getString(R.string.cancel),
+        getString(R.string.move_up),
+        getString(R.string.move_down)
+    )
+
+    private fun orderLabel(order: SubscriptionOrder): Int = when (order) {
+        SubscriptionOrder.Service -> R.string.subscriptions_order_service
+        SubscriptionOrder.Added -> R.string.subscriptions_order_added
+        SubscriptionOrder.Manual -> R.string.subscriptions_order_manual
+    }
+
+    private fun sections(): List<SubscriptionSection> {
+        val ordered = orderSubscriptions(content.subscriptions, content.display)
+        if (ordered.isEmpty()) return emptyList()
+        val accents = ordered.map { it.serviceId }.distinct().associateWith { feedServiceAccent(requireContext(), it) }
+        val toRow: (SubscriptionEntity) -> SubscriptionRow = { subscriptionRow(it, accents[it.serviceId]) }
+        return if (content.display.order == SubscriptionOrder.Service) {
+            ordered.groupBy { it.serviceId }.map { (serviceId, rows) ->
+                SubscriptionSection(serviceId.toString(), serviceName(serviceId), rows.map(toRow))
+            }
+        } else {
+            listOf(SubscriptionSection("all", null, ordered.map(toRow)))
+        }
+    }
+
+    private fun subscriptionRow(entity: SubscriptionEntity, accent: Color?) = SubscriptionRow(
+        entity.uid,
+        channelName(entity),
+        serviceName(entity.serviceId),
+        entity.avatarUrl
+    )
+
+    private fun channelName(entity: SubscriptionEntity) = entity.name ?: entity.url ?: getString(R.string.unknown_content)
+
+    private fun serviceName(id: Int): String = if (ServiceHelper.hasService(id)) {
+        ServiceHelper.getNameOfServiceById(id)
+    } else {
+        getString(R.string.subscription_unavailable_service, id)
+    }
+
+    private fun importOptions() = buildList {
+        add(SubscriptionTransferOption(getString(R.string.previous_export), transfer::onImportPreviousSelected))
+        ServiceList.all().forEach { service ->
+            if (service.subscriptionExtractor?.supportedSources?.isNotEmpty() == true) {
+                add(
+                    SubscriptionTransferOption(service.serviceInfo.name) {
+                        NavigationHelper.openSubscriptionsImportFragment(fm, service.serviceId)
+                    }
+                )
+            }
+        }
+    }
+
+    private fun withChannel(id: Long, action: (ChannelInfoItem) -> Unit) {
+        content.subscriptions.firstOrNull { it.uid == id && it.url != null }
+            ?.toChannelInfoItem()?.let(action)
+    }
+
+    private fun openChannel(item: ChannelInfoItem) = NavigationHelper.openChannelFragment(fm, item.serviceId, item.url, item.name)
 
     private fun showLongTapDialog(selectedItem: ChannelInfoItem) {
         val commands = arrayOf(
@@ -353,107 +415,20 @@ class SubscriptionFragment : BaseStateFragment<SubscriptionState>() {
     }
 
     private fun deleteChannel(selectedItem: ChannelInfoItem) {
-        disposables.add(
-            subscriptionManager.deleteSubscription(selectedItem.serviceId, selectedItem.url).subscribe {
-                Toast.makeText(requireContext(), getString(R.string.channel_unsubscribed), Toast.LENGTH_SHORT).show()
+        val context = requireContext().applicationContext
+        subscriptionManager.deleteSubscription(selectedItem.serviceId, selectedItem.url).subscribe(
+            { Toast.makeText(context, R.string.channel_unsubscribed, Toast.LENGTH_SHORT).show() },
+            { failure ->
+                ErrorUtil.reportDetached(context, failure, UserAction.SUBSCRIPTION_CHANGE, "Unsubscribing from a channel")
             }
         )
-    }
-
-    override fun doInitialLoadLogic() = Unit
-    override fun startLoading(forceLoad: Boolean) = Unit
-
-    private val listenerChannelItem = object : OnClickGesture<ChannelInfoItem> {
-        override fun selected(selectedItem: ChannelInfoItem) = NavigationHelper.openChannelFragment(
-            fm,
-            selectedItem.serviceId,
-            selectedItem.url,
-            selectedItem.name
-        )
-
-        override fun held(selectedItem: ChannelInfoItem) = showLongTapDialog(selectedItem)
-    }
-
-    override fun handleResult(result: SubscriptionState) {
-        super.handleResult(result)
-
-        when (result) {
-            is SubscriptionState.LoadedState -> {
-                result.subscriptions.forEach {
-                    if (it is ChannelItem) {
-                        it.gesturesListener = listenerChannelItem
-                        it.itemVersion = subscriptionItemVersion
-                    }
-                }
-
-                subscriptionsSection.update(result.subscriptions)
-                subscriptionsSection.setHideWhenEmpty(false)
-
-                if (itemsListState != null) {
-                    binding.itemsList.layoutManager?.onRestoreInstanceState(itemsListState)
-                    itemsListState = null
-                }
-            }
-
-            is SubscriptionState.ErrorState -> {
-                result.error?.let {
-                    showError(ErrorInfo(result.error, UserAction.SOMETHING_ELSE, "Subscriptions"))
-                }
-            }
-        }
-    }
-
-    private fun handleFeedGroups(groups: List<Group>, listViewMode: Boolean) {
-        if (feedGroupsCarouselState != null) {
-            feedGroupsCarousel.onRestoreInstanceState(feedGroupsCarouselState)
-            feedGroupsCarouselState = null
-        }
-
-        binding.itemsList.post {
-            if (context == null) {
-                // since this part was posted to the next UI cycle, the fragment might have been
-                // removed in the meantime
-                return@post
-            }
-
-            feedGroupsCarousel.listViewMode = listViewMode
-            feedGroupsSortMenuItem.showSortButton = groups.size > 1
-            feedGroupsSortMenuItem.listViewMode = listViewMode
-            feedGroupsCarousel.notifyChanged(FeedGroupCarouselItem.PAYLOAD_UPDATE_LIST_VIEW_MODE)
-            feedGroupsSortMenuItem.notifyChanged(GroupsHeader.PAYLOAD_UPDATE_ICONS)
-
-            // update items here to prevent flickering
-            carouselAdapter.apply {
-                clear()
-                if (listViewMode) {
-                    add(FeedGroupAddNewItem())
-                    add(FeedGroupCardItem(GROUP_ALL_ID, getString(R.string.all), FeedGroupIcon.WHATS_NEW))
-                } else {
-                    add(FeedGroupAddNewGridItem())
-                    add(FeedGroupCardGridItem(GROUP_ALL_ID, getString(R.string.all), FeedGroupIcon.WHATS_NEW))
-                }
-                addAll(groups)
-            }
-        }
-    }
-
-    // /////////////////////////////////////////////////////////////////////////
-    // Contract
-    // /////////////////////////////////////////////////////////////////////////
-
-    override fun showLoading() {
-        super.showLoading()
-        binding.itemsList.animate(false, 100)
-    }
-
-    override fun hideLoading() {
-        super.hideLoading()
-        binding.itemsList.animate(true, 200)
     }
 
     companion object {
-        private const val STATE_SUFFIX =
-            "org.schabi.newpipe.local.subscription.SubscriptionFragment\$\$StateSaver"
+        private const val DISPLAY_OPTIONS = "display"
+        private const val CHANNEL_ORDER = "channel-order"
+        private const val GROUP_ORDER = "group-order"
+        private const val GROUP_EDITOR = "group-editor"
 
         val JSON_MIME_TYPE = MimeTypeMap.getSingleton()
             .getMimeTypeFromExtension("json") ?: "application/octet-stream"

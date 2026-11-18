@@ -14,17 +14,12 @@ import android.os.Process
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
-import android.view.View
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
-import android.widget.TextView
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.fragment.app.Fragment
-import androidx.recyclerview.widget.GridLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import androidx.test.platform.app.InstrumentationRegistry
-import com.xwray.groupie.GroupAdapter
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Callable
@@ -42,8 +37,6 @@ import org.schabi.newpipe.MainActivity
 import org.schabi.newpipe.NewPipeDatabase
 import org.schabi.newpipe.R
 import org.schabi.newpipe.database.subscription.SubscriptionEntity
-import org.schabi.newpipe.local.subscription.item.ChannelItem
-import org.schabi.newpipe.local.subscription.item.Header
 import org.schabi.newpipe.settings.SettingsPreferences
 import org.schabi.newpipe.settings.tabs.Tab
 import org.schabi.newpipe.settings.tabs.TabsJsonHelper
@@ -60,7 +53,8 @@ class SubscriptionScreenEmulatorTest {
     private lateinit var evidence: File
     private lateinit var case: String
     private var activity: MainActivity? = null
-    private lateinit var fragment: SubscriptionFragment
+    private val automation get() = instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+    private val listTag = "pvcpipe_subscriptions_list"
 
     @Before
     fun guard() {
@@ -142,7 +136,7 @@ class SubscriptionScreenEmulatorTest {
         report(JSONObject().put("rows", encode(rows())).put("otherCounts", counts))
     }
 
-    private fun preferenceKeys() = listOf(R.string.saved_tabs_key, R.string.list_view_mode_key, R.string.disable_error_reports_key).map(context::getString)
+    private fun preferenceKeys() = listOf(R.string.saved_tabs_key, R.string.list_view_mode_key, R.string.disable_error_reports_key, R.string.subscriptions_filter_service_key, R.string.subscriptions_sort_order_key).map(context::getString)
 
     private fun configure(mode: String) {
         check(mode in setOf("list", "grid"))
@@ -150,7 +144,10 @@ class SubscriptionScreenEmulatorTest {
             preferences.edit()
                 .putString(context.getString(R.string.saved_tabs_key), TabsJsonHelper.getJsonToSave(listOf(Tab.Type.SUBSCRIPTIONS.tab)))
                 .putString(context.getString(R.string.list_view_mode_key), context.getString(if (mode == "grid") R.string.list_view_mode_grid_key else R.string.list_view_mode_list_key))
-                .putBoolean(context.getString(R.string.disable_error_reports_key), true).commit()
+                .putBoolean(context.getString(R.string.disable_error_reports_key), true)
+                .remove(context.getString(R.string.subscriptions_filter_service_key))
+                .remove(context.getString(R.string.subscriptions_sort_order_key))
+                .commit()
         )
     }
 
@@ -168,86 +165,79 @@ class SubscriptionScreenEmulatorTest {
     private fun open(mode: String) {
         assertStored()
         configure(mode)
-        val expectedCount = rows().size
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
         activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
-        await("production subscriptions fragment") {
+        await("production Compose subscriptions destination") {
             main {
                 fun find(f: Fragment): SubscriptionFragment? = if (f is SubscriptionFragment) f else f.childFragmentManager.fragments.firstNotNullOfOrNull(::find)
                 val found = activity!!.supportFragmentManager.fragments.firstNotNullOfOrNull(::find)
-                if (found?.view != null && found.isResumed) fragment = found
-                ::fragment.isInitialized && fragment.view?.findViewById<RecyclerView>(R.id.items_list)?.adapter?.let { a -> a is GroupAdapter<*> && (0 until a.itemCount).count { a.getItem(it) is ChannelItem } == expectedCount } == true
-            }
-        }
-        val version = if (mode == "grid") ChannelItem.ItemVersion.GRID else ChannelItem.ItemVersion.MINI
-        main {
-            for (i in 0 until adapter().itemCount) {
-                val item = adapter().getItem(i)
-                if (item is ChannelItem) assertEquals(version, item.itemVersion)
-            }
+                found?.let { it.view?.id == R.id.compose_subscriptions_screen && it.isResumed } == true
+            } && scroller() != null
         }
     }
 
-    private fun recycler() = fragment.requireView().findViewById<RecyclerView>(R.id.items_list)
-    private fun adapter() = recycler().adapter as GroupAdapter<*>
-    private fun headerPositions() = (0 until adapter().itemCount).filter { adapter().getItem(it) is Header }
+    private fun scroller(): AccessibilityNodeInfo? = automation.rootInActiveWindow?.findAccessibilityNodeInfosByViewId(listTag)?.firstOrNull()
 
-    private fun visible(position: Int): View {
-        main { (recycler().layoutManager as GridLayoutManager).scrollToPositionWithOffset(position, 0) }
-        await("row $position laid out") { main { recycler().findViewHolderForAdapterPosition(position)?.itemView?.let { it.isLaidOut && it.height > 0 } == true } }
-        return main { recycler().findViewHolderForAdapterPosition(position)!!.itemView }
+    private fun scrollToStart() {
+        repeat(30) {
+            if (scroller()?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) != true) return
+            SystemClock.sleep(250)
+        }
+    }
+
+    private fun reveal(text: String, heading: Boolean): AccessibilityNodeInfo {
+        var result: AccessibilityNodeInfo? = null
+        await("visible subscription content: $text") {
+            result = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)
+                ?.firstOrNull { node ->
+                    node.isVisibleToUser && AccessibilityNodeInfoCompat.wrap(node).isHeading == heading &&
+                        if (heading) node.text?.toString() == text else node.text?.toString()?.contains(text) == true
+                }
+            if (result == null && scroller()?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true) {
+                SystemClock.sleep(350)
+            }
+            result != null
+        }
+        return checkNotNull(result)
+    }
+
+    private fun serviceLabel(id: Int): String = when (id) {
+        0 -> "YouTube"
+        1 -> "SoundCloud"
+        else -> context.getString(R.string.subscription_unavailable_service, id)
     }
 
     private fun inspectHeaders(): JSONArray {
-        val data = rows()
-        val ids = data.map { it.serviceId }.distinct().sorted()
-        val channelPositions = main { (0 until adapter().itemCount).filter { adapter().getItem(it) is ChannelItem } }
-        for (position in channelPositions) {
-            val root = visible(position)
-            main {
-                val item = adapter().getItem(position) as ChannelItem
-                val expected = data.single { it.uid == item.id }
-                assertEquals(expected.name, root.findViewById<TextView>(R.id.itemTitleView).text.toString())
-                assertFalse(AccessibilityNodeInfoCompat.wrap(root.createAccessibilityNodeInfo()).isHeading)
-            }
+        scrollToStart()
+        val headings = JSONArray()
+        fun capture(label: String) {
+            val node = reveal(label, heading = true)
+            assertFalse(node.isClickable)
+            val bounds = Rect().also(node::getBoundsInScreen)
+            headings.put(JSONObject().put("label", label).put("width", bounds.width()).put("height", bounds.height()))
         }
-        val positions = main { headerPositions() }
-        assertEquals(ids.size + 1, positions.size)
-        val expectedChannels = data.sortedWith(compareBy<SubscriptionEntity> { it.serviceId }.thenBy { it.name!!.lowercase(Locale.ROOT) }).map { it.uid }
-        assertEquals(expectedChannels, main { (0 until adapter().itemCount).map(adapter()::getItem).filterIsInstance<ChannelItem>().map { it.id } })
-        val labels = listOf(context.getString(R.string.tab_subscriptions)) + ids.map { id ->
-            when (id) {
-                0 -> "YouTube"
-                1 -> "SoundCloud"
-                else -> context.getString(R.string.subscription_unavailable_service, id)
-            }
-        }
-        val result = JSONArray()
-        for ((index, position) in positions.withIndex()) {
-            val root = visible(position) as TextView
-            main {
-                assertEquals(labels[index], root.text.toString())
-                assertTrue(AccessibilityNodeInfoCompat.wrap(root.createAccessibilityNodeInfo()).isHeading)
-                val manager = recycler().layoutManager as GridLayoutManager
-                assertEquals(manager.spanCount, manager.spanSizeLookup.getSpanSize(position))
-                for (line in 0 until root.lineCount) assertEquals(0, root.layout.getEllipsisCount(line))
-                assertEquals(root.text.length, root.layout.getLineEnd(root.lineCount - 1))
-                if (arguments.getString("subscriptionScreenLarge") == "true" && index == labels.lastIndex) {
-                    assertEquals(2f, root.resources.configuration.fontScale, 0.01f)
-                    assertTrue("Exercise the former two-line limit", root.lineCount > 2)
-                }
-                result.put(JSONObject().put("label", root.text).put("lines", root.lineCount).put("width", root.width).put("height", root.height).put("spanCount", manager.spanCount))
+        capture(context.getString(R.string.tab_subscriptions))
+        val grouped = rows().groupBy { it.serviceId }.toSortedMap()
+        for ((id, channels) in grouped) {
+            capture(serviceLabel(id))
+            channels.sortedBy { it.name!!.lowercase(Locale.ROOT) }.forEach { row ->
+                val node = reveal(checkNotNull(row.name), heading = false)
+                assertTrue(node.isVisibleToUser)
             }
         }
         assertStored()
-        return result
+        return headings
     }
 
     private fun inspect() {
         val mode = arguments.getString("subscriptionScreenMode") ?: "list"
         open(mode)
         val headers = inspectHeaders()
-        val selected = if (arguments.getString("subscriptionScreenLarge") == "true") main { headerPositions().last() } else main { headerPositions()[3] }
-        visible(selected)
+        val large = arguments.getString("subscriptionScreenLarge") == "true"
+        scrollToStart()
+        reveal(serviceLabel(if (large) Int.MAX_VALUE else 2), heading = true)
         visual(JSONObject().put("headers", headers))
         report(JSONObject().put("headers", headers).put("rows", encode(rows())))
     }
@@ -256,11 +246,9 @@ class SubscriptionScreenEmulatorTest {
         check(!state().getBoolean("removed"))
         open("list")
         val target = rows().single { it.serviceId == 99 }
-        val position = main { (0 until adapter().itemCount).single { adapter().getItem(it) is ChannelItem && adapter().getItem(it).id == target.uid } }
-        val row = visible(position)
-        main { assertTrue(row.performLongClick()) }
+        val row = reveal(checkNotNull(target.name), heading = false)
+        assertTrue(row.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
         visual(JSONObject().put("channel", target.name).put("uid", target.uid).put("action", context.getString(R.string.unsubscribe)))
-        val automation = instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
         automation.serviceInfo = automation.serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
         var selected: AccessibilityNodeInfo? = null
         await("visible unsubscribe dialog") {
@@ -282,8 +270,6 @@ class SubscriptionScreenEmulatorTest {
         }
         await("subscription deleted through UI") { rows().none { it.uid == target.uid } }
         state().put("removed", true).also { stateFile().writeText(it.toString(2)) }
-        val expectedHeaderCount = rows().map { it.serviceId }.distinct().size + 1
-        await("last-channel heading removed") { main { headerPositions().size == expectedHeaderCount } }
         val headers = inspectHeaders()
         assertFalse(headers.toString().contains("Unavailable service (ID 99)"))
         report(JSONObject().put("headers", headers).put("rows", encode(rows())).put("removedUid", target.uid))
@@ -292,12 +278,13 @@ class SubscriptionScreenEmulatorTest {
     private fun talkBack() {
         open("list")
         inspectHeaders()
-        val root = visible(main { headerPositions()[3] })
-        val point = main { IntArray(2).also(root::getLocationOnScreen).let { JSONObject().put("x", it[0] + root.width / 2).put("y", it[1] + root.height / 2) } }
+        scrollToStart()
+        val heading = reveal(serviceLabel(2), heading = true)
+        val bounds = Rect().also(heading::getBoundsInScreen)
+        val point = JSONObject().put("x", bounds.centerX()).put("y", bounds.centerY())
         visual(JSONObject().put("focusStart", point))
         val accessibility = context.getSystemService(AccessibilityManager::class.java)
         assertTrue(accessibility.getEnabledAccessibilityServiceList(-1).any { it.resolveInfo.serviceInfo.packageName == "com.google.android.marvin.talkback" })
-        val automation = instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
         val focused = JSONArray()
         for (id in listOf(3, 4)) {
             File(evidence, "$case-next-$id").writeText("ready")

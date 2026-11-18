@@ -1,105 +1,62 @@
 package org.schabi.newpipe.local.subscription
 
 import android.app.Application
-import android.content.Context
 import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.MutableLiveData
-import com.xwray.groupie.Group
-import io.reactivex.rxjava3.core.Flowable
-import io.reactivex.rxjava3.processors.BehaviorProcessor
-import io.reactivex.rxjava3.schedulers.Schedulers
-import java.util.concurrent.TimeUnit
-import org.schabi.newpipe.info_list.ItemViewMode
-import org.schabi.newpipe.local.feed.FeedDatabaseManager
-import org.schabi.newpipe.local.subscription.item.ChannelItem
-import org.schabi.newpipe.local.subscription.item.FeedGroupCardGridItem
-import org.schabi.newpipe.local.subscription.item.FeedGroupCardItem
-import org.schabi.newpipe.local.subscription.item.Header
-import org.schabi.newpipe.util.DEFAULT_THROTTLE_TIMEOUT
-import org.schabi.newpipe.util.ThemeHelper.getItemViewMode
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withContext
+import org.schabi.newpipe.NewPipeDatabase
+import org.schabi.newpipe.database.feed.model.FeedGroupEntity
+import org.schabi.newpipe.database.feed.model.FeedGroupSubscriptionEntity
+import org.schabi.newpipe.database.subscription.SubscriptionEntity
+import org.schabi.newpipe.local.feed.observeDisplay
 
-class SubscriptionViewModel(application: Application) : AndroidViewModel(application) {
-    private var feedDatabaseManager: FeedDatabaseManager = FeedDatabaseManager(application)
-    private var subscriptionManager = SubscriptionManager(application)
+internal class SubscriptionViewModel(application: Application) : AndroidViewModel(application) {
+    private val database = NewPipeDatabase.getInstance(application)
+    val display = SubscriptionDisplayPreferences(application)
 
-    // true -> list view, false -> grid view
-    private val listViewMode = BehaviorProcessor.createDefault(
-        !shouldUseGridForSubscription(application)
-    )
-    private val listViewModeFlowable = listViewMode.distinctUntilChanged()
+    val content = combine(
+        database.subscriptionDAO().observeAll(),
+        database.feedGroupDAO().observeAll(),
+        database.feedGroupDAO().observeMemberships(),
+        display.preferences.observeDisplay(display::read)
+    ) { subscriptions, groups, memberships, preferences ->
+        Content(subscriptions, groups, memberships, preferences, loading = false)
+    }.catch { emit(Content(loading = false, error = it)) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Content())
 
-    private val mutableStateLiveData = MutableLiveData<SubscriptionState>()
-    private val mutableFeedGroupsLiveData = MutableLiveData<Pair<List<Group>, Boolean>>()
-    val stateLiveData: LiveData<SubscriptionState> = mutableStateLiveData
-    val feedGroupsLiveData: LiveData<Pair<List<Group>, Boolean>> = mutableFeedGroupsLiveData
-
-    private var feedGroupItemsDisposable = Flowable
-        .combineLatest(
-            feedDatabaseManager.groups(),
-            listViewModeFlowable,
-            ::Pair
-        )
-        .throttleLatest(DEFAULT_THROTTLE_TIMEOUT, TimeUnit.MILLISECONDS)
-        .map { (feedGroups, listViewMode) ->
-            Pair(
-                feedGroups.map(if (listViewMode) ::FeedGroupCardItem else ::FeedGroupCardGridItem),
-                listViewMode
-            )
-        }
-        .subscribeOn(Schedulers.io())
-        .subscribe(
-            { mutableFeedGroupsLiveData.postValue(it) },
-            { mutableStateLiveData.postValue(SubscriptionState.ErrorState(it)) }
-        )
-
-    private var stateItemsDisposable = subscriptionManager.subscriptions()
-        .throttleLatest(DEFAULT_THROTTLE_TIMEOUT, TimeUnit.MILLISECONDS)
-        .map { subscriptions ->
-            buildList<Group> {
-                subscriptions.groupByTo(sortedMapOf()) { it.serviceId }
-                    .forEach { (serviceId, channels) ->
-                        add(Header(serviceId))
-                        channels.forEach { entity ->
-                            add(ChannelItem(entity.toChannelInfoItem(), entity.uid, ChannelItem.ItemVersion.MINI))
-                        }
-                    }
+    suspend fun saveGroup(groupId: Long?, name: String, icon: FeedGroupIcon, members: Set<Long>) = withContext(Dispatchers.IO) {
+        val groups = database.feedGroupDAO()
+        database.runInTransaction {
+            val id = if (groupId == null) {
+                groups.insert(FeedGroupEntity(0, name, icon))
+            } else {
+                // Update only editable fields. Keep the latest committed sort order.
+                check(groups.updatePresentation(groupId, name, icon) == 1)
+                groupId
             }
-        }
-        .subscribeOn(Schedulers.io())
-        .subscribe(
-            { mutableStateLiveData.postValue(SubscriptionState.LoadedState(it)) },
-            { mutableStateLiveData.postValue(SubscriptionState.ErrorState(it)) }
-        )
-
-    override fun onCleared() {
-        super.onCleared()
-        stateItemsDisposable.dispose()
-        feedGroupItemsDisposable.dispose()
-    }
-
-    fun setListViewMode(newListViewMode: Boolean) {
-        listViewMode.onNext(newListViewMode)
-    }
-
-    fun getListViewMode(): Boolean {
-        return listViewMode.value ?: true
-    }
-
-    sealed class SubscriptionState {
-        data class LoadedState(val subscriptions: List<Group>) : SubscriptionState()
-        data class ErrorState(val error: Throwable? = null) : SubscriptionState()
-    }
-
-    companion object {
-
-        /**
-         * Grid and Card use grid channel rows with at least one span; List uses mini rows.
-         * [getItemViewMode] resolves Auto from the current screen configuration.
-         */
-        fun shouldUseGridForSubscription(context: Context): Boolean {
-            val itemViewMode = getItemViewMode(context)
-            return itemViewMode == ItemViewMode.GRID || itemViewMode == ItemViewMode.CARD
+            groups.updateSubscriptionsForGroup(id, members.toList())
         }
     }
+
+    suspend fun deleteGroup(groupId: Long) = withContext(Dispatchers.IO) {
+        database.feedGroupDAO().delete(groupId)
+    }
+
+    suspend fun reorderGroups(ids: List<Long>) = withContext(Dispatchers.IO) {
+        database.feedGroupDAO().updateOrder(ids.withIndex().associate { (index, id) -> id to index.toLong() })
+    }
+
+    data class Content(
+        val subscriptions: List<SubscriptionEntity> = emptyList(),
+        val groups: List<FeedGroupEntity> = emptyList(),
+        val memberships: List<FeedGroupSubscriptionEntity> = emptyList(),
+        val display: SubscriptionDisplay = SubscriptionDisplay(),
+        val loading: Boolean = true,
+        val error: Throwable? = null
+    )
 }
