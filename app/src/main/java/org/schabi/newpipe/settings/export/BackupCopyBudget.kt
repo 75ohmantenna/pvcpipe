@@ -17,7 +17,8 @@ internal class BackupResourceException(message: String) : IOException(message)
 
 /** Bounds temporary bytes by available storage, not by an arbitrary maximum library size. */
 internal class BackupCopyPolicy(
-    private val usableSpace: (Path) -> Long = { Files.getFileStore(it).usableSpace },
+    // Query the directory directly because Android app sandboxes can deny access to the mount table.
+    private val usableSpace: (Path) -> Long = { it.toFile().usableSpace },
     val settingsLimit: Long = minOf(16L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 32),
     val zipMetadataLimit: Long = minOf(16L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 32)
 ) {
