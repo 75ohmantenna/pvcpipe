@@ -71,7 +71,10 @@ public abstract class BaseFragment extends Fragment {
         saveFragmentState(outState);
     }
 
-    /** @return saved fields used to adopt a legacy browsing entry during upgrade */
+    /**
+     * Captures this fragment's navigation state before the browsing graph adopts it.
+     * @return fields consumed when restoring the legacy browsing entry
+     */
     @NonNull
     public final Bundle getLegacyBrowseArguments() {
         final Bundle state = new Bundle();
