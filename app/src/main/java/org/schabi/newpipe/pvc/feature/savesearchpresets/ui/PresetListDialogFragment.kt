@@ -1,173 +1,229 @@
 package org.schabi.newpipe.pvc.feature.savesearchpresets.ui
 
-import android.app.Dialog
-import android.os.Bundle
-import android.view.Menu
-import android.view.View
 import androidx.annotation.StringRes
-import androidx.appcompat.widget.PopupMenu
-import androidx.appcompat.widget.Toolbar
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.ViewGroup
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.viewModels
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
-import androidx.recyclerview.widget.LinearLayoutManager
-import kotlinx.coroutines.launch
+import androidx.compose.runtime.collectAsState
+import java.text.DateFormat
+import java.util.Date
 import org.schabi.newpipe.R
-import org.schabi.newpipe.databinding.DialogPresetListBinding
 import org.schabi.newpipe.fragments.list.search.SearchViewModel
 import org.schabi.newpipe.pvc.feature.savesearchpresets.domain.SortDirection
 import org.schabi.newpipe.pvc.feature.savesearchpresets.domain.SortType
 import org.schabi.newpipe.pvc.feature.savesearchpresets.ui.PresetListDialogFragment.Companion.MENU_GROUP_SORT_DIRECTION
 import org.schabi.newpipe.pvc.feature.savesearchpresets.ui.PresetListDialogFragment.Companion.MENU_GROUP_SORT_PRESETS
 import org.schabi.newpipe.pvc.feature.savesearchpresets.ui.PresetListDialogFragment.Companion.MENU_ID_SORT_DIRECTION
+import org.schabi.newpipe.util.PvcAppTheme
 
-/**
- * RecyclerView + Flow collector.
- */
 class PresetListDialogFragment : DialogFragment() {
+    private val searchViewModel by viewModels<SearchViewModel>({ requireParentFragment() })
+    private val presetListViewModel by viewModels<PresetListViewModel> {
+        PresetListViewModel.getFactory(searchViewModel)
+    }
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ) = ComposeView(requireContext()).apply {
+        setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        setContent { PvcAppTheme { PresetList() } }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        dialog?.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+    }
+
+    @Composable
+    private fun PresetList() {
+        val state by presetListViewModel.uiState.collectAsState()
+        var sortOpen by remember { mutableStateOf(false) }
+        var rename by remember { mutableStateOf<PresetUiEntry?>(null) }
+        val dateFormat = remember { DateFormat.getDateTimeInstance() }
+        Surface(Modifier.fillMaxSize()) {
+            Column {
+                Row(
+                    Modifier.fillMaxWidth().padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = { dismiss() }) {
+                        Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.cancel))
+                    }
+                    Text(
+                        stringResource(R.string.presets),
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.headlineSmall
+                    )
+                    Box {
+                        IconButton(onClick = { sortOpen = true }) {
+                            Icon(painterResource(R.drawable.ic_sort), stringResource(R.string.sort))
+                        }
+                        DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
+                            sortItems.forEach { sort ->
+                                val icon = when (sort) {
+                                    SortMenuItem.Direction -> if (state.direction == SortDirection.ASC) {
+                                        R.drawable.ic_arrow_drop_up
+                                    } else {
+                                        R.drawable.ic_arrow_drop_down
+                                    }
+
+                                    is SortMenuItem.SortOption -> if (sort.sortType == state.sorting) {
+                                        R.drawable.ic_done
+                                    } else {
+                                        R.drawable.ic_empty
+                                    }
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(sort.title)) },
+                                    leadingIcon = { Icon(painterResource(icon), null) },
+                                    onClick = {
+                                        presetListViewModel.onSortSelected(sort)
+                                        sortOpen = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+                LazyColumn {
+                    items(state.entries, key = { it.entry.createdAt }) { item ->
+                        PresetRow(
+                            item = item,
+                            lastUsed = dateFormat.format(Date(item.entry.lastUsed)),
+                            onSelect = {
+                                presetListViewModel.selectPreset(item.entry)
+                                dismiss()
+                            },
+                            onRename = { rename = item }
+                        )
+                    }
+                }
+            }
+        }
+        rename?.let { item ->
+            var name by remember(item) { mutableStateOf(item.entry.name) }
+            AlertDialog(
+                onDismissRequest = { rename = null },
+                title = { Text(stringResource(R.string.rename_preset)) },
+                text = {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.name)) }
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        presetListViewModel.renamePreset(item.entry, name)
+                        rename = null
+                    }) { Text(stringResource(R.string.ok)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { rename = null }) { Text(stringResource(R.string.cancel)) }
+                }
+            )
+        }
+    }
+
+    @OptIn(ExperimentalFoundationApi::class)
+    @Composable
+    private fun PresetRow(
+        item: PresetUiEntry,
+        lastUsed: String,
+        onSelect: () -> Unit,
+        onRename: () -> Unit
+    ) {
+        var menuOpen by remember { mutableStateOf(false) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                Modifier.weight(1f)
+                    .combinedClickable(onClick = onSelect, onLongClick = { menuOpen = true })
+                    .padding(16.dp)
+            ) {
+                val title = buildString {
+                    if (item.isActive) append("● ")
+                    if (item.isDefault) append("★ ")
+                    append(item.entry.name)
+                }
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.last_used, lastUsed), style = MaterialTheme.typography.bodySmall)
+            }
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.more_options))
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.rename)) }, onClick = {
+                        menuOpen = false
+                        onRename()
+                    })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.delete)) }, onClick = {
+                        menuOpen = false
+                        presetListViewModel.deletePreset(item.entry)
+                    })
+                    if (!item.isDefault) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.set_as_default)) }, onClick = {
+                            menuOpen = false
+                            presetListViewModel.setDefault(item.entry)
+                        })
+                    }
+                }
+            }
+        }
+    }
 
     companion object {
         const val MENU_GROUP_SORT_DIRECTION = 100
         const val MENU_ID_SORT_DIRECTION = 1
         const val MENU_GROUP_SORT_PRESETS = 101
 
-        const val MENU_ID_SORT_NAME = 2
-        const val MENU_ID_SORT_LAST_USED = 3
-        const val MENU_ID_SORT_CREATED = 4
-        const val MENU_ID_SORT_MODIFIED = 5
-    }
-
-    private val presetListViewModel by viewModels<PresetListViewModel> {
-        PresetListViewModel.getFactory(searchViewModel)
-    }
-
-    private val searchViewModel by viewModels<SearchViewModel>(
-        ownerProducer = { requireParentFragment() }
-    )
-
-    private val sortItems = listOf(
-        SortMenuItem.Direction,
-        SortMenuItem.SortOption(
-            MENU_ID_SORT_NAME,
-            R.string.sort_by_name,
-            SortType.NAME
-        ),
-        SortMenuItem.SortOption(
-            MENU_ID_SORT_LAST_USED,
-            R.string.sort_by_last_used,
-            SortType.LAST_USED
-        ),
-        SortMenuItem.SortOption(
-            MENU_ID_SORT_CREATED,
-            R.string.sort_by_created,
-            SortType.CREATED
-        ),
-        SortMenuItem.SortOption(
-            MENU_ID_SORT_MODIFIED,
-            R.string.sort_by_modified,
-            SortType.MODIFIED
+        private val sortItems = listOf(
+            SortMenuItem.Direction,
+            SortMenuItem.SortOption(2, R.string.sort_by_name, SortType.NAME),
+            SortMenuItem.SortOption(3, R.string.sort_by_last_used, SortType.LAST_USED),
+            SortMenuItem.SortOption(4, R.string.sort_by_created, SortType.CREATED),
+            SortMenuItem.SortOption(5, R.string.sort_by_modified, SortType.MODIFIED)
         )
-    )
-
-    override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-        val dialog = Dialog(requireContext())
-        val binding = DialogPresetListBinding.inflate(layoutInflater)
-        dialog.setContentView(binding.root)
-
-        val presetAdapter = PresetAdapter(presetListViewModel) {
-            dismiss()
-        }
-
-        binding.presetRecycler.apply {
-            layoutManager = LinearLayoutManager(context)
-            adapter = presetAdapter
-        }
-
-        initToolbar(binding.toolbarLayout.toolbar)
-
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                presetListViewModel.uiState.collect {
-                    presetAdapter.submit(it.entries)
-                }
-            }
-        }
-
-        return dialog
-    }
-
-    private fun initToolbar(toolbar: Toolbar) {
-        toolbar.setTitle(R.string.presets)
-        toolbar.setNavigationIcon(R.drawable.ic_arrow_back)
-        toolbar.setNavigationOnClickListener { dismiss() }
-        toolbar.setNavigationContentDescription(R.string.cancel)
-
-        toolbar.inflateMenu(R.menu.menu_search_fragment)
-        toolbar.menu.findItem(R.id.action_filter)?.setTitle(R.string.sort)
-        toolbar.setOnMenuItemClickListener { item ->
-            if (item.itemId == R.id.action_filter) {
-                showSortPopupMenu(toolbar)
-            }
-            true
-        }
-    }
-
-    private fun showSortPopupMenu(anchor: View) {
-        val popup = PopupMenu(requireContext(), anchor)
-        val menu = popup.menu
-
-        setupPopupMenu(menu)
-
-        setupSelectedSortByIcons(menu)
-        setupSortDirectionIcon(menu)
-        setupClickListener(popup)
-
-        forceShowPopupIcons(popup)
-        popup.show()
-    }
-
-    private fun setupPopupMenu(menu: Menu) {
-        sortItems.forEachIndexed { index, item ->
-            menu.add(item.groupId, item.id, index, item.title)
-        }
-    }
-
-    private fun setupClickListener(popup: PopupMenu) {
-        popup.setOnMenuItemClickListener { item ->
-            val selectedItem = sortItems.find { it.id == item.itemId }
-                ?: return@setOnMenuItemClickListener false
-            presetListViewModel.onSortSelected(selectedItem)
-            true
-        }
-    }
-
-    private fun setupSortDirectionIcon(menu: Menu) {
-        val iconRes = when (presetListViewModel.uiState.value.direction) {
-            SortDirection.ASC -> R.drawable.ic_arrow_drop_up
-            SortDirection.DESC -> R.drawable.ic_arrow_drop_down
-        }
-        menu.findItem(MENU_ID_SORT_DIRECTION)?.setIcon(iconRes)
-    }
-
-    private fun setupSelectedSortByIcons(menu: Menu) {
-        val sorting = presetListViewModel.uiState.value.sorting
-
-        sortItems.forEach { item ->
-            if (item.groupId == MENU_GROUP_SORT_PRESETS) {
-                val icon = if ((item as SortMenuItem.SortOption).sortType == sorting) {
-                    R.drawable.ic_done
-                } else {
-                    R.drawable.ic_empty
-                }
-                menu.findItem(item.id)?.setIcon(icon)
-            }
-        }
-    }
-
-    private fun forceShowPopupIcons(popup: PopupMenu) {
-        popup.setForceShowIcon(true)
     }
 }
 

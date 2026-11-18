@@ -1,42 +1,26 @@
 package org.schabi.newpipe.fragments.list.search;
 
-import static androidx.recyclerview.widget.ItemTouchHelper.Callback.makeMovementFlags;
 import static org.schabi.newpipe.extractor.utils.Utils.isBlank;
-import static org.schabi.newpipe.ktx.ViewUtils.animate;
-import static org.schabi.newpipe.util.ExtractorHelper.showMetaInfoInTextView;
 
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
-import android.text.Editable;
-import android.text.Html;
 import android.text.TextUtils;
-import android.text.TextWatcher;
-import android.text.style.CharacterStyle;
 import android.util.Log;
-import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuInflater;
-import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.animation.DecelerateInterpolator;
-import android.view.inputmethod.EditorInfo;
-import android.widget.EditText;
-import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AlertDialog;
-import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.FragmentManager;
 import androidx.lifecycle.ViewModelProvider;
-import androidx.recyclerview.widget.ItemTouchHelper;
-import androidx.recyclerview.widget.RecyclerView;
 
 import org.schabi.newpipe.App;
 import org.schabi.newpipe.R;
@@ -57,23 +41,18 @@ import org.schabi.newpipe.extractor.search.filter.FilterItem;
 import org.schabi.newpipe.extractor.search.filter.LibraryStringIds;
 import org.schabi.newpipe.fragments.BackPressable;
 import org.schabi.newpipe.fragments.list.BaseListFragment;
-import org.schabi.newpipe.fragments.list.search.filter.SearchFilterChipDialogFragment;
-import org.schabi.newpipe.fragments.list.search.filter.SearchFilterDialogFragment;
 import org.schabi.newpipe.fragments.list.search.filter.SearchFilterLogic;
-import org.schabi.newpipe.fragments.list.search.filter.SearchFilterOptionMenuAlikeDialogFragment;
-import org.schabi.newpipe.ktx.AnimationType;
 import org.schabi.newpipe.ktx.ExceptionUtils;
 import org.schabi.newpipe.local.history.HistoryRecordManager;
+import org.schabi.newpipe.pvc.feature.savesearchpresets.ui.PresetListDialogFragment;
 import org.schabi.newpipe.settings.NewPipeSettings;
+import org.schabi.newpipe.settings.SettingsPreferences;
 import org.schabi.newpipe.util.Constants;
-import org.schabi.newpipe.util.DeviceUtils;
 import org.schabi.newpipe.util.ExtractorHelper;
-import org.schabi.newpipe.util.KeyboardUtil;
 import org.schabi.newpipe.util.NavigationHelper;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Queue;
@@ -87,7 +66,6 @@ import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.disposables.Disposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import io.reactivex.rxjava3.subjects.PublishSubject;
-import org.schabi.newpipe.settings.SettingsPreferences;
 
 public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.InfoItemsPage<?>>
         implements BackPressable {
@@ -144,7 +122,6 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
     private Disposable suggestionDisposable;
     private final CompositeDisposable disposables = new CompositeDisposable();
 
-    private SuggestionListAdapter suggestionListAdapter;
     private HistoryRecordManager historyRecordManager;
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -153,19 +130,8 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
 
     private FragmentSearchBinding searchBinding;
 
-    protected View searchToolbarContainer;
-    private EditText searchEditText;
-    private View searchClear;
-
-    private boolean suggestionsPanelVisible = false;
-
-    /*////////////////////////////////////////////////////////////////////////*/
-
-    /**
-     * TextWatcher to remove rich-text formatting on the search EditText when pasting content
-     * from the clipboard.
-     */
-    private TextWatcher textWatcher;
+    private SearchControls searchControls;
+    private boolean suggestionsPanelVisible;
 
     ArrayList<Integer> userSelectedContentFilterList;
 
@@ -218,8 +184,12 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
         showLocalSuggestions = NewPipeSettings.showLocalSearchSuggestions(activity, prefs);
         showRemoteSuggestions = NewPipeSettings.showRemoteSearchSuggestions(activity, prefs);
 
-        suggestionListAdapter = new SuggestionListAdapter();
         historyRecordManager = new HistoryRecordManager(context);
+    }
+
+    @Override
+    protected boolean useComposeBrowseList() {
+        return true;
     }
 
     @Override
@@ -276,16 +246,55 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
         searchBinding = FragmentSearchBinding.bind(rootView);
         super.onViewCreated(rootView, savedInstanceState);
 
-        // Add the service name to search string hint
-        // to make it more obvious which platform is being searched.
-        final StreamingService service = searchViewModel.getService();
-        if (service != null) {
-            searchEditText.setHint(
-                    getString(R.string.search_with_service_name,
-                            service.getServiceInfo().getName()));
-        }
-        showSearchOnStart();
-        initSearchListeners();
+        searchControls = new SearchControls(searchBinding, searchViewModel,
+                getSearchEditString(), showComposeFilters(), new SearchControls.Actions() {
+                    @Override
+                    public void draftChanged(final String draft) {
+                        searchDraft = draft;
+                        suggestionPublisher.onNext(draft.trim());
+                    }
+
+                    @Override
+                    public void editorFocused() {
+                        if (!isErrorPanelVisible()) {
+                            showSuggestionsPanel();
+                        }
+                    }
+
+                    @Override
+                    public void submit(final String query) {
+                        final String trimmed = query.trim();
+                        searchControls.setQuery(trimmed);
+                        search(trimmed);
+                    }
+
+                    @Override
+                    public void clear() {
+                        if (isSearchEditBlank()) {
+                            NavigationHelper.gotoMainFragment(getFM());
+                            return;
+                        }
+                        searchControls.setCorrection(null, false);
+                        searchControls.setQuery("");
+                        searchControls.setSuggestions(Collections.emptyList());
+                        showKeyboardSearch();
+                    }
+
+                    @Override
+                    public void deleteSuggestion(final SuggestionItem item, final boolean confirm) {
+                        if (confirm) {
+                            showDeleteSuggestionDialog(item);
+                        } else {
+                            SearchFragment.this.deleteSuggestion(item.query);
+                        }
+                    }
+
+                    @Override
+                    public void showPresets() {
+                        showPresetList();
+                    }
+                });
+        updateSearchHint(searchViewModel.getSearchFilterLogic().getSelectedContentFilterItems());
     }
 
     @Override
@@ -300,7 +309,7 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
     public void onPause() {
         super.onPause();
 
-        wasSearchFocused = searchEditText.hasFocus();
+        wasSearchFocused = searchControls != null && searchControls.isEditorFocused();
 
         if (searchDisposable != null) {
             searchDisposable.dispose();
@@ -331,18 +340,18 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
                 if (savedState == null) {
                     search(searchString);
                     return;
-                } else if (!isLoading.get() && !wasSearchFocused && lastPanelError == null) {
+                } else if (!isLoading.get() && !wasSearchFocused && lastPanelError == null
+                        && !hasMoreItems()) {
                     infoListAdapter.clearStreamItemList();
                     showEmptyState();
                 }
             }
         }
 
+        restoreBrowseResults();
         handleSearchSuggestion();
 
-        showMetaInfoInTextView(metaInfo == null ? null : Arrays.asList(metaInfo),
-                searchBinding.searchMetaInfoTextView, searchBinding.searchMetaInfoSeparator,
-                disposables);
+        searchControls.setMetaInfo(metaInfo);
 
         if (TextUtils.isEmpty(searchString) || wasSearchFocused) {
             showKeyboardSearch();
@@ -359,7 +368,7 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
         if (DEBUG) {
             Log.d(TAG, "onDestroyView() called");
         }
-        unsetSearchListeners();
+        searchControls = null;
 
         searchBinding = null;
         super.onDestroyView();
@@ -399,32 +408,8 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
     protected void initViews(final View rootView, final Bundle savedInstanceState) {
         super.initViews(rootView, savedInstanceState);
 
-        searchBinding.suggestionsList.setAdapter(suggestionListAdapter);
-        // animations are just strange and useless, since the suggestions keep changing too much
-        searchBinding.suggestionsList.setItemAnimator(null);
-        new ItemTouchHelper(new ItemTouchHelper.Callback() {
-            @Override
-            public int getMovementFlags(@NonNull final RecyclerView recyclerView,
-                                        @NonNull final RecyclerView.ViewHolder viewHolder) {
-                return getSuggestionMovementFlags(viewHolder);
-            }
-
-            @Override
-            public boolean onMove(@NonNull final RecyclerView recyclerView,
-                                  @NonNull final RecyclerView.ViewHolder viewHolder,
-                                  @NonNull final RecyclerView.ViewHolder viewHolder1) {
-                return false;
-            }
-
-            @Override
-            public void onSwiped(@NonNull final RecyclerView.ViewHolder viewHolder, final int i) {
-                onSuggestionItemSwiped(viewHolder);
-            }
-        }).attachToRecyclerView(searchBinding.suggestionsList);
-
-        searchToolbarContainer = activity.findViewById(R.id.toolbar_search_container);
-        searchEditText = searchToolbarContainer.findViewById(R.id.toolbar_search_edit_text);
-        searchClear = searchToolbarContainer.findViewById(R.id.toolbar_search_clear);
+        setEmptyStateMessage(R.string.search_no_results);
+        activity.findViewById(R.id.toolbar_search_container).setVisibility(View.GONE);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -457,7 +442,8 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
                 userSelectedContentFilterList);
         state.putIntegerArrayList("userSelectedSortFilterList" + STATE_SUFFIX,
                 userSelectedSortFilterList);
-        state.putBoolean("wasSearchFocused" + STATE_SUFFIX, wasSearchFocused);
+        state.putBoolean("wasSearchFocused" + STATE_SUFFIX, wasSearchFocused
+                || (searchControls != null && searchControls.isEditorFocused()));
     }
 
     @Override
@@ -498,29 +484,20 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
         }
     }
 
-    @Override
-    public void onSaveInstanceState(@NonNull final Bundle bundle) {
-        searchDraft = searchEditText != null
-                ? getSearchEditString()
-                : searchDraft;
-
-        super.onSaveInstanceState(bundle);
-    }
-
     /*//////////////////////////////////////////////////////////////////////////
     // Init's
     //////////////////////////////////////////////////////////////////////////*/
 
     @Override
     public void reloadContent() {
-        if (!TextUtils.isEmpty(searchString) || (searchEditText != null
+        if (!TextUtils.isEmpty(searchString) || (searchControls != null
                 && !isSearchEditBlank())) {
             search(!TextUtils.isEmpty(searchString)
                     ? searchString
                     : getSearchEditString());
         } else {
-            if (searchEditText != null) {
-                searchEditText.setText("");
+            if (searchControls != null) {
+                searchControls.setQuery("");
                 showKeyboardSearch();
             }
             hideErrorPanel();
@@ -545,240 +522,58 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
         createMenu(menu, inflater);
     }
 
-    protected void createMenu(@NonNull final Menu menu,
-                              @NonNull final MenuInflater inflater) {
-        inflater.inflate(R.menu.menu_search_fragment, menu);
-    }
-
-    @Override
-    public boolean onOptionsItemSelected(@NonNull final MenuItem item) {
-        if (item.getItemId() == R.id.action_filter) {
-            hideKeyboardSearch();
-            showSelectFiltersDialog();
-            return false;
-        }
+    protected boolean showComposeFilters() {
         return true;
     }
 
-    /*//////////////////////////////////////////////////////////////////////////
-    // Search
-    //////////////////////////////////////////////////////////////////////////*/
-
-    private void showSearchOnStart() {
-        if (DEBUG) {
-            Log.d(TAG, "showSearchOnStart() called, searchQuery → "
-                    + searchString
-                    + ", lastSearchedQuery → "
-                    + lastSearchedString);
-        }
-        searchEditText.setText(searchDraft != null ? searchDraft : searchString);
-
-        if (TextUtils.isEmpty(searchString)
-                || isSearchEditBlank()) {
-            searchToolbarContainer.setTranslationX(100);
-            searchToolbarContainer.setAlpha(0.0f);
-            searchToolbarContainer.setVisibility(View.VISIBLE);
-            searchToolbarContainer.animate()
-                    .translationX(0)
-                    .alpha(1.0f)
-                    .setDuration(200)
-                    .setInterpolator(new DecelerateInterpolator()).start();
-        } else {
-            searchToolbarContainer.setTranslationX(0);
-            searchToolbarContainer.setAlpha(1.0f);
-            searchToolbarContainer.setVisibility(View.VISIBLE);
-        }
-    }
-
-    private void initSearchListeners() {
-        if (DEBUG) {
-            Log.d(TAG, "initSearchListeners() called");
-        }
-        searchClear.setOnClickListener(v -> {
-            if (DEBUG) {
-                Log.d(TAG, "onClick() called with: v = [" + v + "]");
-            }
-            if (isSearchEditBlank()) {
-                NavigationHelper.gotoMainFragment(getFM());
-                return;
-            }
-
-            searchBinding.correctSuggestion.setVisibility(View.GONE);
-
-            searchEditText.setText("");
-            suggestionListAdapter.submitList(null);
-            showKeyboardSearch();
-        });
-
-        searchClear.setTooltipText(getString(R.string.clear));
-
-        searchEditText.setOnClickListener(v -> {
-            if (DEBUG) {
-                Log.d(TAG, "onClick() called with: v = [" + v + "]");
-            }
-            if ((showLocalSuggestions || showRemoteSuggestions) && !isErrorPanelVisible()) {
-                showSuggestionsPanel();
-            }
-            if (DeviceUtils.isTv(getContext())) {
-                showKeyboardSearch();
-            }
-        });
-
-        searchEditText.setOnFocusChangeListener((final View v, final boolean hasFocus) -> {
-            if (DEBUG) {
-                Log.d(TAG, "onFocusChange() called with: "
-                        + "v = [" + v + "], hasFocus = [" + hasFocus + "]");
-            }
-            if ((showLocalSuggestions || showRemoteSuggestions)
-                    && hasFocus && !isErrorPanelVisible()) {
-                showSuggestionsPanel();
-            }
-        });
-
-        suggestionListAdapter.setListener(new SuggestionListAdapter.OnSuggestionItemSelected() {
-            @Override
-            public void onSuggestionItemSelected(final SuggestionItem item) {
-                search(item.query);
-                searchEditText.setText(item.query);
-            }
-
-            @Override
-            public void onSuggestionItemInserted(final SuggestionItem item) {
-                searchEditText.setText(item.query);
-                searchEditText.setSelection(searchEditText.getText().length());
-            }
-
-            @Override
-            public void onSuggestionItemLongClick(final SuggestionItem item) {
-                if (item.fromHistory) {
-                    showDeleteSuggestionDialog(item);
-                }
-            }
-        });
-
-        if (textWatcher != null) {
-            searchEditText.removeTextChangedListener(textWatcher);
-        }
-        textWatcher = new TextWatcher() {
-            @Override
-            public void beforeTextChanged(final CharSequence s, final int start,
-                                          final int count, final int after) {
-                // Do nothing, old text is already clean
-            }
-
-            @Override
-            public void onTextChanged(final CharSequence s, final int start,
-                                      final int before, final int count) {
-                // Changes are handled in afterTextChanged; CharSequence cannot be changed here.
-            }
-
-            @Override
-            public void afterTextChanged(final Editable s) {
-                // Remove rich text formatting
-                for (final CharacterStyle span : s.getSpans(0, s.length(), CharacterStyle.class)) {
-                    s.removeSpan(span);
-                }
-
-                searchDraft = getSearchEditString();
-                final String newText = searchDraft.trim();
-                suggestionPublisher.onNext(newText);
-            }
-        };
-        searchEditText.addTextChangedListener(textWatcher);
-        searchEditText.setOnEditorActionListener(
-                (final TextView v, final int actionId, final KeyEvent event) -> {
-                    if (DEBUG) {
-                        Log.d(TAG, "onEditorAction() called with: v = [" + v + "], "
-                                + "actionId = [" + actionId + "], event = [" + event + "]");
-                    }
-                    if (actionId == EditorInfo.IME_ACTION_PREVIOUS) {
-                        hideKeyboardSearch();
-                    } else if (event != null
-                            && (event.getKeyCode() == KeyEvent.KEYCODE_ENTER
-                            || event.getAction() == EditorInfo.IME_ACTION_SEARCH)) {
-                        searchEditText.setText(getSearchEditString().trim());
-                        search(getSearchEditString());
-                        return true;
-                    }
-                    return false;
-                });
-
-        if (suggestionDisposable == null || suggestionDisposable.isDisposed()) {
-            initSuggestionObserver();
-        }
-    }
-
-    private void unsetSearchListeners() {
-        if (DEBUG) {
-            Log.d(TAG, "unsetSearchListeners() called");
-        }
-        searchClear.setOnClickListener(null);
-        searchClear.setOnLongClickListener(null);
-        searchEditText.setOnClickListener(null);
-        searchEditText.setOnFocusChangeListener(null);
-        searchEditText.setOnEditorActionListener(null);
-
-        if (textWatcher != null) {
-            searchEditText.removeTextChangedListener(textWatcher);
-        }
-        textWatcher = null;
+    protected void createMenu(@NonNull final Menu menu,
+                              @NonNull final MenuInflater inflater) {
+        // Search controls provide their own filter action.
     }
 
     private void showSuggestionsPanel() {
-        if (DEBUG) {
-            Log.d(TAG, "showSuggestionsPanel() called");
+        if (searchControls != null && (showLocalSuggestions || showRemoteSuggestions)) {
+            suggestionsPanelVisible = true;
+            searchBinding.suggestionsPanel.setVisibility(View.VISIBLE);
         }
-        suggestionsPanelVisible = true;
-        animate(searchBinding.suggestionsPanel, true, 200,
-                AnimationType.LIGHT_SLIDE_AND_ALPHA);
     }
 
     private void hideSuggestionsPanel() {
-        if (DEBUG) {
-            Log.d(TAG, "hideSuggestionsPanel() called");
-        }
         suggestionsPanelVisible = false;
-        animate(searchBinding.suggestionsPanel, false, 200,
-                AnimationType.LIGHT_SLIDE_AND_ALPHA);
+        if (searchBinding != null) {
+            searchBinding.suggestionsPanel.setVisibility(View.GONE);
+        }
     }
 
     private void showKeyboardSearch() {
-        if (DEBUG) {
-            Log.d(TAG, "showKeyboardSearch() called");
+        if (searchControls != null) {
+            searchControls.requestKeyboard(true);
         }
-        KeyboardUtil.showKeyboard(activity, searchEditText);
     }
 
     protected void hideKeyboardSearch() {
-        if (DEBUG) {
-            Log.d(TAG, "hideKeyboardSearch() called");
+        if (searchControls != null) {
+            searchControls.requestKeyboard(false);
         }
-
-        KeyboardUtil.hideKeyboard(activity, searchEditText);
     }
 
     private void showDeleteSuggestionDialog(final SuggestionItem item) {
-        if (activity == null || historyRecordManager == null || searchEditText == null) {
-            return;
-        }
-        final String query = item.query;
         new AlertDialog.Builder(activity)
-                .setTitle(query)
+                .setTitle(item.query)
                 .setMessage(R.string.delete_item_search_history)
-                .setCancelable(true)
                 .setNegativeButton(R.string.cancel, null)
-                .setPositiveButton(R.string.delete, (dialog, which) -> {
-                    final Disposable onDelete = historyRecordManager.deleteSearchHistory(query)
-                            .observeOn(AndroidSchedulers.mainThread())
-                            .subscribe(
-                                    howManyDeleted -> suggestionPublisher
-                                            .onNext(getSearchEditString()),
-                                    throwable -> showSnackBarError(new ErrorInfo(throwable,
-                                            UserAction.DELETE_FROM_HISTORY,
-                                            "Deleting item failed")));
-                    disposables.add(onDelete);
-                })
+                .setPositiveButton(R.string.delete,
+                        (dialog, which) -> deleteSuggestion(item.query))
                 .show();
+    }
+
+    private void deleteSuggestion(final String query) {
+        disposables.add(historyRecordManager.deleteSearchHistory(query)
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(howManyDeleted -> suggestionPublisher
+                                .onNext(getSearchEditString().trim()),
+                        throwable -> showSnackBarError(new ErrorInfo(throwable,
+                                UserAction.DELETE_FROM_HISTORY, "Deleting item failed"))));
     }
 
     @Override
@@ -788,7 +583,7 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
                 && !isLoading.get()) {
             hideSuggestionsPanel();
             hideKeyboardSearch();
-            searchEditText.setText(lastSearchedString);
+            searchControls.setQuery(lastSearchedString);
             return true;
         }
         return false;
@@ -829,7 +624,7 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
 
         suggestionDisposable = suggestionPublisher
                 .debounce(SUGGESTIONS_DEBOUNCE, TimeUnit.MILLISECONDS)
-                .startWithItem(searchString == null ? "" : searchString)
+                .startWithItem(getSearchEditString().trim())
                 .switchMap(query -> {
                     // Only show remote suggestions if they are enabled in settings and
                     // the query length is at least THRESHOLD_NETWORK_SUGGESTION
@@ -906,7 +701,7 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
                     .subscribeOn(Schedulers.io())
                     .observeOn(AndroidSchedulers.mainThread())
                     .subscribe(intent -> {
-                        getFM().popBackStackImmediate();
+                        NavigationHelper.popBrowseDestination(getFM());
                         activity.startActivity(intent);
                     }, throwable -> showTextError(getString(R.string.unsupported_url))));
             return;
@@ -918,9 +713,12 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
         lastSearchedString = this.searchString;
         this.searchString = theSearchString;
         infoListAdapter.clearStreamItemList();
+        nextPage = null;
+        metaInfo = null;
+        searchSuggestion = null;
         hideSuggestionsPanel();
-        showMetaInfoInTextView(null, searchBinding.searchMetaInfoTextView,
-                searchBinding.searchMetaInfoSeparator, disposables);
+        searchControls.setMetaInfo(null);
+        searchControls.setCorrection(null, false);
         hideKeyboardSearch();
 
         // The write survives leaving the screen; error presentation does not retain its view.
@@ -993,8 +791,12 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
 
     private void onItemError(final Throwable exception) {
         if (exception instanceof SearchExtractor.NothingFoundException) {
-            infoListAdapter.clearStreamItemList();
-            showEmptyState();
+            nextPage = null;
+            if (infoListAdapter.getItemsList().isEmpty()) {
+                showEmptyState();
+            } else {
+                hideLoading();
+            }
         } else {
             showError(new ErrorInfo(exception, UserAction.SEARCHED, searchString, serviceId,
                     getOpenInBrowserUrlForErrors()));
@@ -1025,25 +827,31 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
         selectedContentFilter = theSelectedContentFilter;
         selectedSortFilter = theSelectedSortFilter;
 
+        updateSearchHint(theSelectedContentFilter);
+        if (searchControls != null && !TextUtils.isEmpty(searchString)) {
+            search(searchString);
+        }
+    }
+
+    private void updateSearchHint(final List<FilterItem> theSelectedContentFilter) {
+        if (searchControls == null) {
+            return;
+        }
         final StreamingService service = searchViewModel.getService();
         if (service != null) {
             final boolean isNotFiltered = theSelectedContentFilter.isEmpty()
                     || theSelectedContentFilter.get(0).getNameId()
                     .equals(LibraryStringIds.SEARCH_FILTERS_ALL);
             if (isNotFiltered) {
-                searchEditText.setHint(
+                searchControls.setHint(
                         getString(R.string.search_with_service_name,
                                 service.getServiceInfo().getName()));
             } else {
-                searchEditText.setHint(getString(R.string.search_with_service_name_and_filter,
+                searchControls.setHint(getString(R.string.search_with_service_name_and_filter,
                         service.getServiceInfo().getName(),
                         searchViewModel.getFilterTitle(theSelectedContentFilter.get(0),
                                 requireContext())));
             }
-        }
-
-        if (!TextUtils.isEmpty(searchString)) {
-            search(searchString);
         }
     }
 
@@ -1054,7 +862,10 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
     }
 
     private String getSearchEditString() {
-        return searchEditText.getText().toString();
+        if (searchDraft != null) {
+            return searchDraft;
+        }
+        return searchString == null ? "" : searchString;
     }
 
     private boolean isSearchEditBlank() {
@@ -1069,12 +880,9 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
         if (DEBUG) {
             Log.d(TAG, "handleSuggestions() called with: suggestions = [" + suggestions + "]");
         }
-        suggestionListAdapter.submitList(suggestions,
-                () -> {
-                    if (searchBinding != null) {
-                        searchBinding.suggestionsList.scrollToPosition(0);
-                    }
-                });
+        if (searchControls != null) {
+            searchControls.setSuggestions(suggestions);
+        }
 
         if (suggestionsPanelVisible && isErrorPanelVisible()) {
             hideLoading();
@@ -1097,12 +905,20 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
 
     @Override
     public void handleResult(@NonNull final SearchInfo result) {
-        final List<Throwable> exceptions = result.getErrors();
-        if (!exceptions.isEmpty()
-                && !(exceptions.size() == 1
-                && exceptions.get(0) instanceof SearchExtractor.NothingFoundException)) {
-            showSnackBarError(new ErrorInfo(result.getErrors(), UserAction.SEARCHED,
-                    searchString, serviceId, getOpenInBrowserUrlForErrors()));
+        final List<Throwable> failures = result.getErrors().stream()
+                .filter(error -> !(error instanceof SearchExtractor.NothingFoundException))
+                .collect(Collectors.toList());
+        if (!failures.isEmpty()) {
+            final ErrorInfo error = new ErrorInfo(failures, UserAction.SEARCHED,
+                    searchString, serviceId, getOpenInBrowserUrlForErrors());
+            if (infoListAdapter.getItemsList().isEmpty()
+                    && result.getRelatedItems().isEmpty()
+                    && !Page.isValid(result.getNextPage())) {
+                nextPage = null;
+                showError(error);
+                return;
+            }
+            showSnackBarError(error);
         }
 
         searchSuggestion = result.getSearchSuggestion();
@@ -1113,8 +929,7 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
 
         // List<MetaInfo> cannot be bundled without creating some containers
         metaInfo = result.getMetaInfo().toArray(new MetaInfo[0]);
-        showMetaInfoInTextView(result.getMetaInfo(), searchBinding.searchMetaInfoTextView,
-                searchBinding.searchMetaInfoSeparator, disposables);
+        searchControls.setMetaInfo(metaInfo);
 
         handleSearchSuggestion();
 
@@ -1124,7 +939,7 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
         if (infoListAdapter.getItemsList().isEmpty()) {
             if (!result.getRelatedItems().isEmpty()) {
                 infoListAdapter.addInfoItemList(result.getRelatedItems());
-            } else {
+            } else if (!hasMoreItems()) {
                 infoListAdapter.clearStreamItemList();
                 showEmptyState();
                 return;
@@ -1135,34 +950,7 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
     }
 
     private void handleSearchSuggestion() {
-        if (TextUtils.isEmpty(searchSuggestion)) {
-            searchBinding.correctSuggestion.setVisibility(View.GONE);
-        } else {
-            final String helperText = getString(isCorrectedSearch
-                    ? R.string.search_showing_result_for
-                    : R.string.did_you_mean);
-
-            final String highlightedSearchSuggestion =
-                    "<b><i>" + Html.escapeHtml(searchSuggestion) + "</i></b>";
-            final String text = String.format(helperText, highlightedSearchSuggestion);
-            searchBinding.correctSuggestion.setText(Html.fromHtml(text,
-                    Html.FROM_HTML_MODE_LEGACY));
-
-            searchBinding.correctSuggestion.setOnClickListener(v -> {
-                searchBinding.correctSuggestion.setVisibility(View.GONE);
-                search(searchSuggestion);
-                searchEditText.setText(searchSuggestion);
-            });
-
-            searchBinding.correctSuggestion.setOnLongClickListener(v -> {
-                searchEditText.setText(searchSuggestion);
-                searchEditText.setSelection(searchSuggestion.length());
-                showKeyboardSearch();
-                return true;
-            });
-
-            searchBinding.correctSuggestion.setVisibility(View.VISIBLE);
-        }
+        searchControls.setCorrection(searchSuggestion, isCorrectedSearch);
     }
 
     @Override
@@ -1189,6 +977,10 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
         // still holds the correct value during the error handling
         nextPage = result.getNextPage();
         super.handleNextItems(result);
+        if (!hasMoreItems() && infoListAdapter.getItemsList().isEmpty()
+                && result.getErrors().isEmpty()) {
+            showEmptyState();
+        }
     }
 
     @Override
@@ -1198,49 +990,11 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
         hideKeyboardSearch();
     }
 
-    /*//////////////////////////////////////////////////////////////////////////
-    // Suggestion item touch helper
-    //////////////////////////////////////////////////////////////////////////*/
-
-    public int getSuggestionMovementFlags(@NonNull final RecyclerView.ViewHolder viewHolder) {
-        final int position = viewHolder.getBindingAdapterPosition();
-        if (position == RecyclerView.NO_POSITION) {
-            return 0;
-        }
-
-        final SuggestionItem item = suggestionListAdapter.getCurrentList().get(position);
-        return item.fromHistory ? makeMovementFlags(0,
-                ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT) : 0;
-    }
-
-    public void onSuggestionItemSwiped(@NonNull final RecyclerView.ViewHolder viewHolder) {
-        final int position = viewHolder.getBindingAdapterPosition();
-        final String query = suggestionListAdapter.getCurrentList().get(position).query;
-        final Disposable onDelete = historyRecordManager.deleteSearchHistory(query)
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(
-                        howManyDeleted -> suggestionPublisher
-                                .onNext(getSearchEditString()),
-                        throwable -> showSnackBarError(new ErrorInfo(throwable,
-                                UserAction.DELETE_FROM_HISTORY, "Deleting item failed")));
-        disposables.add(onDelete);
-    }
-
-    private void showSelectFiltersDialog() {
+    private void showPresetList() {
         final FragmentManager fragmentManager = getChildFragmentManager();
-        final DialogFragment searchFilterUiDialog;
-
-        final String searchUi = SettingsPreferences.get(App.getInstance())
-                .getString(getString(R.string.search_filter_ui_key),
-                        getString(R.string.search_filter_ui_value));
-        if (getString(R.string.search_filter_ui_option_menu_style_key).equals(searchUi)) {
-            searchFilterUiDialog = new SearchFilterOptionMenuAlikeDialogFragment();
-        } else if (getString(R.string.search_filter_ui_chip_dialog_key).equals(searchUi)) {
-            searchFilterUiDialog = new SearchFilterChipDialogFragment();
-        } else { // default dialog
-            searchFilterUiDialog = new SearchFilterDialogFragment();
+        if (fragmentManager.findFragmentByTag("fragment_search_presets") == null) {
+            new PresetListDialogFragment()
+                    .show(fragmentManager, "fragment_search_presets");
         }
-
-        searchFilterUiDialog.show(fragmentManager, "fragment_search");
     }
 }

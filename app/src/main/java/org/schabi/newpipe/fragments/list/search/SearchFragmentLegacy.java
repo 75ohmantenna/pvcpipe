@@ -57,6 +57,11 @@ public class SearchFragmentLegacy extends SearchFragment {
     }
 
     @Override
+    protected boolean showComposeFilters() {
+        return false;
+    }
+
+    @Override
     protected void createMenu(@NonNull final Menu menu,
                               @NonNull final MenuInflater inflater) {
         searchFilterUi.createSearchUI(menu);
@@ -71,7 +76,7 @@ public class SearchFragmentLegacy extends SearchFragment {
     protected void initViews(final View rootView,
                              final Bundle savedInstanceState) {
         super.initViews(rootView, savedInstanceState);
-        final Toolbar toolbar = (Toolbar) searchToolbarContainer.getParent();
+        final Toolbar toolbar = activity.findViewById(R.id.toolbar);
         toolbar.setOverflowIcon(ContextCompat.getDrawable(requireContext(),
                 R.drawable.ic_sort));
     }
