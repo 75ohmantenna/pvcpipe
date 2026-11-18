@@ -62,6 +62,7 @@ public final class StateSaver {
                 return thread;
             });
     private static final String TAG = "StateSaver";
+    private static final ThreadLocal<Boolean> HANDING_OFF_FRAGMENT_STATE = new ThreadLocal<>();
     private static final String CACHE_DIR_NAME = "state_cache";
     private static String cacheDirPath;
 
@@ -303,12 +304,28 @@ public final class StateSaver {
     }
 
     /**
+     * Keeps legacy state files alive while FragmentManager swaps their owning instances.
+     * @param transfer the synchronous transfer of ownership to the restored fragments
+     */
+    public static void transferFragmentState(final Runnable transfer) {
+        HANDING_OFF_FRAGMENT_STATE.set(true);
+        try {
+            transfer.run();
+        } finally {
+            HANDING_OFF_FRAGMENT_STATE.remove();
+        }
+    }
+
+    /**
      * Schedule deletion of the cache file contained in the savedState.
      * Also remove any possible-existing value in the memory-cache.
      *
      * @param savedState the saved state to delete
      */
     public static void onDestroy(final SavedState savedState) {
+        if (Boolean.TRUE.equals(HANDING_OFF_FRAGMENT_STATE.get())) {
+            return;
+        }
         if (MainActivity.DEBUG) {
             Log.d(TAG, "onDestroy() called with: savedState = [" + savedState + "]");
         }

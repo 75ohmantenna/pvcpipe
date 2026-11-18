@@ -23,11 +23,10 @@ import org.schabi.newpipe.fragments.list.channel.ChannelFragment;
 import org.schabi.newpipe.fragments.list.kiosk.DefaultKioskFragment;
 import org.schabi.newpipe.fragments.list.kiosk.KioskFragment;
 import org.schabi.newpipe.fragments.list.playlist.PlaylistFragment;
-import org.schabi.newpipe.local.bookmark.BookmarkFragment;
 import org.schabi.newpipe.local.feed.FeedFragment;
-import org.schabi.newpipe.local.history.StatisticsPlaylistFragment;
-import org.schabi.newpipe.local.playlist.LocalPlaylistFragment;
+import org.schabi.newpipe.local.library.LibraryFragment;
 import org.schabi.newpipe.local.subscription.SubscriptionFragment;
+import org.schabi.newpipe.navigation.UnavailableServiceFragment;
 import org.schabi.newpipe.util.KioskTranslator;
 import org.schabi.newpipe.util.ServiceHelper;
 
@@ -278,8 +277,8 @@ public abstract class Tab {
         }
 
         @Override
-        public BookmarkFragment getFragment(final Context context) {
-            return new BookmarkFragment();
+        public LibraryFragment getFragment(final Context context) {
+            return new LibraryFragment();
         }
     }
 
@@ -303,8 +302,8 @@ public abstract class Tab {
         }
 
         @Override
-        public StatisticsPlaylistFragment getFragment(final Context context) {
-            return new StatisticsPlaylistFragment();
+        public LibraryFragment getFragment(final Context context) {
+            return LibraryFragment.forHistory();
         }
     }
 
@@ -351,7 +350,10 @@ public abstract class Tab {
         }
 
         @Override
-        public KioskFragment getFragment(final Context context) throws ExtractionException {
+        public Fragment getFragment(final Context context) throws ExtractionException {
+            if (!ServiceHelper.hasService(kioskServiceId)) {
+                return UnavailableServiceFragment.forService(kioskServiceId);
+            }
             return KioskFragment.getInstance(kioskServiceId, kioskId);
         }
 
@@ -433,7 +435,10 @@ public abstract class Tab {
         }
 
         @Override
-        public ChannelFragment getFragment(final Context context) {
+        public Fragment getFragment(final Context context) {
+            if (!ServiceHelper.hasService(channelServiceId)) {
+                return UnavailableServiceFragment.forService(channelServiceId);
+            }
             return ChannelFragment.getInstance(channelServiceId, channelUrl, channelName);
         }
 
@@ -577,8 +582,9 @@ public abstract class Tab {
         @Override
         public Fragment getFragment(final Context context) {
             if (playlistType == LocalItemType.PLAYLIST_LOCAL_ITEM) {
-                return LocalPlaylistFragment.getInstance(playlistId, playlistName);
-
+                return LibraryFragment.forPlaylist(playlistId, playlistName);
+            } else if (!ServiceHelper.hasService(playlistServiceId)) {
+                return UnavailableServiceFragment.forService(playlistServiceId);
             } else { // playlistType == LocalItemType.PLAYLIST_REMOTE_ITEM
                 return PlaylistFragment.getInstance(playlistServiceId, playlistUrl, playlistName);
             }
@@ -598,7 +604,7 @@ public abstract class Tab {
             playlistServiceId = jsonObject.getInt(JSON_PLAYLIST_SERVICE_ID_KEY, -1);
             playlistUrl = jsonObject.getString(JSON_PLAYLIST_URL_KEY, NO_URL);
             playlistName = jsonObject.getString(JSON_PLAYLIST_NAME_KEY, NO_NAME);
-            playlistId = jsonObject.getInt(JSON_PLAYLIST_ID_KEY, -1);
+            playlistId = jsonObject.getLong(JSON_PLAYLIST_ID_KEY, -1);
             playlistType = LocalItemType.valueOf(
                     jsonObject.getString(JSON_PLAYLIST_TYPE_KEY,
                             LocalItemType.PLAYLIST_LOCAL_ITEM.toString())

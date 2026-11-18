@@ -26,6 +26,8 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.KeyEvent;
@@ -40,27 +42,24 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.ActionBar;
-import androidx.appcompat.app.ActionBarDrawerToggle;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.compose.ui.platform.ComposeView;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
-import androidx.core.view.GravityCompat;
+import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
-import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentContainerView;
 import androidx.fragment.app.FragmentManager;
 
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 
+import org.schabi.newpipe.database.feed.model.FeedGroupEntity;
 import org.schabi.newpipe.databinding.ActivityMainBinding;
-import org.schabi.newpipe.databinding.DrawerHeaderBinding;
-import org.schabi.newpipe.databinding.DrawerLayoutBinding;
 import org.schabi.newpipe.databinding.ToolbarLayoutBinding;
 import org.schabi.newpipe.error.ErrorUtil;
-import org.schabi.newpipe.extractor.NewPipe;
 import org.schabi.newpipe.extractor.StreamingService;
 import org.schabi.newpipe.extractor.comments.CommentsInfoItem;
 import org.schabi.newpipe.fragments.BackPressable;
@@ -69,10 +68,17 @@ import org.schabi.newpipe.fragments.detail.VideoDetailFragment;
 import org.schabi.newpipe.fragments.list.comments.CommentRepliesFragment;
 import org.schabi.newpipe.fragments.list.search.SearchFragment;
 import org.schabi.newpipe.local.feed.notifications.NotificationWorker;
+import org.schabi.newpipe.navigation.BrowseDestination;
+import org.schabi.newpipe.navigation.BrowseHingeLayout;
+import org.schabi.newpipe.navigation.BrowseIntents;
+import org.schabi.newpipe.navigation.BrowseNavigationHost;
+import org.schabi.newpipe.navigation.BrowseShell;
+import org.schabi.newpipe.navigation.BrowseShortcuts;
 import org.schabi.newpipe.player.Player;
 import org.schabi.newpipe.player.event.OnKeyDownListener;
 import org.schabi.newpipe.player.helper.PlayerHolder;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
+import org.schabi.newpipe.settings.SettingsPreferences;
 import org.schabi.newpipe.settings.migration.MigrationManager;
 import org.schabi.newpipe.util.Constants;
 import org.schabi.newpipe.util.DeviceUtils;
@@ -87,7 +93,10 @@ import org.schabi.newpipe.views.FocusOverlayView;
 import org.schabi.newpipe.views.StatusBarBackground;
 
 import java.util.Objects;
-import org.schabi.newpipe.settings.SettingsPreferences;
+
+import kotlinx.coroutines.flow.MutableStateFlow;
+import kotlinx.coroutines.flow.StateFlow;
+import kotlinx.coroutines.flow.StateFlowKt;
 
 public class MainActivity extends AppCompatActivity {
     private static final String TAG = "MainActivity";
@@ -95,25 +104,21 @@ public class MainActivity extends AppCompatActivity {
     public static final boolean DEBUG = !BuildConfig.BUILD_TYPE.equals("release");
 
     private ActivityMainBinding mainBinding;
-    private DrawerHeaderBinding drawerHeaderBinding;
-    private DrawerLayoutBinding drawerLayoutBinding;
     private ToolbarLayoutBinding toolbarLayoutBinding;
 
-    private ActionBarDrawerToggle toggle;
-
-    private boolean servicesShown = false;
+    private ComposeView browseToolbarActions;
+    private BrowseShell browseShell;
+    private boolean browsePlayerExpanded;
+    private Rect browseHinge;
+    private Insets browseViewportPadding = Insets.NONE;
+    private final MutableStateFlow<Rect> libraryHinge = StateFlowKt.MutableStateFlow(null);
 
     private BroadcastReceiver broadcastReceiver;
+    private Intent pendingBrowseIntent;
+    private BrowseNavigationHost browseNavigation;
+    private boolean browseResumed;
 
-    private static final int ITEM_ID_SUBSCRIPTIONS = -1;
-    private static final int ITEM_ID_FEED = -2;
-    private static final int ITEM_ID_BOOKMARKS = -3;
-    private static final int ITEM_ID_DOWNLOADS = -4;
-    private static final int ITEM_ID_HISTORY = -5;
-    private static final int ITEM_ID_SETTINGS = 0;
-    private static final int ITEM_ID_ABOUT = 2;
-
-    private static final int ORDER = 0;
+    private static final String PENDING_BROWSE_INTENT = "pending_browse_intent";
     public static final String KEY_IS_IN_BACKGROUND = "is_in_background";
 
     private SharedPreferences sharedPreferences;
@@ -137,7 +142,7 @@ public class MainActivity extends AppCompatActivity {
 
         Localization.migrateAppLanguageSettingIfNecessary(getApplicationContext());
         ThemeHelper.setDayNightMode(this);
-        ThemeHelper.setTheme(this, ServiceHelper.getSelectedServiceId(this));
+        ThemeHelper.setTheme(this);
 
         // Fixes text color turning black in dark/black mode:
         // https://github.com/TeamNewPipe/NewPipe/issues/12016
@@ -157,21 +162,26 @@ public class MainActivity extends AppCompatActivity {
         sharedPrefEditor = sharedPreferences.edit();
 
         mainBinding = ActivityMainBinding.inflate(getLayoutInflater());
-        drawerLayoutBinding = mainBinding.drawerLayout;
-        drawerHeaderBinding = DrawerHeaderBinding.bind(drawerLayoutBinding.navigation
-                .getHeaderView(0));
         toolbarLayoutBinding = mainBinding.toolbarLayout;
         setContentView(mainBinding.getRoot());
         StatusBarBackground.install(this);
-        applyWindowInsets();
-        getOnBackPressedDispatcher().addCallback(this, backCallback);
-
-        if (getSupportFragmentManager().getBackStackEntryCount() == 0) {
-            initFragments();
+        if (savedInstanceState != null) {
+            pendingBrowseIntent = savedInstanceState.getParcelable(
+                    PENDING_BROWSE_INTENT, Intent.class);
+        } else {
+            StateSaver.clearStateFiles();
+            pendingBrowseIntent = getIntent();
         }
 
         setSupportActionBar(toolbarLayoutBinding.toolbar);
-        setupDrawer();
+        browseNavigation = new BrowseNavigationHost(this, mainBinding.browseNavHost,
+                this::onBrowseDestinationChanged);
+        getOnBackPressedDispatcher().addCallback(this, backCallback);
+        setupBrowseNavigation();
+        applyWindowInsets();
+        if (savedInstanceState == null) {
+            BrowseShortcuts.publish(this);
+        }
         if (DeviceUtils.isTv(this)) {
             FocusOverlayView.setupFocusObserver(this);
         }
@@ -199,179 +209,142 @@ public class MainActivity extends AppCompatActivity {
         sharedPrefEditor.putBoolean(KEY_IS_IN_BACKGROUND, true).apply();
         Log.d(TAG, "App moved to background");
     }
-    private void setupDrawer() {
-        addDrawerMenu();
 
-        toggle = new ActionBarDrawerToggle(this, mainBinding.getRoot(),
-                toolbarLayoutBinding.toolbar, R.string.drawer_open, R.string.drawer_close);
-        toggle.syncState();
-        mainBinding.getRoot().addDrawerListener(toggle);
-        mainBinding.getRoot().addDrawerListener(new DrawerLayout.SimpleDrawerListener() {
-            private int lastService;
+    private void setupBrowseNavigation() {
+        browseToolbarActions = new ComposeView(toolbarLayoutBinding.toolbar.getContext());
+        browseToolbarActions.setId(R.id.browse_toolbar_actions);
+        browseShell = new BrowseShell(mainBinding.browseBar, mainBinding.browseRail,
+                browseToolbarActions, this::selectBrowseRoot, this::selectService,
+                () -> NavigationHelper.openSettings(this));
+        BottomSheetBehavior.from(mainBinding.fragmentPlayerHolder)
+                .addBottomSheetCallback(new BottomSheetBehavior.BottomSheetCallback() {
+                    @Override
+                    public void onStateChanged(@NonNull final View sheet, final int state) {
+                        if (state != BottomSheetBehavior.STATE_DRAGGING
+                                && state != BottomSheetBehavior.STATE_SETTLING) {
+                            browsePlayerExpanded = state != BottomSheetBehavior.STATE_COLLAPSED
+                                    && state != BottomSheetBehavior.STATE_HIDDEN;
+                            updateBrowseLayout();
+                        }
+                    }
 
-            @Override
-            public void onDrawerOpened(final View drawerView) {
-                lastService = ServiceHelper.getSelectedServiceId(MainActivity.this);
-            }
-
-            @Override
-            public void onDrawerClosed(final View drawerView) {
-                if (servicesShown) {
-                    toggleServices();
-                }
-                if (lastService != ServiceHelper.getSelectedServiceId(MainActivity.this)) {
-                    ActivityCompat.recreate(MainActivity.this);
-                }
-            }
+                    @Override
+                    public void onSlide(@NonNull final View sheet, final float offset) {
+                    }
+                });
+        mainBinding.getRoot().addOnLayoutChangeListener((view, left, top, right, bottom,
+                oldLeft, oldTop, oldRight, oldBottom) -> updateBrowseLayout());
+        mainBinding.fragmentPlayerHolder.addOnLayoutChangeListener((view, left, top,
+                right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> updateBrowseLayout());
+        BrowseHingeLayout.observe(this, bounds -> {
+            browseHinge = bounds;
+            updateBrowseLayout();
         });
-
-        drawerLayoutBinding.navigation.setNavigationItemSelectedListener(this::drawerItemSelected);
-        setupDrawerHeader();
+        browsePlayerExpanded = !bottomSheetHiddenOrCollapsed();
+        updateBrowseLayout();
+        updateBrowseSelection();
     }
 
-    /**
-     * Builds the service-independent drawer menu.
-     */
-    private void addDrawerMenu() {
-        //Tabs
-        drawerLayoutBinding.navigation.getMenu()
-                .add(R.id.menu_tabs_group, ITEM_ID_SUBSCRIPTIONS, ORDER,
-                        R.string.tab_subscriptions)
-                .setIcon(R.drawable.ic_tv);
-        drawerLayoutBinding.navigation.getMenu()
-                .add(R.id.menu_tabs_group, ITEM_ID_FEED, ORDER, R.string.fragment_feed_title)
-                .setIcon(R.drawable.ic_subscriptions);
-        drawerLayoutBinding.navigation.getMenu()
-                .add(R.id.menu_tabs_group, ITEM_ID_BOOKMARKS, ORDER, R.string.tab_bookmarks)
-                .setIcon(R.drawable.ic_bookmark);
-        drawerLayoutBinding.navigation.getMenu()
-                .add(R.id.menu_tabs_group, ITEM_ID_DOWNLOADS, ORDER, R.string.downloads)
-                .setIcon(R.drawable.ic_file_download);
-        drawerLayoutBinding.navigation.getMenu()
-                .add(R.id.menu_tabs_group, ITEM_ID_HISTORY, ORDER, R.string.action_history)
-                .setIcon(R.drawable.ic_history);
-
-        //Settings and About
-        drawerLayoutBinding.navigation.getMenu()
-                .add(R.id.menu_options_about_group, ITEM_ID_SETTINGS, ORDER, R.string.settings)
-                .setIcon(R.drawable.ic_settings);
-        drawerLayoutBinding.navigation.getMenu()
-                .add(R.id.menu_options_about_group, ITEM_ID_ABOUT, ORDER, R.string.tab_about)
-                .setIcon(R.drawable.ic_info_outline);
+    private void updateBrowseLayout() {
+        final WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(mainBinding.getRoot());
+        updateBrowseLayout(insets);
     }
 
-    private boolean drawerItemSelected(final MenuItem item) {
-        final int groupId = item.getGroupId();
-        if (groupId == R.id.menu_services_group) {
-            changeService(item);
-        } else if (groupId == R.id.menu_tabs_group) {
-            tabSelected(item);
-        } else if (groupId == R.id.menu_options_about_group) {
-            optionsAboutSelected(item);
+    private void updateBrowseLayout(@Nullable final WindowInsetsCompat insets) {
+        final float density = getResources().getDisplayMetrics().density;
+        final Configuration configuration = getResources().getConfiguration();
+        final View root = mainBinding.getRoot();
+        final int width = root.getWidth();
+        final int height = root.getHeight();
+        final int safeTypes = WindowInsetsCompat.Type.systemBars()
+                | WindowInsetsCompat.Type.displayCutout();
+        final Insets bars = insets == null ? Insets.NONE : insets.getInsets(safeTypes);
+        final Insets stableBars = insets == null ? Insets.NONE
+                : insets.getInsetsIgnoringVisibility(safeTypes);
+        final Rect splitHinge = findLibraryHinge(
+                root, stableBars, density, configuration.fontScale);
+        final boolean splitChanged = !Objects.equals(libraryHinge.getValue(), splitHinge);
+        libraryHinge.setValue(splitHinge);
+        final Insets padding = browsePlayerExpanded || splitHinge != null ? Insets.NONE
+                : BrowseHingeLayout.viewportPadding(root, browseHinge, stableBars);
+        final boolean viewportChanged = !browseViewportPadding.equals(padding);
+        if (viewportChanged) {
+            browseViewportPadding = padding;
+            root.setPadding(padding.left, padding.top, padding.right, padding.bottom);
+        }
+        final Insets available = Insets.max(bars, padding);
+        final float widthDp = width > 0 ? (width - available.left - available.right) / density
+                : configuration.screenWidthDp;
+        final float heightDp = height > 0 ? (height - available.top - available.bottom) / density
+                : configuration.screenHeightDp;
+        final boolean keyboard = insets != null && insets.isVisible(WindowInsetsCompat.Type.ime());
+        final boolean shellChanged =
+                browseShell.updateLayout(widthDp, heightDp, browsePlayerExpanded, keyboard);
+        if (viewportChanged || shellChanged || splitChanged) {
+            ViewCompat.requestApplyInsets(root);
+        }
+    }
+
+    @Nullable
+    private Rect findLibraryHinge(final View root, final Insets bars, final float density,
+                                  final float fontScale) {
+        if (browseHinge == null || browsePlayerExpanded || fontScale >= 1.75f
+                || browseNavigation.getCurrentDestination() != BrowseDestination.Library.INSTANCE
+                || (root.getHeight() - bars.top - bars.bottom) / density < 360) {
+            return null;
+        }
+        final int playerState = BottomSheetBehavior.from(mainBinding.fragmentPlayerHolder)
+                .getState();
+        if (playerState != BottomSheetBehavior.STATE_HIDDEN
+                && mainBinding.fragmentPlayerHolder.getChildCount() != 0) {
+            return null;
+        }
+        return BrowseHingeLayout.libraryHinge(root, browseHinge, bars, density,
+                Math.round(96 * density));
+    }
+
+    @NonNull
+    public StateFlow<Rect> getLibraryHinge() {
+        return libraryHinge;
+    }
+
+    @NonNull
+    public BrowseNavigationHost getBrowseNavigation() {
+        return browseNavigation;
+    }
+
+    private void selectBrowseRoot(final int item) {
+        if (getSupportFragmentManager().isStateSaved()) {
+            return;
+        }
+        final BrowseDestination destination;
+        if (item == R.id.browse_home) {
+            destination = BrowseDestination.Home.INSTANCE;
+        } else if (item == R.id.browse_feed) {
+            destination = new BrowseDestination.Feed(FeedGroupEntity.GROUP_ALL_ID, null);
+        } else if (item == R.id.browse_library) {
+            destination = BrowseDestination.Library.INSTANCE;
+        } else if (item == R.id.browse_search) {
+            destination = new BrowseDestination.Search(
+                    ServiceHelper.getSelectedServiceId(this), "");
         } else {
-            return false;
+            return;
         }
-
-        mainBinding.getRoot().closeDrawers();
-        return true;
+        browseNavigation.selectRoot(destination);
     }
 
-    private void changeService(final MenuItem item) {
-        setServiceItemChecked(false);
-        ServiceHelper.setSelectedServiceId(this, item.getItemId());
-        setServiceItemChecked(true);
+    private void onBrowseDestinationChanged() {
+        updateBrowseSelection();
+        updateBrowseLayout();
+        consumePendingBrowseIntent();
     }
 
-    /**
-     * Checks or unchecks the drawer item of the selected service. Service ids are not contiguous,
-     * so the item is looked up by id and not by position.
-     *
-     * @param checked whether the selected service's item should be checked
-     */
-    private void setServiceItemChecked(final boolean checked) {
-        final MenuItem selected = drawerLayoutBinding.navigation.getMenu()
-                .findItem(ServiceHelper.getSelectedServiceId(this));
-        if (selected != null) {
-            selected.setChecked(checked);
+    private void updateBrowseSelection() {
+        if (browseNavigation == null) {
+            return;
         }
-    }
-
-    private void tabSelected(final MenuItem item) {
-        switch (item.getItemId()) {
-            case ITEM_ID_SUBSCRIPTIONS:
-                NavigationHelper.openSubscriptionFragment(getSupportFragmentManager());
-                break;
-            case ITEM_ID_FEED:
-                NavigationHelper.openFeedFragment(getSupportFragmentManager());
-                break;
-            case ITEM_ID_BOOKMARKS:
-                NavigationHelper.openBookmarksFragment(getSupportFragmentManager());
-                break;
-            case ITEM_ID_DOWNLOADS:
-                NavigationHelper.openDownloads(this);
-                break;
-            case ITEM_ID_HISTORY:
-                NavigationHelper.openStatisticFragment(getSupportFragmentManager());
-                break;
-        }
-    }
-
-    private void optionsAboutSelected(final MenuItem item) {
-        switch (item.getItemId()) {
-            case ITEM_ID_SETTINGS:
-                NavigationHelper.openSettings(this);
-                break;
-            case ITEM_ID_ABOUT:
-                NavigationHelper.openAbout(this);
-                break;
-        }
-    }
-
-    private void setupDrawerHeader() {
-        drawerHeaderBinding.drawerHeaderActionButton.setOnClickListener(view -> toggleServices());
-
-        // If the current app name is bigger than the default "NewPipe" (7 chars),
-        // let the text view grow a little more as well.
-        if (getString(R.string.app_name).length() > "NewPipe".length()) {
-            final ViewGroup.LayoutParams layoutParams =
-                    drawerHeaderBinding.drawerHeaderNewpipeTitle.getLayoutParams();
-            layoutParams.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-            drawerHeaderBinding.drawerHeaderNewpipeTitle.setLayoutParams(layoutParams);
-            drawerHeaderBinding.drawerHeaderNewpipeTitle.setMaxLines(2);
-            drawerHeaderBinding.drawerHeaderNewpipeTitle.setMinWidth(getResources()
-                    .getDimensionPixelSize(R.dimen.drawer_header_newpipe_title_default_width));
-            drawerHeaderBinding.drawerHeaderNewpipeTitle.setMaxWidth(getResources()
-                    .getDimensionPixelSize(R.dimen.drawer_header_newpipe_title_max_width));
-        }
-    }
-
-    private void toggleServices() {
-        servicesShown = !servicesShown;
-
-        drawerLayoutBinding.navigation.getMenu().removeGroup(R.id.menu_services_group);
-        drawerLayoutBinding.navigation.getMenu().removeGroup(R.id.menu_tabs_group);
-        drawerLayoutBinding.navigation.getMenu().removeGroup(R.id.menu_options_about_group);
-
-        // Show up or down arrow
-        drawerHeaderBinding.drawerArrow.setImageResource(
-                servicesShown ? R.drawable.ic_arrow_drop_up : R.drawable.ic_arrow_drop_down);
-
-        if (servicesShown) {
-            showServices();
-        } else {
-            addDrawerMenu();
-        }
-    }
-
-    private void showServices() {
-        for (final StreamingService s : NewPipe.getServices()) {
-            final String title = s.getServiceInfo().getName();
-
-            drawerLayoutBinding.navigation.getMenu()
-                    .add(R.id.menu_services_group, s.getServiceId(), ORDER, title)
-                    .setIcon(ServiceHelper.getIcon(s.getServiceId()));
-        }
-        setServiceItemChecked(true);
+        browseShell.updateSelection(browseNavigation.getSelectedRoot());
+        updateToolbarNavigation();
     }
 
     @Override
@@ -391,25 +364,6 @@ public class MainActivity extends AppCompatActivity {
         Localization.initPrettyTime(Localization.resolvePrettyTime());
         super.onResume();
 
-        // Close drawer on return, and don't show animation,
-        // so it looks like the drawer isn't open when the user returns to MainActivity
-        mainBinding.getRoot().closeDrawer(GravityCompat.START, false);
-        try {
-            final int selectedServiceId = ServiceHelper.getSelectedServiceId(this);
-            final String selectedServiceName = NewPipe.getService(selectedServiceId)
-                    .getServiceInfo().getName();
-            drawerHeaderBinding.drawerHeaderServiceView.setText(selectedServiceName);
-            drawerHeaderBinding.drawerHeaderServiceIcon.setImageResource(ServiceHelper
-                    .getIcon(selectedServiceId));
-
-            drawerHeaderBinding.drawerHeaderServiceView.post(() -> drawerHeaderBinding
-                    .drawerHeaderServiceView.setSelected(true));
-            drawerHeaderBinding.drawerHeaderActionButton.setContentDescription(
-                    getString(R.string.drawer_header_description) + selectedServiceName);
-        } catch (final Exception e) {
-            ErrorUtil.showUiErrorSnackbar(this, "Setting up service toggle", e);
-        }
-
         if (sharedPreferences.getBoolean(Constants.KEY_THEME_CHANGE, false)) {
             if (DEBUG) {
                 Log.d(TAG, "Theme has changed, recreating activity...");
@@ -425,31 +379,49 @@ public class MainActivity extends AppCompatActivity {
             sharedPrefEditor.putBoolean(Constants.KEY_MAIN_PAGE_CHANGE, false).apply();
             NavigationHelper.openMainActivity(this);
         }
-
-        final boolean isHistoryEnabled = sharedPreferences.getBoolean(
-                getString(R.string.enable_watch_history_key), true);
-        drawerLayoutBinding.navigation.getMenu().findItem(ITEM_ID_HISTORY)
-                .setVisible(isHistoryEnabled);
     }
 
     @Override
     protected void onNewIntent(final Intent intent) {
-        if (DEBUG) {
-            Log.d(TAG, "onNewIntent() called with: intent = [" + intent + "]");
-        }
-        if (intent != null) {
-            // Return if launched from a launcher (e.g. Nova Launcher, Pixel Launcher ...)
-            // to not destroy the already created backstack
-            final String action = intent.getAction();
-            if ((action != null && action.equals(Intent.ACTION_MAIN))
-                    && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
-                return;
-            }
-        }
-
         super.onNewIntent(intent);
+        if (intent == null || Intent.ACTION_MAIN.equals(intent.getAction())
+                && (intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+                        || intent.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER))) {
+            return;
+        }
         setIntent(intent);
+        pendingBrowseIntent = intent;
+        consumePendingBrowseIntent();
+    }
+
+    @Override
+    protected void onPostResume() {
+        super.onPostResume();
+        browseResumed = true;
+        consumePendingBrowseIntent();
+    }
+
+    @Override
+    protected void onPause() {
+        browseResumed = false;
+        super.onPause();
+    }
+
+    private void consumePendingBrowseIntent() {
+        final FragmentManager manager = getSupportFragmentManager();
+        if (!browseResumed || pendingBrowseIntent == null || manager.isStateSaved()
+                || manager.findFragmentById(R.id.fragment_holder) == null) {
+            return;
+        }
+        final Intent intent = pendingBrowseIntent;
+        pendingBrowseIntent = null;
         handleIntent(intent);
+    }
+
+    @Override
+    protected void onSaveInstanceState(@NonNull final Bundle state) {
+        state.putParcelable(PENDING_BROWSE_INTENT, pendingBrowseIntent);
+        super.onSaveInstanceState(state);
     }
 
     @Override
@@ -469,11 +441,6 @@ public class MainActivity extends AppCompatActivity {
     private void handleBackPressed() {
         if (DEBUG) {
             Log.d(TAG, "onBackPressed() called");
-        }
-
-        if (mainBinding.getRoot().isDrawerOpen(drawerLayoutBinding.navigation)) {
-            mainBinding.getRoot().closeDrawers();
-            return;
         }
 
         // In case bottomSheet is not visible on the screen or collapsed we can assume that the user
@@ -511,15 +478,8 @@ public class MainActivity extends AppCompatActivity {
             }
         }
 
-        if (getSupportFragmentManager().getBackStackEntryCount() == 1) {
+        if (!browseNavigation.popBackStack()) {
             finish();
-        } else {
-            backCallback.setEnabled(false);
-            try {
-                getOnBackPressedDispatcher().onBackPressed();
-            } finally {
-                backCallback.setEnabled(true);
-            }
         }
     }
 
@@ -572,52 +532,39 @@ public class MainActivity extends AppCompatActivity {
             // and no other CommentRepliesFragments are on top of the back stack
             // to show the top level comments again.
             openDetailFragmentFromCommentReplies(fm, true);
-        } else if (!NavigationHelper.tryGotoSearchFragment(fm)) {
-            // If search fragment wasn't found in the backstack go to the main fragment
-            NavigationHelper.gotoMainFragment(fm);
+        } else if (fragment instanceof SearchFragment || !browseNavigation.popToSearch()) {
+            browseNavigation.popBackStack();
         }
     }
 
-    /*//////////////////////////////////////////////////////////////////////////
-    // Menu
-    //////////////////////////////////////////////////////////////////////////*/
+    private void selectService(final int serviceId) {
+        ServiceHelper.setSelectedServiceId(this, serviceId);
+        ActivityCompat.recreate(this);
+    }
 
     @Override
     public boolean onCreateOptionsMenu(final Menu menu) {
-        if (DEBUG) {
-            Log.d(TAG, "onCreateOptionsMenu() called with: menu = [" + menu + "]");
-        }
         super.onCreateOptionsMenu(menu);
-
-        final Fragment fragment =
-                getSupportFragmentManager().findFragmentById(R.id.fragment_holder);
-        if (!(fragment instanceof SearchFragment)) {
-            toolbarLayoutBinding.toolbarSearchContainer.getRoot().setVisibility(View.GONE);
-        }
-
-        final ActionBar actionBar = getSupportActionBar();
-        if (actionBar != null) {
-            actionBar.setDisplayHomeAsUpEnabled(false);
-        }
-
-        updateDrawerNavigation();
-
+        menu.add(Menu.NONE, R.id.browse_toolbar_actions, Menu.NONE, R.string.settings)
+                .setActionView(browseToolbarActions)
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        menu.add(Menu.NONE, R.id.browse_downloads, Menu.NONE, R.string.downloads);
+        menu.add(Menu.NONE, R.id.browse_about, Menu.NONE, R.string.tab_about);
+        toolbarLayoutBinding.toolbarSearchContainer.getRoot().setVisibility(View.GONE);
+        updateToolbarNavigation();
         return true;
     }
 
     @Override
-    public boolean onPrepareOptionsMenu(final Menu menu) {
-        final boolean prepared = super.onPrepareOptionsMenu(menu);
-        updateDrawerNavigation();
-        return prepared;
-    }
-
-    @Override
     public boolean onOptionsItemSelected(@NonNull final MenuItem item) {
-        if (DEBUG) {
-            Log.d(TAG, "onOptionsItemSelected() called with: item = [" + item + "]");
+        if (item.getItemId() == R.id.browse_downloads) {
+            NavigationHelper.openDownloads(this);
+            return true;
         }
-
+        if (item.getItemId() == R.id.browse_about) {
+            NavigationHelper.openAbout(this);
+            return true;
+        }
         if (item.getItemId() == android.R.id.home) {
             onHomeButtonPressed();
             return true;
@@ -625,112 +572,41 @@ public class MainActivity extends AppCompatActivity {
         return super.onOptionsItemSelected(item);
     }
 
-    /*//////////////////////////////////////////////////////////////////////////
-    // Init
-    //////////////////////////////////////////////////////////////////////////*/
-
-    private void initFragments() {
-        if (DEBUG) {
-            Log.d(TAG, "initFragments() called");
-        }
-        StateSaver.clearStateFiles();
-        if (getIntent() != null && getIntent().hasExtra(Constants.KEY_LINK_TYPE)) {
-            // When user watch a video inside popup and then tries to open the video in main player
-            // while the app is closed he will see a blank fragment on place of kiosk.
-            // Let's open it first
-            if (getSupportFragmentManager().getBackStackEntryCount() == 0) {
-                NavigationHelper.openMainFragment(getSupportFragmentManager());
-            }
-
-            handleIntent(getIntent());
-        } else {
-            NavigationHelper.gotoMainFragment(getSupportFragmentManager());
-        }
-    }
-
-    /*//////////////////////////////////////////////////////////////////////////
-    // Utils
-    //////////////////////////////////////////////////////////////////////////*/
-
-    private void updateDrawerNavigation() {
-        if (getSupportActionBar() == null) {
+    private void updateToolbarNavigation() {
+        final ActionBar actionBar = getSupportActionBar();
+        if (actionBar == null) {
             return;
         }
 
         final Fragment fragment = getSupportFragmentManager()
                 .findFragmentById(R.id.fragment_holder);
-        if (fragment instanceof MainFragment) {
-            getSupportActionBar().setDisplayHomeAsUpEnabled(false);
-            if (toggle != null) {
-                toggle.setDrawerIndicatorEnabled(true);
-                toggle.syncState();
-                toolbarLayoutBinding.toolbar.setNavigationOnClickListener(v -> mainBinding.getRoot()
-                        .open());
-                mainBinding.getRoot().setDrawerLockMode(DrawerLayout.LOCK_MODE_UNDEFINED);
-            }
+        if (fragment == null || fragment instanceof MainFragment) {
+            actionBar.setDisplayHomeAsUpEnabled(false);
+            toolbarLayoutBinding.toolbar.setNavigationOnClickListener(null);
         } else {
-            mainBinding.getRoot().setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED);
-            ToolbarNavigationHelper.configureUpNavigation(toggle, getSupportActionBar(),
+            ToolbarNavigationHelper.configureUpNavigation(null, actionBar,
                     toolbarLayoutBinding.toolbar, v -> onHomeButtonPressed());
         }
     }
 
     private void handleIntent(final Intent intent) {
         try {
-            if (DEBUG) {
-                Log.d(TAG, "handleIntent() called with: intent = [" + intent + "]");
-            }
-
-            if (intent.hasExtra(Constants.KEY_LINK_TYPE)) {
-                final String url = intent.getStringExtra(Constants.KEY_URL);
-                final int serviceId = intent.getIntExtra(Constants.KEY_SERVICE_ID, 0);
-                String title = intent.getStringExtra(Constants.KEY_TITLE);
-                if (title == null) {
-                    title = "";
-                }
-
-                final StreamingService.LinkType linkType = ((StreamingService.LinkType) intent
-                        .getSerializableExtra(Constants.KEY_LINK_TYPE));
-                assert linkType != null;
-                switch (linkType) {
-                    case STREAM:
-                        final String intentCacheKey = intent.getStringExtra(
-                                Player.PLAY_QUEUE_KEY);
-                        final PlayQueue playQueue = intentCacheKey != null
-                                ? SerializedCache.getInstance()
-                                .take(intentCacheKey, PlayQueue.class)
-                                : null;
-
-                        final boolean switchingPlayers = intent.getBooleanExtra(
-                                VideoDetailFragment.KEY_SWITCHING_PLAYERS, false);
-                        NavigationHelper.openVideoDetailFragment(
-                                getApplicationContext(), getSupportFragmentManager(),
-                                serviceId, url, title, playQueue, switchingPlayers);
-                        break;
-                    case CHANNEL:
-                        NavigationHelper.openChannelFragment(getSupportFragmentManager(),
-                                serviceId, url, title);
-                        break;
-                    case PLAYLIST:
-                        NavigationHelper.openPlaylistFragment(getSupportFragmentManager(),
-                                serviceId, url, title);
-                        break;
-                }
-            } else if (intent.hasExtra(Constants.KEY_OPEN_SEARCH)) {
-                String searchString = intent.getStringExtra(Constants.KEY_SEARCH_STRING);
-                if (searchString == null) {
-                    searchString = "";
-                }
-                // other apps can reach this through the share target, with any id they like
-                final int serviceId = ServiceHelper.existingOrSelected(this,
-                        intent.getIntExtra(Constants.KEY_SERVICE_ID, 0));
-                NavigationHelper.openSearchFragment(
-                        getSupportFragmentManager(),
-                        serviceId,
-                        searchString);
-
+            final BrowseDestination destination = BrowseIntents.decode(this, intent);
+            if (destination instanceof BrowseDestination.Stream stream) {
+                final String cacheKey = intent.getStringExtra(Player.PLAY_QUEUE_KEY);
+                final PlayQueue queue = cacheKey == null ? null
+                        : SerializedCache.getInstance().take(cacheKey, PlayQueue.class);
+                NavigationHelper.openVideoDetailFragment(getApplicationContext(),
+                        getSupportFragmentManager(), stream.getServiceId(), stream.getUrl(),
+                        stream.getTitle(), queue, intent.getBooleanExtra(
+                                VideoDetailFragment.KEY_SWITCHING_PLAYERS, false));
+            } else if (destination instanceof BrowseDestination.Downloads) {
+                browseNavigation.selectRoot(BrowseDestination.Library.INSTANCE);
+                NavigationHelper.openDownloads(this);
+            } else if (destination instanceof BrowseDestination.Home) {
+                browseNavigation.selectRoot(destination);
             } else {
-                NavigationHelper.gotoMainFragment(getSupportFragmentManager());
+                browseNavigation.navigate(destination);
             }
         } catch (final Exception e) {
             ErrorUtil.showUiErrorSnackbar(this, "Handling intent", e);
@@ -749,8 +625,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void openMiniPlayerUponPlayerStarted() {
-        if (getIntent().getSerializableExtra(Constants.KEY_LINK_TYPE)
-                == StreamingService.LinkType.STREAM) {
+        if (getIntent().getSerializableExtra(Constants.KEY_LINK_TYPE,
+                StreamingService.LinkType.class) == StreamingService.LinkType.STREAM) {
             // handleIntent() already takes care of opening video detail fragment
             // due to an intent containing a STREAM link
             return;
@@ -791,29 +667,12 @@ public class MainActivity extends AppCompatActivity {
             final boolean popBackStack
     ) {
         // obtain the name of the fragment under the replies fragment that's going to be popped
-        @Nullable final String fragmentUnderEntryName;
-        if (fm.getBackStackEntryCount() < 2) {
-            fragmentUnderEntryName = null;
-        } else {
-            fragmentUnderEntryName = fm.getBackStackEntryAt(fm.getBackStackEntryCount() - 2)
-                    .getName();
-        }
-
-        // the root comment is the comment for which the user opened the replies page
-        @Nullable final CommentRepliesFragment repliesFragment =
-                (CommentRepliesFragment) fm.findFragmentByTag(CommentRepliesFragment.TAG);
-        @Nullable final CommentsInfoItem rootComment =
-                repliesFragment == null ? null : repliesFragment.getCommentsInfoItem();
-
-        // sometimes this function pops the backstack, other times it's handled by the system
+        final Fragment visibleFragment = fm.findFragmentById(R.id.fragment_holder);
+        final CommentsInfoItem rootComment =
+                visibleFragment instanceof CommentRepliesFragment replies
+                        ? replies.getCommentsInfoItem() : null;
         if (popBackStack) {
-            fm.popBackStackImmediate();
-        }
-
-        // only expand the bottom sheet back if there are no more nested comment replies fragments
-        // stacked under the one that is currently being popped
-        if (CommentRepliesFragment.TAG.equals(fragmentUnderEntryName)) {
-            return;
+            browseNavigation.popBackStack();
         }
 
         final BottomSheetBehavior<FragmentContainerView> behavior = BottomSheetBehavior
@@ -857,6 +716,25 @@ public class MainActivity extends AppCompatActivity {
                 || sheetState == BottomSheetBehavior.STATE_COLLAPSED;
     }
 
+    private void applyToolbarInsets(final View toolbar, final int left, final int top,
+                                     final int right, final boolean rtl) {
+        final var params = (ViewGroup.MarginLayoutParams) toolbar.getLayoutParams();
+        final Rect hinge = libraryHinge.getValue();
+        if (hinge == null) {
+            params.setMargins(0, 0, 0, 0);
+            toolbar.setPadding(left, top, right, 0);
+        } else {
+            final int[] position = new int[2];
+            final View root = mainBinding.getRoot();
+            root.getLocationInWindow(position);
+            final int endMargin = rtl ? hinge.right - position[0]
+                    : root.getWidth() - (hinge.left - position[0]);
+            params.setMargins(rtl ? endMargin : 0, 0, rtl ? 0 : endMargin, 0);
+            toolbar.setPadding(rtl ? 0 : left, top, rtl ? right : 0, 0);
+        }
+        toolbar.setLayoutParams(params);
+    }
+
     private void applyWindowInsets() {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         final View toolbar = toolbarLayoutBinding.getRoot();
@@ -864,17 +742,44 @@ public class MainActivity extends AppCompatActivity {
                 (ViewGroup.MarginLayoutParams) mainBinding.fragmentHolder.getLayoutParams();
         final int toolbarHeight = contentParams.topMargin;
         ViewCompat.setOnApplyWindowInsetsListener(mainBinding.getRoot(), (view, windowInsets) -> {
-            final var bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars()
+            updateBrowseLayout(windowInsets);
+            final Insets padding = browseViewportPadding;
+            final WindowInsetsCompat viewportInsets = windowInsets.inset(
+                    padding.left, padding.top, padding.right, padding.bottom);
+            final var bars = viewportInsets.getInsets(WindowInsetsCompat.Type.systemBars()
                     | WindowInsetsCompat.Type.displayCutout());
-            final var ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
-            toolbar.setPadding(bars.left, bars.top, bars.right, 0);
-            contentParams.setMargins(bars.left, toolbarHeight + bars.top, bars.right,
-                    Math.max(bars.bottom, ime.bottom));
+            final var ime = viewportInsets.getInsets(WindowInsetsCompat.Type.ime());
+            final boolean railVisible = mainBinding.browseRail.getVisibility() == View.VISIBLE;
+            final boolean barVisible = mainBinding.browseBar.getVisibility() == View.VISIBLE;
+            final boolean rtl = view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            final int leftInset = railVisible && !rtl ? 0 : bars.left;
+            final int rightInset = railVisible && rtl ? 0 : bars.right;
+            applyToolbarInsets(toolbar, leftInset, bars.top, rightInset, rtl);
+            contentParams.setMargins(leftInset, toolbarHeight + bars.top, rightInset,
+                    barVisible ? 0 : Math.max(bars.bottom, ime.bottom));
             mainBinding.fragmentHolder.setLayoutParams(contentParams);
-            // NavigationView applies the top and bottom insets to its header and menu itself.
-            drawerLayoutBinding.navigation.setPadding(bars.left, 0, bars.right, 0);
-            // The player container stays full bleed and handles its own insets.
-            return windowInsets;
+            final ViewGroup.MarginLayoutParams navigationParams =
+                    (ViewGroup.MarginLayoutParams) mainBinding.browseNavHost.getLayoutParams();
+            navigationParams.setMargins(contentParams.leftMargin, contentParams.topMargin,
+                    contentParams.rightMargin, contentParams.bottomMargin);
+            mainBinding.browseNavHost.setLayoutParams(navigationParams);
+            // The compatibility player handles its own insets inside the current viewport.
+            return viewportInsets;
+        });
+        ViewCompat.setOnApplyWindowInsetsListener(mainBinding.browseContent, (view, insets) -> {
+            if (mainBinding.browseBar.getVisibility() != View.VISIBLE) {
+                return insets;
+            }
+            // The bottom bar below the coordinator owns the system navigation inset here.
+            final int type = WindowInsetsCompat.Type.navigationBars();
+            final Insets navigation = insets.getInsets(type);
+            final Insets stableNavigation = insets.getInsetsIgnoringVisibility(type);
+            return new WindowInsetsCompat.Builder(insets)
+                    .setInsets(type, Insets.of(
+                            navigation.left, navigation.top, navigation.right, 0))
+                    .setInsetsIgnoringVisibility(type, Insets.of(
+                            stableNavigation.left, stableNavigation.top, stableNavigation.right, 0))
+                    .build();
         });
         ViewCompat.requestApplyInsets(mainBinding.getRoot());
     }

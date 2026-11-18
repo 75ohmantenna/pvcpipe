@@ -71,6 +71,14 @@ public abstract class BaseFragment extends Fragment {
         saveFragmentState(outState);
     }
 
+    /** @return saved fields used to adopt a legacy browsing entry during upgrade */
+    @NonNull
+    public final Bundle getLegacyBrowseArguments() {
+        final Bundle state = new Bundle();
+        saveFragmentState(state);
+        return state;
+    }
+
     protected void saveFragmentState(@NonNull final Bundle state) {
         state.putBoolean("useAsFrontPage" + STATE_SUFFIX, useAsFrontPage);
     }

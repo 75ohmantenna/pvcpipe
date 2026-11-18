@@ -30,7 +30,6 @@ import org.schabi.newpipe.about.AboutActivity;
 import org.schabi.newpipe.database.feed.model.FeedGroupEntity;
 import org.schabi.newpipe.download.DownloadActivity;
 import org.schabi.newpipe.error.ErrorUtil;
-import org.schabi.newpipe.extractor.NewPipe;
 import org.schabi.newpipe.extractor.StreamingService;
 import org.schabi.newpipe.extractor.comments.CommentsInfoItem;
 import org.schabi.newpipe.extractor.exceptions.ExtractionException;
@@ -47,12 +46,13 @@ import org.schabi.newpipe.fragments.list.comments.CommentRepliesFragment;
 import org.schabi.newpipe.fragments.list.kiosk.KioskFragment;
 import org.schabi.newpipe.fragments.list.playlist.PlaylistFragment;
 import org.schabi.newpipe.fragments.list.search.SearchFragment;
-import org.schabi.newpipe.local.bookmark.BookmarkFragment;
 import org.schabi.newpipe.local.feed.FeedFragment;
-import org.schabi.newpipe.local.history.StatisticsPlaylistFragment;
-import org.schabi.newpipe.local.playlist.LocalPlaylistFragment;
+import org.schabi.newpipe.local.library.LibraryFragment;
 import org.schabi.newpipe.local.subscription.SubscriptionFragment;
 import org.schabi.newpipe.local.subscription.SubscriptionsImportFragment;
+import org.schabi.newpipe.navigation.BrowseDestination;
+import org.schabi.newpipe.navigation.BrowseIntents;
+import org.schabi.newpipe.navigation.BrowseNavigationHost;
 import org.schabi.newpipe.player.PlayQueueActivity;
 import org.schabi.newpipe.player.Player;
 import org.schabi.newpipe.player.PlayerIntentType;
@@ -372,14 +372,51 @@ public final class NavigationHelper {
                         R.animator.custom_fade_in, R.animator.custom_fade_out);
     }
 
+    private static boolean navigateIfHosted(final FragmentManager fragments,
+                                            final BrowseDestination destination) {
+        final BrowseNavigationHost host = BrowseNavigationHost.find(fragments);
+        if (host == null) {
+            return false;
+        }
+        host.navigate(destination);
+        return true;
+    }
+
+    public static void popBrowseDestination(final FragmentManager fragments) {
+        final BrowseNavigationHost host = BrowseNavigationHost.find(fragments);
+        if (host == null) {
+            fragments.popBackStackImmediate();
+        } else {
+            host.popBackStack();
+        }
+    }
+
     public static void gotoMainFragment(final FragmentManager fragmentManager) {
-        final boolean popped = fragmentManager.popBackStackImmediate(MAIN_FRAGMENT_TAG, 0);
-        if (!popped) {
+        final BrowseNavigationHost host = BrowseNavigationHost.find(fragmentManager);
+        if (host != null) {
+            host.selectRoot(BrowseDestination.Home.INSTANCE);
+            return;
+        }
+        if (!gotoExistingBrowseRoot(fragmentManager, MAIN_FRAGMENT_TAG)) {
             openMainFragment(fragmentManager);
         }
     }
 
+    private static boolean gotoExistingBrowseRoot(final FragmentManager fragments,
+                                                 final String name) {
+        if (fragments.popBackStackImmediate(name, 0)) {
+            return true;
+        }
+        final int entries = fragments.getBackStackEntryCount();
+        return entries > 0 && name.equals(fragments.getBackStackEntryAt(entries - 1).getName());
+    }
+
     public static void openMainFragment(final FragmentManager fragmentManager) {
+        final BrowseNavigationHost host = BrowseNavigationHost.find(fragmentManager);
+        if (host != null) {
+            host.selectRoot(BrowseDestination.Home.INSTANCE);
+            return;
+        }
         InfoCache.getInstance().trimCache();
 
         fragmentManager.popBackStackImmediate(null, FragmentManager.POP_BACK_STACK_INCLUSIVE);
@@ -390,6 +427,10 @@ public final class NavigationHelper {
     }
 
     public static boolean tryGotoSearchFragment(final FragmentManager fragmentManager) {
+        final BrowseNavigationHost host = BrowseNavigationHost.find(fragmentManager);
+        if (host != null) {
+            return host.popToSearch();
+        }
         if (MainActivity.DEBUG) {
             for (int i = 0; i < fragmentManager.getBackStackEntryCount(); i++) {
                 Log.d("NavigationHelper", "tryGoToSearchFragment() [" + i + "]"
@@ -397,11 +438,15 @@ public final class NavigationHelper {
             }
         }
 
-        return fragmentManager.popBackStackImmediate(SEARCH_FRAGMENT_TAG, 0);
+        return gotoExistingBrowseRoot(fragmentManager, SEARCH_FRAGMENT_TAG);
     }
 
     public static void openSearchFragment(final FragmentManager fragmentManager,
                                           final int serviceId, final String searchString) {
+        final String query = searchString == null ? "" : searchString;
+        if (navigateIfHosted(fragmentManager, new BrowseDestination.Search(serviceId, query))) {
+            return;
+        }
         defaultTransaction(fragmentManager)
                 .replace(R.id.fragment_holder, SearchFragment.getInstance(serviceId, searchString))
                 .addToBackStack(SEARCH_FRAGMENT_TAG)
@@ -489,6 +534,10 @@ public final class NavigationHelper {
     public static void openChannelFragment(final FragmentManager fragmentManager,
                                            final int serviceId, final String url,
                                            @NonNull final String name) {
+        if (navigateIfHosted(fragmentManager,
+                new BrowseDestination.Channel(serviceId, url, name == null ? "" : name))) {
+            return;
+        }
         defaultTransaction(fragmentManager)
                 .replace(R.id.fragment_holder, ChannelFragment.getInstance(serviceId, url, name))
                 .addToBackStack(null)
@@ -526,6 +575,12 @@ public final class NavigationHelper {
 
     public static void openCommentRepliesFragment(@NonNull final FragmentActivity activity,
                                                   @NonNull final CommentsInfoItem comment) {
+        final BrowseNavigationHost host = BrowseNavigationHost.find(
+                activity.getSupportFragmentManager());
+        if (host != null) {
+            host.openCommentReplies(comment);
+            return;
+        }
         closeCommentRepliesFragments(activity);
         defaultTransaction(activity.getSupportFragmentManager())
                 .replace(R.id.fragment_holder, new CommentRepliesFragment(comment),
@@ -542,6 +597,11 @@ public final class NavigationHelper {
      */
     public static void closeCommentRepliesFragments(@NonNull final FragmentActivity activity) {
         final FragmentManager fm = activity.getSupportFragmentManager();
+        final BrowseNavigationHost host = BrowseNavigationHost.find(fm);
+        if (host != null) {
+            host.closeCommentReplies();
+            return;
+        }
 
         // Remove currently added reply fragments, including ones beneath another fragment.
         final FragmentTransaction tx = defaultTransaction(fm);
@@ -571,6 +631,10 @@ public final class NavigationHelper {
     public static void openPlaylistFragment(final FragmentManager fragmentManager,
                                             final int serviceId, final String url,
                                             @NonNull final String name) {
+        if (navigateIfHosted(fragmentManager,
+                new BrowseDestination.RemotePlaylist(serviceId, url, name == null ? "" : name))) {
+            return;
+        }
         defaultTransaction(fragmentManager)
                 .replace(R.id.fragment_holder, PlaylistFragment.getInstance(serviceId, url, name))
                 .addToBackStack(null)
@@ -583,6 +647,9 @@ public final class NavigationHelper {
 
     public static void openFeedFragment(final FragmentManager fragmentManager, final long groupId,
                                         @Nullable final String groupName) {
+        if (navigateIfHosted(fragmentManager, new BrowseDestination.Feed(groupId, groupName))) {
+            return;
+        }
         defaultTransaction(fragmentManager)
                 .replace(R.id.fragment_holder, FeedFragment.newInstance(groupId, groupName))
                 .addToBackStack(null)
@@ -590,13 +657,19 @@ public final class NavigationHelper {
     }
 
     public static void openBookmarksFragment(final FragmentManager fragmentManager) {
+        if (navigateIfHosted(fragmentManager, BrowseDestination.Library.INSTANCE)) {
+            return;
+        }
         defaultTransaction(fragmentManager)
-                .replace(R.id.fragment_holder, new BookmarkFragment())
+                .replace(R.id.fragment_holder, new LibraryFragment())
                 .addToBackStack(null)
                 .commit();
     }
 
     public static void openSubscriptionFragment(final FragmentManager fragmentManager) {
+        if (navigateIfHosted(fragmentManager, BrowseDestination.Subscriptions.INSTANCE)) {
+            return;
+        }
         defaultTransaction(fragmentManager)
                 .replace(R.id.fragment_holder, new SubscriptionFragment())
                 .addToBackStack(null)
@@ -605,6 +678,9 @@ public final class NavigationHelper {
 
     public static void openKioskFragment(final FragmentManager fragmentManager, final int serviceId,
                                          final String kioskId) throws ExtractionException {
+        if (navigateIfHosted(fragmentManager, new BrowseDestination.Kiosk(serviceId, kioskId))) {
+            return;
+        }
         defaultTransaction(fragmentManager)
                 .replace(R.id.fragment_holder, KioskFragment.getInstance(serviceId, kioskId))
                 .addToBackStack(null)
@@ -613,22 +689,32 @@ public final class NavigationHelper {
 
     public static void openLocalPlaylistFragment(final FragmentManager fragmentManager,
                                                  final long playlistId, final String name) {
+        if (navigateIfHosted(fragmentManager,
+                new BrowseDestination.LocalPlaylist(playlistId, name))) {
+            return;
+        }
         defaultTransaction(fragmentManager)
-                .replace(R.id.fragment_holder, LocalPlaylistFragment.getInstance(playlistId,
-                        name == null ? "" : name))
+                .replace(R.id.fragment_holder, LibraryFragment.forPlaylist(playlistId, name))
                 .addToBackStack(null)
                 .commit();
     }
 
     public static void openStatisticFragment(final FragmentManager fragmentManager) {
+        if (navigateIfHosted(fragmentManager, BrowseDestination.History.INSTANCE)) {
+            return;
+        }
         defaultTransaction(fragmentManager)
-                .replace(R.id.fragment_holder, new StatisticsPlaylistFragment())
+                .replace(R.id.fragment_holder, LibraryFragment.forHistory())
                 .addToBackStack(null)
                 .commit();
     }
 
     public static void openSubscriptionsImportFragment(final FragmentManager fragmentManager,
                                                        final int serviceId) {
+        if (navigateIfHosted(fragmentManager,
+                new BrowseDestination.ImportSubscriptions(serviceId))) {
+            return;
+        }
         defaultTransaction(fragmentManager)
                 .replace(R.id.fragment_holder, SubscriptionsImportFragment.getInstance(serviceId))
                 .addToBackStack(null)
@@ -641,11 +727,7 @@ public final class NavigationHelper {
 
     public static void openSearch(final Context context, final int serviceId,
                                   final String searchString) {
-        final Intent mIntent = new Intent(context, MainActivity.class);
-        mIntent.putExtra(Constants.KEY_SERVICE_ID, serviceId);
-        mIntent.putExtra(Constants.KEY_SEARCH_STRING, searchString);
-        mIntent.putExtra(Constants.KEY_OPEN_SEARCH, true);
-        context.startActivity(mIntent);
+        context.startActivity(BrowseIntents.searchIntent(context, serviceId, searchString));
     }
 
     public static void openVideoDetail(final Context context,
@@ -680,11 +762,9 @@ public final class NavigationHelper {
                                                       final int serviceId,
                                                       final String url,
                                                       @NonNull final String title) {
-        final Intent intent = getOpenIntent(context, url, serviceId,
-                StreamingService.LinkType.CHANNEL);
+        final Intent intent = BrowseIntents.linkIntent(context,
+                new BrowseDestination.Channel(serviceId, url, title));
         intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        intent.putExtra(Constants.KEY_TITLE, title);
-
         context.startActivity(intent);
     }
 
@@ -729,46 +809,30 @@ public final class NavigationHelper {
     // Link handling
     //////////////////////////////////////////////////////////////////////////*/
 
-    private static Intent getOpenIntent(final Context context, final String url,
-                                        final int serviceId, final StreamingService.LinkType type) {
-        final Intent mIntent = new Intent(context, MainActivity.class);
-        mIntent.putExtra(Constants.KEY_SERVICE_ID, serviceId);
-        mIntent.putExtra(Constants.KEY_URL, url);
-        mIntent.putExtra(Constants.KEY_LINK_TYPE, type);
-        return mIntent;
-    }
-
     public static Intent getIntentByLink(final Context context, final String url)
             throws ExtractionException {
-        return getIntentByLink(context, NewPipe.getServiceByUrl(url), url);
+        return BrowseIntents.linkIntent(context, BrowseIntents.resolveLink(url));
     }
 
     public static Intent getIntentByLink(final Context context,
                                          final StreamingService service,
                                          final String url) throws ExtractionException {
-        final StreamingService.LinkType linkType = service.getLinkTypeByUrl(url);
-
-        if (linkType == StreamingService.LinkType.NONE) {
-            throw new ExtractionException("Url not known to service. service=" + service
-                    + " url=" + url);
-        }
-
-        return getOpenIntent(context, url, service.getServiceId(), linkType);
+        return BrowseIntents.linkIntent(context, BrowseIntents.resolveLink(service, url));
     }
 
     public static Intent getChannelIntent(final Context context,
                                           final int serviceId,
                                           final String url) {
-        return getOpenIntent(context, url, serviceId, StreamingService.LinkType.CHANNEL);
+        return BrowseIntents.linkIntent(context, new BrowseDestination.Channel(serviceId, url, ""));
     }
 
     public static Intent getStreamIntent(final Context context,
                                          final int serviceId,
                                          final String url,
                                          @Nullable final String title) {
-        return getOpenIntent(context, url, serviceId, StreamingService.LinkType.STREAM)
-                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                .putExtra(Constants.KEY_TITLE, title);
+        return BrowseIntents.linkIntent(context,
+                new BrowseDestination.Stream(serviceId, url, title == null ? "" : title))
+                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }
 
     /**
