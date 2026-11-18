@@ -5,6 +5,12 @@
 
 import java.util.Properties
 
+buildscript {
+    configurations.classpath {
+        resolutionStrategy.activateDependencyLocking()
+    }
+}
+
 plugins {
     alias(libs.plugins.google.protobuf) apply false
 }
@@ -19,6 +25,11 @@ val pvcpipeVersion = Properties().apply {
 }.getProperty("version") ?: error("version.properties has no version")
 
 allprojects {
+    dependencyLocking {
+        lockAllConfigurations()
+        lockMode.set(LockMode.STRICT)
+    }
+
     apply(plugin = "java-library")
 
     version = pvcpipeVersion

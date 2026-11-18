@@ -6,6 +6,12 @@
 import com.android.build.api.dsl.ApplicationExtension
 import java.util.Properties
 
+buildscript {
+    configurations.classpath {
+        resolutionStrategy.activateDependencyLocking()
+    }
+}
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.google.ksp)

@@ -4,6 +4,9 @@
  */
 
 buildscript {
+    configurations.classpath {
+        resolutionStrategy.activateDependencyLocking()
+    }
     // Security fixes for transitive dependencies of the Android Gradle plugin.
     dependencies {
         constraints {
@@ -23,6 +26,13 @@ plugins {
     alias(libs.plugins.google.ksp) apply false
     alias(libs.plugins.jetbrains.kotlin.parcelize) apply false
     alias(libs.plugins.jetbrains.kotlinx.serialization) apply false
+}
+
+allprojects {
+    dependencyLocking {
+        lockAllConfigurations()
+        lockMode.set(LockMode.STRICT)
+    }
 }
 
 val extractorBuild = gradle.includedBuild("pvcpipe-extractor")

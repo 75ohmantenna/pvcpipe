@@ -20,18 +20,36 @@ wrapper properties and daemon JVM criteria declare the other tool versions.
 Android API levels and core-library desugaring determine which Java APIs the
 app can use at runtime.
 
-## Dependency integrity boundary
+## Dependency integrity
 
-The version catalogs and build scripts pin direct dependencies. SHA-256
-checks cover the Gradle distribution and the vendored HLS converter. Resolved
-transitive dependencies lack a complete lock and Gradle verification allowlist.
-Version locks fix selection, and verification checksums authenticate the bytes
-against reviewed values.
+Gradle locks resolved dependency versions for the app, build logic, and extractor.
+The root `gradle/verification-metadata.xml` verifies dependencies, plugins, and
+metadata for the root build, `buildSrc`, and the composite extractor. The standalone
+extractor uses `pvcpipe-extractor/gradle/verification-metadata.xml`. Keep both
+verification files in sync when an extractor change affects both builds.
 
-For dependency-verification work, review where initial checksums come from.
-Validate the app, build logic, composite and standalone extractor builds,
-instrumentation compilation and host-specific tools on the supported platforms.
-Use an isolated cache to verify that the policy rejects a modified dependency.
+Google Maven supplies the Android dependency groups listed in
+`settings.gradle.kts`. Maven Central supplies other libraries.
+The Plugin Portal supplies remaining Gradle plugins. The settings files route
+only the enumerated modules to JitPack. Gradle verifies artifact and metadata
+bytes with SHA-256. The separate SHA-256 pins for the Gradle distribution and
+the vendored HLS converter still apply.
+
+When updating a dependency, use a disposable source copy and a separate
+`GRADLE_USER_HOME` to resolve the affected configurations. Generate candidate
+checksums with `--write-verification-metadata sha256` and lock state with
+`--write-locks`. Resolve both wrappers when updating shared dependencies, and
+include build logic, plugins, debug and release variants, host checks,
+instrumentation compilation, and host-specific tools in the review. Validate
+new SHA-256 pins against a separately fetched publisher checksum or signature,
+or record the exact coordinate, provenance, and reviewer for a reviewed source
+build or exception. Review the diff before bringing the updated lockfiles and
+both verification files back into the checkout.
+
+The [Phase 2 JitPack review](verification/2026-11-18-phase-2-jitpack.md)
+records source commits, binary digests, and the exact Groupie metadata
+exceptions. The [Phase 2 integrity run](verification/2026-11-18-phase-2-integrity.md)
+records resolution coverage, host tool pins, and the isolated tamper check.
 
 ## Layout
 

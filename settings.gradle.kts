@@ -5,9 +5,16 @@
 
 pluginManagement {
     repositories {
-        gradlePluginPortal()
-        google()
+        google {
+            content {
+                includeGroupAndSubgroups("androidx")
+                includeGroupAndSubgroups("com.android")
+                includeGroupAndSubgroups("com.google.android")
+                includeGroupAndSubgroups("com.google.testing.platform")
+            }
+        }
         mavenCentral()
+        gradlePluginPortal()
     }
 }
 rootProject.name = "org.seventyfiveohmantenna.pvcpipe"
@@ -15,10 +22,29 @@ rootProject.name = "org.seventyfiveohmantenna.pvcpipe"
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        google()
+        google {
+            content {
+                includeGroupAndSubgroups("androidx")
+                includeGroupAndSubgroups("com.android")
+                includeGroupAndSubgroups("com.google.android")
+                includeGroupAndSubgroups("com.google.testing.platform")
+            }
+        }
         mavenCentral()
-        maven(url = "https://jitpack.io")
-        maven(url = "https://repo.clojars.org")
+        exclusiveContent {
+            forRepository {
+                maven(url = "https://jitpack.io")
+            }
+            filter {
+                includeModule("com.github.evermind-zz", "challengeFloatsAway")
+                includeModule("com.github.evermind-zz", "Cloudflare-Bypass")
+                includeModule("com.github.evermind-zz", "hlsdownloader")
+                includeModule("com.github.evermind-zz", "logcat-toolkit")
+                includeModule("com.github.lisawray.groupie", "groupie")
+                includeModule("com.github.lisawray.groupie", "groupie-viewbinding")
+                includeModule("com.github.TeamNewPipe", "nanojson")
+            }
+        }
     }
 }
 include(":app")
