@@ -1,9 +1,5 @@
 package org.schabi.newpipe.fragments.list.channel;
 
-import static org.schabi.newpipe.ktx.TextViewUtils.animateTextColor;
-import static org.schabi.newpipe.ktx.ViewUtils.animate;
-import static org.schabi.newpipe.ktx.ViewUtils.animateBackgroundColor;
-
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
@@ -20,12 +16,12 @@ import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.core.content.ContextCompat;
-import androidx.core.graphics.ColorUtils;
 import androidx.core.view.MenuProvider;
+import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentPagerAdapter;
+import androidx.viewpager.widget.ViewPager;
 
 import com.google.android.material.snackbar.Snackbar;
-import com.google.android.material.tabs.TabLayout;
 
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.database.subscription.NotificationMode;
@@ -42,27 +38,22 @@ import org.schabi.newpipe.extractor.exceptions.ParsingException;
 import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler;
 import org.schabi.newpipe.extractor.search.filter.FilterItem;
 import org.schabi.newpipe.fragments.BaseStateFragment;
-import org.schabi.newpipe.fragments.detail.TabAdapter;
-import org.schabi.newpipe.ktx.AnimationType;
-import org.schabi.newpipe.ktx.ViewUtils;
 import org.schabi.newpipe.local.feed.notifications.NotificationHelper;
 import org.schabi.newpipe.local.subscription.SubscriptionManager;
+import org.schabi.newpipe.settings.SettingsPreferences;
 import org.schabi.newpipe.util.ChannelTabHelper;
 import org.schabi.newpipe.util.Constants;
 import org.schabi.newpipe.util.ExtractorHelper;
-import org.schabi.newpipe.util.Localization;
 import org.schabi.newpipe.util.NavigationHelper;
 import org.schabi.newpipe.util.StateSaver;
-import org.schabi.newpipe.util.ThemeHelper;
 import org.schabi.newpipe.util.external_communication.ShareUtils;
-import org.schabi.newpipe.util.image.CoilHelper;
 import org.schabi.newpipe.util.image.ImageStrategy;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.TimeUnit;
 
-import coil3.util.CoilUtils;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.core.Observable;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
@@ -71,7 +62,7 @@ import io.reactivex.rxjava3.functions.Action;
 import io.reactivex.rxjava3.functions.Consumer;
 import io.reactivex.rxjava3.functions.Function;
 import io.reactivex.rxjava3.schedulers.Schedulers;
-import org.schabi.newpipe.settings.SettingsPreferences;
+import io.reactivex.rxjava3.subjects.PublishSubject;
 
 public class ChannelFragment extends BaseStateFragment<ChannelInfo>
         implements StateSaver.WriteRead {
@@ -112,11 +103,15 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
     }
 
     private ChannelInfo currentInfo;
+    private org.schabi.newpipe.util.SavedState savedState;
     private Disposable currentWorker;
     private final CompositeDisposable disposables = new CompositeDisposable();
     private Disposable subscribeButtonMonitor;
     private SubscriptionManager subscriptionManager;
+    private static final int ABOUT_TAB = -1;
+    private static final int NO_TAB = Integer.MIN_VALUE;
     private int lastTab;
+    private int selectedTabKey = NO_TAB;
     private boolean initialKickTabApplied;
     private ListLinkHandler retainedKickClips;
     private boolean channelContentNotSupported = false;
@@ -126,7 +121,13 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
     //////////////////////////////////////////////////////////////////////////*/
 
     private FragmentChannelBinding binding;
-    private TabAdapter tabAdapter;
+    private FragmentPagerAdapter tabAdapter;
+    private final List<Fragment> tabFragments = new ArrayList<>();
+    private final List<Integer> tabKeys = new ArrayList<>();
+    private final List<Long> tabFragmentIds = new ArrayList<>();
+    private ChannelPresentation presentation;
+    private boolean updatingTabs;
+    private final PublishSubject<Object> subscribeClicks = PublishSubject.create();
 
     private MenuItem menuRssButton;
     private MenuItem menuNotifyButton;
@@ -227,56 +228,90 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
     protected void initViews(final View rootView, final Bundle savedInstanceState) {
         super.initViews(rootView, savedInstanceState);
 
-        tabAdapter = new TabAdapter(getChildFragmentManager());
-        binding.viewPager.setAdapter(tabAdapter);
-        binding.tabLayout.setupWithViewPager(binding.viewPager);
+        tabAdapter = new FragmentPagerAdapter(getChildFragmentManager(),
+                FragmentPagerAdapter.BEHAVIOR_SET_USER_VISIBLE_HINT) {
+            @Override
+            public int getCount() {
+                return tabFragments.size();
+            }
 
-        setTitle(name);
-        binding.channelTitleView.setText(name);
-        if (!ImageStrategy.shouldLoadImages()) {
-            // do not waste space for the banner if it is not going to be loaded
-            binding.channelBannerImage.setImageDrawable(null);
-        }
-    }
+            @NonNull
+            @Override
+            public Fragment getItem(final int position) {
+                return tabFragments.get(position);
+            }
 
-    @Override
-    protected void initListeners() {
-        super.initListeners();
+            @Override
+            public int getItemPosition(@NonNull final Object object) {
+                final int position = tabFragments.indexOf(object);
+                return position >= 0 ? position : POSITION_NONE;
+            }
 
-        final View.OnClickListener openSubChannel = v -> {
-            if (!TextUtils.isEmpty(currentInfo.getParentChannelUrl())) {
-                try {
-                    NavigationHelper.openChannelFragment(getFM(), currentInfo.getServiceId(),
-                            currentInfo.getParentChannelUrl(),
-                            currentInfo.getParentChannelName());
-                } catch (final Exception e) {
-                    ErrorUtil.showUiErrorSnackbar(this, "Opening channel fragment", e);
-                }
-            } else if (DEBUG) {
-                Log.i(TAG, "Can't open parent channel because we got no channel URL");
+            @Override
+            public long getItemId(final int position) {
+                return tabFragmentIds.get(position);
             }
         };
-        binding.subChannelAvatarView.setOnClickListener(openSubChannel);
-        binding.subChannelTitleView.setOnClickListener(openSubChannel);
-    }
-
-    @Override
-    public void onDestroyView() {
-        super.onDestroyView();
-        if (menuProvider != null) {
-            activity.removeMenuProvider(menuProvider);
-        }
+        presentation = new ChannelPresentation(
+                binding.channelMetadata, binding.tabLayout, name == null ? "" : name,
+                () -> subscribeClicks.onNext(this), this::openParentChannel,
+                position -> binding.viewPager.setCurrentItem(position, true));
+        // The saved logical tab key owns selection, even if tab preferences reorder pages.
+        binding.viewPager.setSaveEnabled(false);
+        binding.viewPager.setAdapter(tabAdapter);
+        binding.viewPager.addOnPageChangeListener(new ViewPager.SimpleOnPageChangeListener() {
+            @Override
+            public void onPageSelected(final int position) {
+                presentation.setSelected(position);
+                if (!updatingTabs && position < tabKeys.size()) {
+                    lastTab = position;
+                    selectedTabKey = tabKeys.get(position);
+                }
+            }
+        });
+        setTitle(name);
     }
 
     @Override
     public void onDestroy() {
         super.onDestroy();
+        StateSaver.onDestroy(savedState);
+    }
+
+    private void openParentChannel() {
+        if (currentInfo == null || TextUtils.isEmpty(currentInfo.getParentChannelUrl())) {
+            return;
+        }
+        try {
+            NavigationHelper.openChannelFragment(getFM(), currentInfo.getServiceId(),
+                    currentInfo.getParentChannelUrl(), currentInfo.getParentChannelName());
+        } catch (final Exception e) {
+            ErrorUtil.showUiErrorSnackbar(this, "Opening channel fragment", e);
+        }
+    }
+
+    @Override
+    public void onDestroyView() {
         if (currentWorker != null) {
             currentWorker.dispose();
         }
         disposables.clear();
+        if (subscribeButtonMonitor != null) {
+            subscribeButtonMonitor.dispose();
+            subscribeButtonMonitor = null;
+        }
+        if (menuProvider != null) {
+            activity.removeMenuProvider(menuProvider);
+            menuProvider = null;
+        }
+        binding.viewPager.clearOnPageChangeListeners();
+        tabKeys.clear();
+        tabFragmentIds.clear();
+        tabFragments.clear();
+        tabAdapter = null;
         binding = null;
-        menuProvider = null;
+        presentation = null;
+        super.onDestroyView();
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -285,7 +320,7 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
 
     private void monitorSubscription(final ChannelInfo info) {
         final Consumer<Throwable> onError = (final Throwable throwable) -> {
-            animate(binding.channelSubscribeButton, false, 100);
+            presentation.setSubscribed(null);
             showSnackBarError(new ErrorInfo(throwable, UserAction.SUBSCRIPTION_GET,
                     "Get subscription status", currentInfo));
         };
@@ -364,11 +399,12 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
                         "Changing subscription for " + currentInfo.getUrl(), currentInfo));
 
         /* Emit clicks from main thread unto io thread */
-        return ViewUtils.clicks(binding.channelSubscribeButton)
+        return subscribeClicks
                 .subscribeOn(AndroidSchedulers.mainThread())
                 .observeOn(Schedulers.io())
                 .debounce(BUTTON_DEBOUNCE_INTERVAL, TimeUnit.MILLISECONDS) // Ignore rapid clicks
                 .map(action)
+                .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(onNext, onError);
     }
 
@@ -409,38 +445,7 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
     }
 
     private void updateSubscribeButton(final boolean isSubscribed) {
-        if (DEBUG) {
-            Log.d(TAG, "updateSubscribeButton() called with: "
-                    + "isSubscribed = [" + isSubscribed + "]");
-        }
-
-        final boolean isButtonVisible = binding.channelSubscribeButton.getVisibility()
-                == View.VISIBLE;
-        final int backgroundDuration = isButtonVisible ? 300 : 0;
-        final int textDuration = isButtonVisible ? 200 : 0;
-
-        final int subscribedBackground = ContextCompat
-                .getColor(activity, R.color.subscribed_background_color);
-        final int subscribedText = activity.getColor(R.color.subscribed_text_color);
-        final int subscribeBackground = ColorUtils.blendARGB(ThemeHelper
-                .resolveColorFromAttr(activity, R.attr.colorPrimary), subscribedBackground, 0.35f);
-        final int subscribeText = ThemeHelper.resolveColorFromAttr(activity, R.attr.actionColor);
-
-        if (isSubscribed) {
-            binding.channelSubscribeButton.setText(R.string.subscribed_button_title);
-            animateBackgroundColor(binding.channelSubscribeButton, backgroundDuration,
-                    subscribeBackground, subscribedBackground);
-            animateTextColor(binding.channelSubscribeButton, textDuration, subscribeText,
-                    subscribedText);
-        } else {
-            binding.channelSubscribeButton.setText(R.string.subscribe_button_title);
-            animateBackgroundColor(binding.channelSubscribeButton, backgroundDuration,
-                    subscribedBackground, subscribeBackground);
-            animateTextColor(binding.channelSubscribeButton, textDuration, subscribedText,
-                    subscribeText);
-        }
-
-        animate(binding.channelSubscribeButton, true, 100, AnimationType.LIGHT_SCALE_AND_ALPHA);
+        presentation.setSubscribed(isSubscribed);
     }
 
     private void updateRssButton() {
@@ -498,23 +503,19 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
     //////////////////////////////////////////////////////////////////////////*/
 
     private void retainKickClipFilters() {
-        if (serviceId == ServiceList.Kick.getServiceId() && currentInfo != null) {
-            for (final androidx.fragment.app.Fragment child
-                    : getChildFragmentManager().getFragments()) {
-                if (child instanceof ChannelTabFragment) {
-                    final ListLinkHandler handler = ((ChannelTabFragment) child).tabHandler;
-                    if (handler != null && handler.getId().equals(currentInfo.getId())
-                            && handler.getContentFilters().contains(ChannelTabs.CLIPS)) {
-                        try {
-                            // Retain only the lightweight selection, not a raw channel snapshot.
-                            retainedKickClips = ServiceList.Kick.getChannelTabLHFactory().fromQuery(
-                                    handler.getId(), handler.getContentFilters(),
-                                    handler.getSortFilter());
-                        } catch (final ParsingException e) {
-                            Log.w(TAG, "Could not retain Kick clip filters", e);
-                        }
-                        break;
-                    }
+        if (serviceId != ServiceList.Kick.getServiceId() || currentInfo == null) {
+            return;
+        }
+        final Fragment clips = findRetainedTab(ChannelTabs.ID_CLIPS);
+        if (clips instanceof ChannelTabFragment) {
+            final ListLinkHandler handler = ((ChannelTabFragment) clips).tabHandler;
+            if (handler != null && handler.getId().equals(currentInfo.getId())) {
+                try {
+                    // Retain only the lightweight selection, not a raw channel snapshot.
+                    retainedKickClips = ServiceList.Kick.getChannelTabLHFactory().fromQuery(
+                            handler.getId(), handler.getContentFilters(), handler.getSortFilter());
+                } catch (final ParsingException e) {
+                    Log.w(TAG, "Could not retain Kick clip filters", e);
                 }
             }
         }
@@ -522,10 +523,11 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
 
     private void updateTabs() {
         retainKickClipFilters();
-        if (initialKickTabApplied && tabAdapter.getCount() > 0) {
-            lastTab = binding.tabLayout.getSelectedTabPosition();
-        }
-        tabAdapter.clearAllItems();
+        updatingTabs = true;
+        tabFragments.clear();
+        tabKeys.clear();
+        tabFragmentIds.clear();
+        final List<String> titles = new ArrayList<>();
 
         if (currentInfo != null && !channelContentNotSupported) {
             final Context context = requireContext();
@@ -552,40 +554,94 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
                     final ListLinkHandler selected;
                     if (tab.equals(ChannelTabs.CLIPS) && initialClips != null) {
                         selected = initialClips;
-                        lastTab = tabAdapter.getCount();
+                        selectedTabKey = tab.getIdentifier();
                     } else if (tab.equals(ChannelTabs.CLIPS) && retainedKickClips != null
                             && retainedKickClips.getId().equals(currentInfo.getId())) {
                         selected = retainedKickClips;
                     } else {
                         selected = linkHandler;
                     }
-                    final ChannelTabFragment channelTabFragment =
-                            ChannelTabFragment.getInstance(serviceId, selected, name);
+                    final ChannelTabFragment channelTabFragment = createChannelTab(selected);
                     channelTabFragment.useAsFrontPage(useAsFrontPage);
-                    tabAdapter.addFragment(channelTabFragment,
-                            context.getString(ChannelTabHelper.getTranslationKey(tab)));
+                    addTab(tab.getIdentifier(), channelTabFragment,
+                            context.getString(ChannelTabHelper.getTranslationKey(tab)), titles);
                 }
             }
 
             if (ChannelTabHelper.showChannelTab(
                     context, preferences, R.string.show_channel_tabs_about)) {
-                tabAdapter.addFragment(
-                        new ChannelAboutFragment(currentInfo),
-                        context.getString(R.string.channel_tab_about));
+                addTab(ABOUT_TAB, new ChannelAboutFragment(currentInfo),
+                        context.getString(R.string.channel_tab_about), titles);
             }
         }
 
-        tabAdapter.notifyDataSetUpdate();
+        tabAdapter.notifyDataSetChanged();
 
-        for (int i = 0; i < tabAdapter.getCount(); i++) {
-            binding.tabLayout.getTabAt(i).setText(tabAdapter.getItemTitle(i));
+        if (!tabKeys.isEmpty()) {
+            final int retained = tabKeys.indexOf(selectedTabKey);
+            lastTab = retained >= 0 ? retained : Math.max(0, Math.min(lastTab, tabKeys.size() - 1));
+            selectedTabKey = tabKeys.get(lastTab);
+            binding.viewPager.setCurrentItem(lastTab, false);
+            presentation.setSelected(lastTab);
         }
+        presentation.setTabs(binding.tabLayout, titles);
+        updatingTabs = false;
+    }
 
-        // Restore previously selected tab
-        final TabLayout.Tab ltab = binding.tabLayout.getTabAt(lastTab);
-        if (ltab != null) {
-            binding.tabLayout.selectTab(ltab);
+    protected ChannelTabFragment createChannelTab(final ListLinkHandler handler) {
+        return ChannelTabFragment.getInstance(serviceId, handler, name);
+    }
+
+    private void addTab(final int key, final Fragment fragment, final String title,
+                        final List<String> titles) {
+        final Fragment restored = findRetainedTab(key);
+        tabKeys.add(key);
+        titles.add(title);
+        if (restored == null) {
+            tabFragments.add(fragment);
+            tabFragmentIds.add(stableTabId(key));
+        } else {
+            tabFragments.add(restored);
+            final String savedId = restored.getTag().substring(tabTagPrefix().length());
+            tabFragmentIds.add(Long.parseLong(savedId));
         }
+    }
+
+    private Fragment findRetainedTab(final int key) {
+        final var manager = getChildFragmentManager();
+        final String prefix = tabTagPrefix();
+        final Fragment stable = manager.findFragmentByTag(prefix + stableTabId(key));
+        if (stable != null) {
+            return stable;
+        }
+        // Before stable IDs, the pager saved children under their numerical positions.
+        for (final Fragment child : manager.getFragments()) {
+            final String tag = child.getTag();
+            if (tag == null || !tag.startsWith(prefix)) {
+                continue;
+            }
+            if (child instanceof ChannelAboutFragment && key == ABOUT_TAB) {
+                return child;
+            }
+            if (child instanceof ChannelTabFragment) {
+                final ListLinkHandler handler = ((ChannelTabFragment) child).tabHandler;
+                if (handler != null && handler.getId().equals(currentInfo.getId())
+                        && !handler.getContentFilters().isEmpty()
+                        && handler.getContentFilters().get(0).getIdentifier() == key) {
+                    return child;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String tabTagPrefix() {
+        return "android:switcher:" + R.id.view_pager + ":";
+    }
+
+    private static long stableTabId(final int key) {
+        // Leave the original positional IDs available for restored children.
+        return 100L + key;
     }
 
 
@@ -595,33 +651,34 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
 
     @Override
     public String generateSuffix() {
-        return null;
+        return "." + System.identityHashCode(currentInfo) + ".channel";
     }
 
     @Override
     public void writeTo(final Queue<Object> objectsToSave) {
         objectsToSave.add(currentInfo);
-        objectsToSave.add(binding == null ? 0 : binding.tabLayout.getSelectedTabPosition());
     }
 
     @Override
     public void readFrom(@NonNull final Queue<Object> savedObjects) {
         currentInfo = (ChannelInfo) savedObjects.poll();
-        lastTab = (Integer) savedObjects.poll();
     }
 
     @Override
     public void onSaveInstanceState(final @NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
-        if (binding != null) {
-            outState.putInt("LastTab", binding.tabLayout.getSelectedTabPosition());
-        }
+        outState.putInt("LastTab", lastTab);
+        outState.putInt("SelectedTabKey", selectedTabKey);
+        savedState = StateSaver.tryToSave(activity.isChangingConfigurations(), savedState,
+                outState, this);
     }
 
     @Override
     protected void onRestoreInstanceState(@NonNull final Bundle savedInstanceState) {
         super.onRestoreInstanceState(savedInstanceState);
         lastTab = savedInstanceState.getInt("LastTab", 0);
+        selectedTabKey = savedInstanceState.getInt("SelectedTabKey", NO_TAB);
+        savedState = StateSaver.tryToRestore(savedInstanceState, this);
     }
 
 
@@ -644,7 +701,22 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
 
         retainKickClipFilters();
         currentInfo = null;
-        updateTabs();
+        disposables.clear();
+        if (subscribeButtonMonitor != null) {
+            subscribeButtonMonitor.dispose();
+            subscribeButtonMonitor = null;
+        }
+        if (tabAdapter.getCount() > 0) {
+            final List<Fragment> previousTabs = new ArrayList<>(tabFragments);
+            updateTabs();
+            final var transaction = getChildFragmentManager().beginTransaction();
+            for (final Fragment child : previousTabs) {
+                if (child.getTag() != null) {
+                    transaction.remove(child);
+                }
+            }
+            transaction.commitNowAllowingStateLoss();
+        }
         if (currentWorker != null) {
             currentWorker.dispose();
         }
@@ -666,10 +738,8 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
     @Override
     public void showLoading() {
         super.showLoading();
-        CoilUtils.dispose(binding.channelAvatarView);
-        CoilUtils.dispose(binding.channelBannerImage);
-        CoilUtils.dispose(binding.subChannelAvatarView);
-        animate(binding.channelSubscribeButton, false, 100);
+        presentation.setInfo(null);
+        presentation.setSubscribed(null);
     }
 
     @Override
@@ -678,34 +748,9 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
         currentInfo = result;
         setInitialData(result.getServiceId(), result.getOriginalUrl(), result.getName());
 
-        if (ImageStrategy.shouldLoadImages() && !result.getBanners().isEmpty()) {
-            CoilHelper.INSTANCE.loadBanner(binding.channelBannerImage, result.getBanners());
-        } else {
-            // do not waste space for the banner, if the user disabled images or there is not one
-            binding.channelBannerImage.setImageDrawable(null);
-        }
-
-        CoilHelper.INSTANCE.loadAvatar(binding.channelAvatarView, result.getAvatars());
-        CoilHelper.INSTANCE.loadAvatar(binding.subChannelAvatarView,
-                result.getParentChannelAvatars());
-
-        binding.channelTitleView.setText(result.getName());
-        binding.channelSubscriberView.setVisibility(View.VISIBLE);
-        if (result.getSubscriberCount() >= 0) {
-            binding.channelSubscriberView.setText(Localization
-                    .shortSubscriberCount(activity, result.getSubscriberCount()));
-        } else {
-            binding.channelSubscriberView.setText(R.string.subscribers_count_not_available);
-        }
-
-        if (!TextUtils.isEmpty(currentInfo.getParentChannelName())) {
-            binding.subChannelTitleView.setText(String.format(
-                    getString(R.string.channel_created_by),
-                    currentInfo.getParentChannelName())
-            );
-            binding.subChannelTitleView.setVisibility(View.VISIBLE);
-            binding.subChannelAvatarView.setVisibility(View.VISIBLE);
-        }
+        presentation.setInfo(result);
+        setTitle(name);
+        binding.errorContentNotSupported.setVisibility(View.GONE);
 
         updateRssButton();
 
@@ -713,6 +758,7 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
         for (final Throwable throwable : result.getErrors()) {
             if (throwable instanceof ContentNotSupportedException) {
                 channelContentNotSupported = true;
+                showEmptyState();
                 showContentNotSupportedIfNeeded();
                 break;
             }

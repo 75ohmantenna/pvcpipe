@@ -1,10 +1,5 @@
 package org.schabi.newpipe.fragments.list.playlist;
 
-import static org.schabi.newpipe.extractor.utils.Utils.isBlank;
-import static org.schabi.newpipe.ktx.ViewUtils.animate;
-import static org.schabi.newpipe.ktx.ViewUtils.animateHideRecyclerViewAllowingScrolling;
-import static org.schabi.newpipe.util.ServiceHelper.getServiceById;
-
 import android.content.Context;
 import android.os.Bundle;
 import android.text.TextUtils;
@@ -18,10 +13,7 @@ import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.content.res.AppCompatResources;
 
-import com.google.android.material.shape.CornerFamily;
-import com.google.android.material.shape.ShapeAppearanceModel;
 
 import org.reactivestreams.Subscriber;
 import org.reactivestreams.Subscription;
@@ -29,23 +21,19 @@ import org.schabi.newpipe.NewPipeDatabase;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.database.playlist.model.PlaylistRemoteEntity;
 import org.schabi.newpipe.database.stream.model.StreamEntity;
-import org.schabi.newpipe.databinding.PlaylistControlBinding;
-import org.schabi.newpipe.databinding.PlaylistHeaderBinding;
 import org.schabi.newpipe.error.ErrorInfo;
 import org.schabi.newpipe.error.ErrorUtil;
 import org.schabi.newpipe.error.UserAction;
 import org.schabi.newpipe.extractor.InfoItem;
 import org.schabi.newpipe.extractor.ListExtractor;
-import org.schabi.newpipe.extractor.ServiceList;
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo;
-import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper;
-import org.schabi.newpipe.extractor.stream.Description;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.fragments.list.BaseListInfoFragment;
 import org.schabi.newpipe.info_list.dialog.InfoItemDialog;
 import org.schabi.newpipe.info_list.dialog.StreamDialogDefaultEntry;
 import org.schabi.newpipe.local.dialog.PlaylistDialog;
 import org.schabi.newpipe.local.playlist.RemotePlaylistManager;
+import org.schabi.newpipe.player.PlayerType;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
 import org.schabi.newpipe.player.playqueue.PlaylistPlayQueue;
 import org.schabi.newpipe.util.ExtractorHelper;
@@ -53,8 +41,6 @@ import org.schabi.newpipe.util.Localization;
 import org.schabi.newpipe.util.NavigationHelper;
 import org.schabi.newpipe.util.PlayButtonHelper;
 import org.schabi.newpipe.util.external_communication.ShareUtils;
-import org.schabi.newpipe.util.image.CoilHelper;
-import org.schabi.newpipe.util.text.TextEllipsizer;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -62,7 +48,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
-import coil3.util.CoilUtils;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
@@ -83,13 +68,13 @@ public class PlaylistFragment extends BaseListInfoFragment<StreamInfoItem, Playl
     // Views
     //////////////////////////////////////////////////////////////////////////*/
 
-    private PlaylistHeaderBinding headerBinding;
-    private PlaylistControlBinding playlistControlBinding;
+    private static final String EXPANDED_DESCRIPTION = "PlaylistDescriptionExpanded";
+    private PlaylistPresentation presentation;
+    private boolean descriptionExpanded;
 
     private MenuItem playlistBookmarkButton;
 
     private long streamCount;
-    private long playlistOverallDurationSeconds;
 
     public static PlaylistFragment getInstance(final int serviceId, final String url,
                                                final String name) {
@@ -116,6 +101,11 @@ public class PlaylistFragment extends BaseListInfoFragment<StreamInfoItem, Playl
     }
 
     @Override
+    protected boolean useComposeBrowseList() {
+        return true;
+    }
+
+    @Override
     public View onCreateView(@NonNull final LayoutInflater inflater,
                              @Nullable final ViewGroup container,
                              @Nullable final Bundle savedInstanceState) {
@@ -128,19 +118,47 @@ public class PlaylistFragment extends BaseListInfoFragment<StreamInfoItem, Playl
 
     @Override
     protected Supplier<View> getListHeaderSupplier() {
-        headerBinding = PlaylistHeaderBinding
-                .inflate(activity.getLayoutInflater(), itemsList, false);
-        playlistControlBinding = headerBinding.playlistControl;
+        presentation = new PlaylistPresentation(requireContext(), descriptionExpanded,
+                this::openUploader, this::playPlaylist);
+        return presentation::getView;
+    }
 
-        return headerBinding::getRoot;
+    private void openUploader() {
+        final PlaylistInfo result = currentInfo;
+        if (result == null || TextUtils.isEmpty(result.getUploaderUrl())) {
+            return;
+        }
+        try {
+            NavigationHelper.openChannelFragment(getFM(), result.getServiceId(),
+                    result.getUploaderUrl(), result.getUploaderName());
+        } catch (final Exception e) {
+            ErrorUtil.showUiErrorSnackbar(this, "Opening channel fragment", e);
+        }
+    }
+
+    private void playPlaylist(final PlayerType playerType, final boolean enqueue) {
+        if (currentInfo != null) {
+            PlayButtonHelper.playOrEnqueue(activity, getPlayQueue(), playerType, enqueue);
+        }
+    }
+
+    @Override
+    protected void saveFragmentState(@NonNull final Bundle state) {
+        super.saveFragmentState(state);
+        state.putBoolean(EXPANDED_DESCRIPTION, presentation == null
+                ? descriptionExpanded : presentation.getDescriptionExpanded());
+    }
+
+    @Override
+    protected void restoreFragmentState(@NonNull final Bundle state) {
+        super.restoreFragmentState(state);
+        descriptionExpanded = state.getBoolean(EXPANDED_DESCRIPTION);
     }
 
     @Override
     protected void initViews(final View rootView, final Bundle savedInstanceState) {
         super.initViews(rootView, savedInstanceState);
 
-        // Is mini variant still relevant?
-        // Only the remote playlist screen uses it now
         infoListAdapter.setUseMiniVariant(true);
     }
 
@@ -183,8 +201,10 @@ public class PlaylistFragment extends BaseListInfoFragment<StreamInfoItem, Playl
 
     @Override
     public void onDestroyView() {
-        headerBinding = null;
-        playlistControlBinding = null;
+        if (presentation != null) {
+            descriptionExpanded = presentation.getDescriptionExpanded();
+            presentation = null;
+        }
 
         super.onDestroyView();
         if (isBookmarkButtonReady != null) {
@@ -271,90 +291,22 @@ public class PlaylistFragment extends BaseListInfoFragment<StreamInfoItem, Playl
     @Override
     public void showLoading() {
         super.showLoading();
-        animate(headerBinding.getRoot(), false, 200);
-        animateHideRecyclerViewAllowingScrolling(itemsList);
-
-        CoilUtils.dispose(headerBinding.uploaderAvatarView);
-        animate(headerBinding.uploaderLayout, false, 200);
+        presentation.setInfo(null);
     }
 
     @Override
-    public void handleNextItems(final ListExtractor.InfoItemsPage result) {
+    public void handleNextItems(final ListExtractor.InfoItemsPage<StreamInfoItem> result) {
         super.handleNextItems(result);
-        setStreamCountAndOverallDuration(result.getItems(), !result.hasNextPage());
+        updatePlaylistDetails();
     }
 
     @Override
     public void handleResult(@NonNull final PlaylistInfo result) {
         super.handleResult(result);
 
-        animate(headerBinding.getRoot(), true, 100);
-        animate(headerBinding.uploaderLayout, true, 300);
-        headerBinding.uploaderLayout.setOnClickListener(null);
-        // If we have an uploader put them into the UI
-        if (!TextUtils.isEmpty(result.getUploaderName())) {
-            headerBinding.uploaderName.setText(result.getUploaderName());
-            if (!TextUtils.isEmpty(result.getUploaderUrl())) {
-                headerBinding.uploaderLayout.setOnClickListener(v -> {
-                    try {
-                        NavigationHelper.openChannelFragment(getFM(), result.getServiceId(),
-                                result.getUploaderUrl(), result.getUploaderName());
-                    } catch (final Exception e) {
-                        ErrorUtil.showUiErrorSnackbar(this, "Opening channel fragment", e);
-                    }
-                });
-            }
-        } else { // Otherwise say we have no uploader
-            headerBinding.uploaderName.setText(R.string.playlist_no_uploader);
-        }
-
-        playlistControlBinding.getRoot().setVisibility(View.VISIBLE);
-
-        if (result.getServiceId() == ServiceList.YouTube.getServiceId()
-                && (YoutubeParsingHelper.isYoutubeMixId(result.getId())
-                || YoutubeParsingHelper.isYoutubeMusicMixId(result.getId()))) {
-            // this is an auto-generated playlist (e.g. Youtube mix), so a radio is shown
-            final ShapeAppearanceModel model = ShapeAppearanceModel.builder()
-                    .setAllCorners(CornerFamily.ROUNDED, 0f)
-                    .build(); // this turns the image back into a square
-            headerBinding.uploaderAvatarView.setShapeAppearanceModel(model);
-            headerBinding.uploaderAvatarView.setStrokeColor(AppCompatResources
-                    .getColorStateList(requireContext(), R.color.transparent_background_color));
-            headerBinding.uploaderAvatarView.setImageDrawable(
-                    AppCompatResources.getDrawable(requireContext(),
-                    R.drawable.ic_radio)
-            );
-        } else {
-            CoilHelper.INSTANCE.loadAvatar(headerBinding.uploaderAvatarView,
-                    result.getUploaderAvatars());
-        }
-
         streamCount = result.getStreamCount();
-        setStreamCountAndOverallDuration(result.getRelatedItems(), !result.hasNextPage());
-
-        final Description description = result.getDescription();
-        if (description != null && description != Description.EMPTY_DESCRIPTION
-                && !isBlank(description.getContent())) {
-            final TextEllipsizer ellipsizer = new TextEllipsizer(
-                    headerBinding.playlistDescription, 5, getServiceById(result.getServiceId()));
-            ellipsizer.setStateChangeListener(isEllipsized ->
-                headerBinding.playlistDescriptionReadMore.setText(
-                        Boolean.TRUE.equals(isEllipsized) ? R.string.show_more : R.string.show_less
-                ));
-            ellipsizer.setOnContentChanged(canBeEllipsized -> {
-                headerBinding.playlistDescriptionReadMore.setVisibility(
-                        Boolean.TRUE.equals(canBeEllipsized) ? View.VISIBLE : View.GONE);
-                if (Boolean.TRUE.equals(canBeEllipsized)) {
-                    ellipsizer.ellipsize();
-                }
-            });
-            ellipsizer.setContent(description);
-            headerBinding.playlistDescriptionReadMore.setOnClickListener(v -> ellipsizer.toggle());
-            headerBinding.playlistDescription.setOnClickListener(v -> ellipsizer.toggle());
-        } else {
-            headerBinding.playlistDescription.setVisibility(View.GONE);
-            headerBinding.playlistDescriptionReadMore.setVisibility(View.GONE);
-        }
+        presentation.setInfo(result);
+        updatePlaylistDetails();
 
         if (!result.getErrors().isEmpty()) {
             showSnackBarError(new ErrorInfo(result.getErrors(), UserAction.REQUESTED_PLAYLIST,
@@ -366,8 +318,6 @@ public class PlaylistFragment extends BaseListInfoFragment<StreamInfoItem, Playl
                 .onBackpressureLatest()
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(getPlaylistBookmarkSubscriber());
-
-        PlayButtonHelper.initPlaylistControlClickListener(activity, playlistControlBinding, this);
     }
 
     public PlayQueue getPlayQueue() {
@@ -384,7 +334,7 @@ public class PlaylistFragment extends BaseListInfoFragment<StreamInfoItem, Playl
         return new PlaylistPlayQueue(
                 currentInfo.getServiceId(),
                 currentInfo.getUrl(),
-                currentInfo.getNextPage(),
+                currentNextPage,
                 infoItems,
                 index
         );
@@ -444,14 +394,6 @@ public class PlaylistFragment extends BaseListInfoFragment<StreamInfoItem, Playl
         };
     }
 
-    @Override
-    public void setTitle(final String title) {
-        super.setTitle(title);
-        if (headerBinding != null) {
-            headerBinding.playlistTitleView.setText(title);
-        }
-    }
-
     private void onBookmarkClicked() {
         if (isBookmarkButtonReady == null || !isBookmarkButtonReady.get()
                 || remotePlaylistManager == null) {
@@ -495,19 +437,14 @@ public class PlaylistFragment extends BaseListInfoFragment<StreamInfoItem, Playl
         playlistBookmarkButton.setTitle(titleRes);
     }
 
-    private void setStreamCountAndOverallDuration(final List<StreamInfoItem> list,
-                                                  final boolean isDurationComplete) {
-        if (activity != null && headerBinding != null) {
-            playlistOverallDurationSeconds += list.stream()
-                    .mapToLong(x -> x.getDuration())
-                    .sum();
-            headerBinding.playlistStreamCount.setText(
-                Localization.concatenateStrings(
-                    Localization.localizeStreamCount(activity, streamCount),
-                    Localization.getDurationString(playlistOverallDurationSeconds,
-                            isDurationComplete, true))
-            );
-        }
+    private void updatePlaylistDetails() {
+        final long duration = infoListAdapter.getItemsList().stream()
+                .filter(StreamInfoItem.class::isInstance)
+                .map(StreamInfoItem.class::cast)
+                .mapToLong(StreamInfoItem::getDuration)
+                .sum();
+        presentation.setDetails(Localization.concatenateStrings(
+                Localization.localizeStreamCount(activity, streamCount),
+                Localization.getDurationString(duration, !hasMoreItems(), true)));
     }
-
 }

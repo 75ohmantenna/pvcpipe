@@ -5,14 +5,12 @@ import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.widget.PopupMenu;
+import androidx.compose.ui.platform.ComposeView;
 
 import org.schabi.newpipe.R;
-import org.schabi.newpipe.databinding.PlaylistControlBinding;
 import org.schabi.newpipe.error.UserAction;
 import org.schabi.newpipe.extractor.InfoItem;
 import org.schabi.newpipe.extractor.ListExtractor;
@@ -26,6 +24,7 @@ import org.schabi.newpipe.extractor.services.kick.KickClipFilters;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.fragments.list.BaseListInfoFragment;
 import org.schabi.newpipe.fragments.list.playlist.PlaylistControlViewHolder;
+import org.schabi.newpipe.player.PlayerType;
 import org.schabi.newpipe.player.playqueue.ChannelTabPlayQueue;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
 import org.schabi.newpipe.util.ChannelTabHelper;
@@ -46,8 +45,7 @@ public class ChannelTabFragment extends BaseListInfoFragment<InfoItem, ChannelTa
 
     protected ListLinkHandler tabHandler;
     protected String channelName;
-    private TextView clipSort;
-    private TextView clipTimeRange;
+    private ChannelClipFilters clipFilters;
 
     @Override
     protected void saveFragmentState(@NonNull final Bundle state) {
@@ -91,7 +89,7 @@ public class ChannelTabFragment extends BaseListInfoFragment<InfoItem, ChannelTa
         }
     }
 
-    private PlaylistControlBinding playlistControlBinding;
+    private ChannelTabPlaylistActions playlistActions;
 
     @NonNull
     public static ChannelTabFragment getInstance(final int serviceId,
@@ -119,6 +117,11 @@ public class ChannelTabFragment extends BaseListInfoFragment<InfoItem, ChannelTa
     }
 
     @Override
+    protected boolean useComposeBrowseList() {
+        return true;
+    }
+
+    @Override
     public View onCreateView(@NonNull final LayoutInflater inflater,
                              @Nullable final ViewGroup container,
                              @Nullable final Bundle savedInstanceState) {
@@ -132,67 +135,19 @@ public class ChannelTabFragment extends BaseListInfoFragment<InfoItem, ChannelTa
     }
 
     private void initClipFilters() {
-        final View row = requireView().findViewById(R.id.channel_tab_filters);
+        final ComposeView row = requireView().findViewById(R.id.channel_tab_filters);
         final boolean clips = serviceId == ServiceList.Kick.getServiceId()
                 && tabHandler.getContentFilters().contains(ChannelTabs.CLIPS);
         row.setVisibility(clips ? View.VISIBLE : View.GONE);
-        if (!clips) {
-            return;
-        }
-        clipSort = row.findViewById(R.id.channel_tab_sort);
-        clipTimeRange = row.findViewById(R.id.channel_tab_time_range);
-        clipSort.setOnClickListener(this::showClipSortMenu);
-        clipTimeRange.setOnClickListener(this::showClipTimeRangeMenu);
-        updateClipFilterLabels();
-    }
-
-    private void showClipSortMenu(final View anchor) {
-        final PopupMenu menu = new PopupMenu(requireContext(), anchor);
-        try {
-            final String selected = KickClipFilters.sort(tabHandler.getSortFilter());
-            menu.getMenu().add(0, 0, 0, R.string.search_filters_views)
-                    .setChecked("views".equals(selected));
-            menu.getMenu().add(0, 1, 1, R.string.search_filters_upload_date)
-                    .setChecked("date".equals(selected));
-            menu.getMenu().setGroupCheckable(0, true, true);
-            menu.setOnMenuItemClickListener(item -> {
+        if (clips) {
+            clipFilters = new ChannelClipFilters(row, (sort, range) -> {
                 try {
-                    applyClipFilters(item.getItemId() == 0 ? "views" : "date",
-                            KickClipFilters.time(tabHandler.getSortFilter()));
+                    applyClipFilters(sort, range);
                 } catch (final ParsingException e) {
                     Log.e(TAG, "Invalid Kick clip filters", e);
                 }
-                return true;
             });
-            menu.show();
-        } catch (final ParsingException e) {
-            Log.e(TAG, "Invalid Kick clip filters", e);
-        }
-    }
-
-    private void showClipTimeRangeMenu(final View anchor) {
-        final PopupMenu menu = new PopupMenu(requireContext(), anchor);
-        final String[] values = {"day", "week", "month", "all"};
-        final int[] labels = {R.string.search_filters_past_day, R.string.search_filters_past_week,
-                R.string.search_filters_past_month, R.string.search_filters_any_time};
-        try {
-            final String selected = KickClipFilters.time(tabHandler.getSortFilter());
-            for (int i = 0; i < values.length; i++) {
-                menu.getMenu().add(0, i, i, labels[i]).setChecked(values[i].equals(selected));
-            }
-            menu.getMenu().setGroupCheckable(0, true, true);
-            menu.setOnMenuItemClickListener(item -> {
-                try {
-                    applyClipFilters(KickClipFilters.sort(tabHandler.getSortFilter()),
-                            values[item.getItemId()]);
-                } catch (final ParsingException e) {
-                    Log.e(TAG, "Invalid Kick clip filters", e);
-                }
-                return true;
-            });
-            menu.show();
-        } catch (final ParsingException e) {
-            Log.e(TAG, "Invalid Kick clip filters", e);
+            updateClipFilterLabels();
         }
     }
 
@@ -211,20 +166,8 @@ public class ChannelTabFragment extends BaseListInfoFragment<InfoItem, ChannelTa
 
     private void updateClipFilterLabels() {
         try {
-            final String sort = KickClipFilters.sort(tabHandler.getSortFilter());
-            final String range = KickClipFilters.time(tabHandler.getSortFilter());
-            clipSort.setText(getString(R.string.kick_clips_sort_selected, getString(
-                    "views".equals(sort) ? R.string.search_filters_views
-                            : R.string.search_filters_upload_date)));
-            final int rangeLabel;
-            switch (range) {
-                case "day": rangeLabel = R.string.search_filters_past_day; break;
-                case "week": rangeLabel = R.string.search_filters_past_week; break;
-                case "month": rangeLabel = R.string.search_filters_past_month; break;
-                default: rangeLabel = R.string.search_filters_any_time; break;
-            }
-            clipTimeRange.setText(getString(R.string.kick_clips_time_selected,
-                    getString(rangeLabel)));
+            clipFilters.update(KickClipFilters.sort(tabHandler.getSortFilter()),
+                    KickClipFilters.time(tabHandler.getSortFilter()));
         } catch (final ParsingException e) {
             Log.e(TAG, "Invalid Kick clip filters", e);
         }
@@ -233,17 +176,15 @@ public class ChannelTabFragment extends BaseListInfoFragment<InfoItem, ChannelTa
     @Override
     public void onDestroyView() {
         super.onDestroyView();
-        playlistControlBinding = null;
-        clipSort = null;
-        clipTimeRange = null;
+        playlistActions = null;
+        clipFilters = null;
     }
 
     @Override
     protected Supplier<View> getListHeaderSupplier() {
         if (ChannelTabHelper.isStreamsTab(tabHandler)) {
-            playlistControlBinding = PlaylistControlBinding
-                    .inflate(activity.getLayoutInflater(), itemsList, false);
-            return playlistControlBinding::getRoot;
+            playlistActions = new ChannelTabPlaylistActions(requireContext(), this::playPlaylist);
+            return playlistActions::getView;
         }
         return null;
     }
@@ -275,17 +216,25 @@ public class ChannelTabFragment extends BaseListInfoFragment<InfoItem, ChannelTa
         // Release explicitly replaceable prefetch data, but retain special extractor strategies.
         tabHandler = restorationHandler();
 
-        if (playlistControlBinding != null) {
-            // PlaylistControls should be visible only if there is some item in
-            // infoListAdapter other than header
-            if (infoListAdapter.getItemCount() > 1) {
-                playlistControlBinding.getRoot().setVisibility(View.VISIBLE);
-            } else {
-                playlistControlBinding.getRoot().setVisibility(View.GONE);
-            }
+        updatePlaylistActions();
+    }
 
-            PlayButtonHelper.initPlaylistControlClickListener(
-                    activity, playlistControlBinding, this);
+    @Override
+    public void handleNextItems(final ListExtractor.InfoItemsPage<InfoItem> result) {
+        super.handleNextItems(result);
+        updatePlaylistActions();
+    }
+
+    private void updatePlaylistActions() {
+        if (playlistActions != null) {
+            playlistActions.setVisible(infoListAdapter.getItemsList().stream()
+                    .anyMatch(StreamInfoItem.class::isInstance));
+        }
+    }
+
+    private void playPlaylist(final PlayerType playerType, final boolean enqueue) {
+        if (currentInfo != null) {
+            PlayButtonHelper.playOrEnqueue(activity, getPlayQueue(), playerType, enqueue);
         }
     }
 

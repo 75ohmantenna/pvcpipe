@@ -37,7 +37,18 @@ public class ChannelAboutFragment extends BaseDescriptionFragment {
     @Override
     protected void saveFragmentState(@NonNull final Bundle state) {
         super.saveFragmentState(state);
-        state.putSerializable("channelInfo" + STATE_SUFFIX, channelInfo);
+        if (channelInfo != null) {
+            // The About page needs metadata only. Prefetched channel tabs live in private state.
+            final ChannelInfo metadata = new ChannelInfo(channelInfo.getServiceId(),
+                    channelInfo.getId(), channelInfo.getUrl(), channelInfo.getOriginalUrl(),
+                    channelInfo.getName());
+            metadata.setDescription(channelInfo.getDescription());
+            metadata.setTags(channelInfo.getTags());
+            metadata.setSubscriberCount(channelInfo.getSubscriberCount());
+            metadata.setAvatars(channelInfo.getAvatars());
+            metadata.setBanners(channelInfo.getBanners());
+            state.putSerializable("channelInfo" + STATE_SUFFIX, metadata);
+        }
     }
 
     @Override
