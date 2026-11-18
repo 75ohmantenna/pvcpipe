@@ -20,7 +20,7 @@ public class PreferenceSearcher {
         allEntries.addAll(items);
     }
 
-    List<PreferenceSearchItem> searchFor(final String keyword) {
+    public List<PreferenceSearchItem> searchFor(final String keyword) {
         if (TextUtils.isEmpty(keyword)) {
             return Collections.emptyList();
         }

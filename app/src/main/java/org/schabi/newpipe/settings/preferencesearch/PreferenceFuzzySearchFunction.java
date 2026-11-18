@@ -1,96 +1,90 @@
 package org.schabi.newpipe.settings.preferencesearch;
 
-import android.text.TextUtils;
-import android.util.Pair;
-
 import org.apache.commons.text.similarity.FuzzyScore;
 
+import java.text.Normalizer;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 public class PreferenceFuzzySearchFunction
         implements PreferenceSearchConfiguration.PreferenceSearchFunction {
-
     private static final FuzzyScore FUZZY_SCORE = new FuzzyScore(Locale.ROOT);
+    private static final Pattern ACCENTS = Pattern.compile("\\p{M}+");
+    private static final Pattern SPACES = Pattern.compile("[\\p{Z}\\s]+");
+    private static final int MAX_RESULTS = 20;
 
     @Override
     public Stream<PreferenceSearchItem> search(
             final Stream<PreferenceSearchItem> allAvailable,
             final String keyword
     ) {
-        final int maxScore = (keyword.length() + 1) * 3 - 2; // First can't get +2 bonus score
+        final String query = normalize(keyword);
+        if (query.isEmpty()) {
+            return Stream.empty();
+        }
 
-        return allAvailable
-                // General search
-                // Check all fields if anyone contains something that kind of matches the keyword
-                .map(item -> new FuzzySearchGeneralDTO(item, keyword))
-                .filter(dto -> dto.getScore() / maxScore >= 0.3f)
-                .map(FuzzySearchGeneralDTO::getItem)
-                // Specific search - Used for determining order of search results
-                // Calculate a score based on specific search fields
-                .map(item -> new FuzzySearchSpecificDTO(item, keyword))
-                .sorted(Comparator.comparingDouble(FuzzySearchSpecificDTO::getScore).reversed())
-                .map(FuzzySearchSpecificDTO::getItem)
-                // Limit the amount of search results
-                .limit(20);
+        final List<ScoredItem> directMatches = allAvailable.map(item -> new ScoredItem(
+                        item, directScore(item, query), fuzzyScore(item, query)))
+                .collect(Collectors.toList());
+        final boolean hasDirectMatch = directMatches.stream().anyMatch(item -> item.direct() > 0);
+        return directMatches.stream()
+                .filter(item -> hasDirectMatch ? item.direct() > 0 : item.fuzzy() >= 0.6)
+                .sorted(Comparator.comparingInt(ScoredItem::direct).reversed()
+                        .thenComparing(Comparator.comparingDouble(ScoredItem::fuzzy).reversed())
+                        .thenComparing(match -> normalize(match.item().getTitle()))
+                        .thenComparing(match -> match.item().getBreadcrumbs())
+                        .thenComparing(match -> match.item().getKey())
+                        .thenComparingInt(match -> match.item().getSearchIndexItemResId()))
+                .limit(MAX_RESULTS)
+                .map(ScoredItem::item);
     }
 
-    static class FuzzySearchGeneralDTO {
-        private final PreferenceSearchItem item;
-        private final float score;
-
-        FuzzySearchGeneralDTO(
-                final PreferenceSearchItem item,
-                final String keyword) {
-            this.item = item;
-            this.score = FUZZY_SCORE.fuzzyScore(
-                    TextUtils.join(";", item.getAllRelevantSearchFields()),
-                    keyword);
+    private static int directScore(final PreferenceSearchItem item, final String query) {
+        final String title = normalize(item.getTitle());
+        final String keywords = normalize(item.getKeywords());
+        if (title.equals(query)) {
+            return 6;
         }
-
-        public PreferenceSearchItem getItem() {
-            return item;
+        if (Stream.of(keywords.split("\\|")).map(String::trim).anyMatch(query::equals)) {
+            return 5;
         }
-
-        public float getScore() {
-            return score;
+        if (title.startsWith(query)) {
+            return 4;
         }
+        if (title.contains(query) || keywords.contains(query)) {
+            return 3;
+        }
+        if (normalize(item.getBreadcrumbs()).contains(query)) {
+            return 2;
+        }
+        if (item.getAllRelevantSearchFields().stream().map(PreferenceFuzzySearchFunction::normalize)
+                .anyMatch(field -> field.contains(query))) {
+            return 1;
+        }
+        return 0;
     }
 
-    static class FuzzySearchSpecificDTO {
-        private static final Map<Function<PreferenceSearchItem, String>, Float> WEIGHT_MAP = Map.of(
-                // The user will most likely look for the title -> prioritize it
-                PreferenceSearchItem::getTitle, 1.5f,
-                // The summary is also important as it usually contains a larger desc
-                // Example: Searching for '4k' → 'show higher resolution' is shown
-                PreferenceSearchItem::getSummary, 1f,
-                // Entries are also important as they provide all known/possible values
-                // Example: Searching where the resolution can be changed to 720p
-                PreferenceSearchItem::getEntries, 1f
-        );
-
-        private final PreferenceSearchItem item;
-        private final double score;
-
-        FuzzySearchSpecificDTO(final PreferenceSearchItem item, final String keyword) {
-            this.item = item;
-            this.score = WEIGHT_MAP.entrySet().stream()
-                    .map(entry -> new Pair<>(entry.getKey().apply(item), entry.getValue()))
-                    .filter(pair -> !pair.first.isEmpty())
-                    .collect(Collectors.averagingDouble(pair ->
-                            FUZZY_SCORE.fuzzyScore(pair.first, keyword) * pair.second));
+    private static double fuzzyScore(final PreferenceSearchItem item, final String query) {
+        if (query.length() < 4) {
+            return 0;
         }
+        final int maxScore = query.length() * 3 - 2;
+        return item.getAllRelevantSearchFields().stream()
+                .mapToInt(field -> FUZZY_SCORE.fuzzyScore(normalize(field), query))
+                .max()
+                .orElse(0) / (double) maxScore;
+    }
 
-        public PreferenceSearchItem getItem() {
-            return item;
-        }
+    private static String normalize(final String input) {
+        final String folded = Normalizer.normalize(input.toLowerCase(Locale.ROOT),
+                Normalizer.Form.NFKD);
+        return SPACES.matcher(ACCENTS.matcher(folded).replaceAll("")).replaceAll(" ").trim();
+    }
 
-        public double getScore() {
-            return score;
-        }
+    private record ScoredItem(PreferenceSearchItem item, int direct, double fuzzy) {
     }
 }

@@ -9,14 +9,16 @@ import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
-import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.MainActivity;
+import org.schabi.newpipe.settings.preferencesearch.PreferenceSearchResultHighlighter;
 import org.schabi.newpipe.util.ThemeHelper;
 
 import java.util.Objects;
 
 public abstract class BasePreferenceFragment extends PreferenceFragmentCompat {
+    static final String SEARCH_RESULT_KEY = "settingsSearchResultKey";
+
     protected final String TAG = getClass().getSimpleName() + "@" + Integer.toHexString(hashCode());
     protected static final boolean DEBUG = MainActivity.DEBUG;
 
@@ -24,11 +26,13 @@ public abstract class BasePreferenceFragment extends PreferenceFragmentCompat {
 
     @Override
     public void onCreate(@Nullable final Bundle savedInstanceState) {
-        defaultPreferences = PreferenceManager.getDefaultSharedPreferences(requireActivity());
+        defaultPreferences = SettingsPreferences.get(requireActivity());
         super.onCreate(savedInstanceState);
     }
 
     protected void addPreferencesFromResourceRegistry() {
+        getPreferenceManager().setPreferenceDataStore(
+                SettingsPreferences.preferenceDataStore(requireContext()));
         addPreferencesFromResource(
                 SettingsResourceRegistry.getInstance().getPreferencesResId(this.getClass()));
     }
@@ -38,6 +42,13 @@ public abstract class BasePreferenceFragment extends PreferenceFragmentCompat {
                               @Nullable final Bundle savedInstanceState) {
         super.onViewCreated(rootView, savedInstanceState);
         setDivider(null);
+        final Bundle arguments = getArguments();
+        if (arguments != null) {
+            final String searchResultKey = arguments.getString(SEARCH_RESULT_KEY);
+            if (searchResultKey != null) {
+                PreferenceSearchResultHighlighter.highlight(searchResultKey, this);
+            }
+        }
         ThemeHelper.setTitleToAppCompatActivity(getActivity(), getPreferenceScreen().getTitle());
     }
 

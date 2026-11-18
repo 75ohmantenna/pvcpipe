@@ -15,6 +15,7 @@ import androidx.annotation.XmlRes
  * @param summary Summary of the setting, e.g. '480p' or 'Only some devices can play 2k/4k'.
  * @param entries Possible entries of the setting, e.g. 480p,720p,...
  * @param breadcrumbs Breadcrumbs - a hint where the setting is located e.g. 'Video and Audio > Player'
+ * @param keywords Localized synonyms and related search phrases.
  * @param searchIndexItemResId The xml-resource where this item was found/built from.
  */
 
@@ -24,10 +25,11 @@ data class PreferenceSearchItem(
     val summary: String,
     val entries: String,
     val breadcrumbs: String,
+    val keywords: String,
     @XmlRes val searchIndexItemResId: Int
 ) {
     val allRelevantSearchFields: List<String>
-        get() = listOf(title, summary, entries, breadcrumbs)
+        get() = listOf(title, summary, entries, breadcrumbs, keywords)
 
     fun hasData(): Boolean {
         return !key.isEmpty() && !title.isEmpty()

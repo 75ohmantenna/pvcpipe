@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <attr name="settingsSearchKeywords" format="string" />
+    <item name="settings_search_compose" type="id" />
+    <string name="search_settings">Search settings</string>
+    <!-- Separate alternative search phrases with |. -->
+    <string name="settings_search_keywords_default_resolution">video quality|picture quality</string>
+    <string name="settings_search_keywords_popup_resolution">popup quality|floating video quality</string>
+    <string name="settings_search_keywords_theme">dark mode|light mode|black mode</string>
+    <string name="settings_search_keywords_background">background playback|keep playing|picture in picture</string>
+    <string name="settings_search_keywords_import">restore backup|recover settings</string>
+    <string name="settings_search_keywords_export">make backup|save settings</string>
+</resources>

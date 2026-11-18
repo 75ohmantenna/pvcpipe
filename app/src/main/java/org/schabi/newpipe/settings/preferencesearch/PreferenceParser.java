@@ -1,14 +1,15 @@
 package org.schabi.newpipe.settings.preferencesearch;
 
 import android.content.Context;
+import android.content.res.XmlResourceParser;
 import android.text.TextUtils;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.XmlRes;
-import androidx.preference.PreferenceManager;
 
+import org.schabi.newpipe.settings.SettingsPreferences;
 import org.schabi.newpipe.util.Localization;
 import org.xmlpull.v1.XmlPullParser;
 
@@ -24,6 +25,7 @@ public class PreferenceParser {
     private static final String TAG = "PreferenceParser";
 
     private static final String NS_ANDROID = "http://schemas.android.com/apk/res/android";
+    private static final String NS_APP = "http://schemas.android.com/apk/res-auto";
     private static final String NS_SEARCH = "http://schemas.android.com/apk/preferencesearch";
 
     private final Context context;
@@ -35,7 +37,7 @@ public class PreferenceParser {
             final PreferenceSearchConfiguration searchConfiguration
     ) {
         this.context = context;
-        this.allPreferences =  PreferenceManager.getDefaultSharedPreferences(context).getAll();
+        this.allPreferences = SettingsPreferences.get(context).getAll();
         this.searchConfiguration = searchConfiguration;
     }
 
@@ -43,9 +45,7 @@ public class PreferenceParser {
             @XmlRes final int resId
     ) {
         final List<PreferenceSearchItem> results = new ArrayList<>();
-        final XmlPullParser xpp = context.getResources().getXml(resId);
-
-        try {
+        try (XmlResourceParser xpp = context.getResources().getXml(resId)) {
             xpp.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true);
             xpp.setFeature(XmlPullParser.FEATURE_REPORT_NAMESPACE_ATTRIBUTES, true);
 
@@ -66,7 +66,7 @@ public class PreferenceParser {
                     if (searchConfiguration.getParserContainerElements().contains(xpp.getName())) {
                         // This code adds breadcrumbs for certain containers (e.g. PreferenceScreen)
                         // Example: Video and Audio > Player
-                        breadcrumbs.add(result.getTitle() == null ? "" : result.getTitle());
+                        breadcrumbs.add(result.getTitle());
                     }
                 } else if (xpp.getEventType() == XmlPullParser.END_TAG
                         && searchConfiguration.getParserContainerElements()
@@ -124,6 +124,7 @@ public class PreferenceParser {
                 entryValues),
             TextUtils.join(",", entries),
             breadcrumbs,
+            readString(getAttribute(xpp, NS_APP, "settingsSearchKeywords")),
             searchIndexItemResId
         );
     }
@@ -165,6 +166,9 @@ public class PreferenceParser {
         if (s == null) {
             return "";
         }
+        if (!s.contains("%s")) {
+            return s;
+        }
         if (key == null) {
             return s;
         }
@@ -172,7 +176,7 @@ public class PreferenceParser {
         // Resolve value
         Object prefValue = allPreferences.get(key);
         if (prefValue == null) {
-            return s;
+            return s.equals("%s") ? "" : s;
         }
 
         /*
@@ -188,6 +192,6 @@ public class PreferenceParser {
             }
         }
 
-        return String.format(s, prefValue.toString());
+        return s.replace("%s", prefValue.toString());
     }
 }
