@@ -7,7 +7,6 @@ import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
-import android.os.Build;
 import android.util.Log;
 
 import androidx.annotation.Nullable;
@@ -80,8 +79,7 @@ final class SharePreviewStore {
             return null;
         }
         Bitmap readable = source;
-        final boolean hardware = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                && source.getConfig() == Bitmap.Config.HARDWARE;
+        final boolean hardware = source.getConfig() == Bitmap.Config.HARDWARE;
         if (hardware) {
             if (source.getWidth() > MAX_EDGE || source.getHeight() > MAX_EDGE) {
                 return null;

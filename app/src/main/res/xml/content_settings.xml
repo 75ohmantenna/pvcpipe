@@ -7,7 +7,6 @@
         android:key="@string/app_language_android_13_and_up_key"
         android:title="@string/app_language_title"
         app:iconSpaceReserved="false"
-        app:isPreferenceVisible="false"
         app:singleLineTitle="false" />
 
     <ListPreference

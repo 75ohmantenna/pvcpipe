@@ -9,7 +9,7 @@
     <issue id="ImpliedQuantity" severity="ignore" />
     <!-- PVCPipe currently ships only English resources and explicitly does not support RTL. -->
     <issue id="RtlHardcoded" severity="ignore" />
-    <!-- API 26+ uses these vector/adaptive resources; density PNGs remain as legacy fallbacks. -->
+    <!-- Vector and adaptive icons coexist with density-specific PNGs. -->
     <issue id="IconXmlAndPng">
         <ignore regexp="ic_launcher" />
         <ignore regexp="ic_newpipe_triangle_white" />
