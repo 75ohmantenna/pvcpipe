@@ -5,10 +5,10 @@
 
 package org.schabi.newpipe.local.subscription
 
+import android.app.Activity
 import android.app.Application
 import android.os.Looper
 import androidx.core.view.ViewCompat
-import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.lifecycle.ViewModelStore
 import com.xwray.groupie.Group
 import io.reactivex.rxjava3.core.Flowable
@@ -33,6 +33,7 @@ import org.mockito.Mockito.doAnswer
 import org.mockito.Mockito.doReturn
 import org.mockito.Mockito.spy
 import org.mockito.Mockito.`when`
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -169,12 +170,23 @@ class SubscriptionHeadingTest {
     }
 
     @Test
-    fun `bound headers advertise heading semantics on api26`() {
+    fun `binding an attached header updates its platform accessibility node`() {
         val header = rows(entities(0)).filterIsInstance<Header>().single()
-        val root = bind(header)
-        assertTrue(ViewCompat.isAccessibilityHeading(root))
-        assertTrue(AccessibilityNodeInfoCompat.wrap(root.createAccessibilityNodeInfo()).isHeading)
-        assertFalse(root.isClickable)
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val root = NewPipeTextView(activity)
+            activity.setContentView(root)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(root.isAttachedToWindow)
+            assertFalse(root.createAccessibilityNodeInfo().isHeading)
+
+            bind(header, root)
+
+            assertTrue(ViewCompat.isAccessibilityHeading(root))
+            val node = root.createAccessibilityNodeInfo()
+            assertTrue(node.isHeading)
+            assertFalse(node.isClickable)
+        }
     }
 
     @Test

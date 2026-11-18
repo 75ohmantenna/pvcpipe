@@ -38,6 +38,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.util.ReflectionHelpers;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.databinding.PlayerBinding;
 import org.schabi.newpipe.views.NewPipeTextView;
@@ -114,6 +115,14 @@ public class PlayerCounterBackgroundTest {
             activity.setContentView(root);
             final TextView counter = root.findViewById(R.id.playbackSpeed);
             final Drawable feedback = original ? counter.getBackground() : counter.getForeground();
+            if (pressedRaster) {
+                // A bitmap Canvas cannot render Android's hardware-only patterned animation.
+                // Keep the actual drawable, mask and placement, but exercise its solid renderer.
+                final int solidStyle = ReflectionHelpers.getStaticField(RippleDrawable.class,
+                        "STYLE_SOLID");
+                ReflectionHelpers.setField(feedback.mutate().getConstantState(), "mRippleStyle",
+                        solidStyle);
+            }
             counter.setText("1x");
             final ViewGroup.LayoutParams params = counter.getLayoutParams();
             params.width = 100;
