@@ -11,7 +11,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
-import androidx.preference.PreferenceManager
 import com.google.android.material.snackbar.Snackbar
 import org.schabi.newpipe.MainActivity
 import org.schabi.newpipe.R
@@ -48,9 +47,7 @@ class ErrorUtil {
                 return
             }
 
-            if (PreferenceManager.getDefaultSharedPreferences(context)
-                    .getBoolean(MainActivity.KEY_IS_IN_BACKGROUND, true)
-            ) {
+            if (DiagnosticFlags.boolean(context, MainActivity.KEY_IS_IN_BACKGROUND, true)) {
                 createNotification(context, errorInfo)
             } else {
                 context.startActivity(getErrorActivityIntent(context, errorInfo))
@@ -207,8 +204,8 @@ class ErrorUtil {
         }
 
         private fun getIsErrorReportsDisabled(context: Context): Boolean {
-            val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-            return prefs.getBoolean(
+            return DiagnosticFlags.boolean(
+                context,
                 context.getString(R.string.disable_error_reports_key),
                 false
             )

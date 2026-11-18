@@ -25,7 +25,8 @@ bundled description of collection and sharing.
 **Logcat dumper** controls whether constructing a public `ErrorInfo` starts
 local capture. It defaults to off, including on upgrades from builds that
 used the legacy capture key. Backup imports preserve the current local opt-in,
-including activation of a previously queued restore. Capture requests logs
+including activation of a previously queued restore. The opt-in stays on this
+device across app restarts. Capture requests logs
 starting about 30 seconds before the `ErrorInfo` timestamp. That is a lower
 bound for the log query. Captures live in the internal cache, and cleanup uses
 a keep-last-files threshold of ten. Changing the setting leaves existing files
@@ -56,6 +57,10 @@ inputs, including URLs, exception messages, comments and logs.
 runs, even with capture disabled. Parcelable transport retains the timestamp.
 The screen and both export formats use it when positive, otherwise they use
 the time the report activity opened.
+
+The separate ACRA sender reads the saved diagnostic flags from the app’s
+local preference projection. During an interrupted projection write it
+leaves capture off. The main app owns the settings writer.
 
 ACRA conversion constructs a new `ErrorInfo` from the stored trace. Its
 timestamp reflects conversion time because `AcraReportSender` does not import

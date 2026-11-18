@@ -1,10 +1,10 @@
 package org.schabi.newpipe.pvc.feature.logcat
 
 import android.content.Context
-import androidx.preference.PreferenceManager
 import com.github.logviewer.LogcatDumper
 import java.util.Date
 import org.schabi.newpipe.App
+import org.schabi.newpipe.error.DiagnosticFlags
 import org.schabi.newpipe.error.DiagnosticPrivacy
 import org.schabi.newpipe.pvc.feature.logcat.PvcLogcatDumper.Companion.CAPTURE_PERIOD_BEFORE_TIMESTAMP
 
@@ -50,13 +50,11 @@ class PvcLogcatDumper {
 
         fun triggerLogCapture(): Long {
             return DiagnosticPrivacy.captureTimestamp(
-                PreferenceManager.getDefaultSharedPreferences(App.instance),
+                isLogcatDumperEnabled(),
                 System.currentTimeMillis()
             ) { time -> logcatDump.dump(time, CAPTURE_PERIOD_BEFORE_TIMESTAMP) }
         }
 
-        fun isLogcatDumperEnabled(context: Context = App.instance) = DiagnosticPrivacy.captureEnabled(
-            PreferenceManager.getDefaultSharedPreferences(context)
-        )
+        fun isLogcatDumperEnabled(context: Context = App.instance) = DiagnosticFlags.boolean(context, DiagnosticPrivacy.CAPTURE_OPT_IN_KEY, false)
     }
 }
