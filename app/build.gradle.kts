@@ -78,8 +78,9 @@ configure<ApplicationExtension> {
         } else {
             "androidx.test.runner.AndroidJUnitRunner"
         }
+        val testPackageSuffix = if (restoreFixture) "restorefixture" else "test"
         manifestPlaceholders["downloadTestAuthority"] =
-            "org.seventyfiveohmantenna.pvcpipe$debugSuffix.test.download-delete"
+            "org.seventyfiveohmantenna.pvcpipe$debugSuffix.$testPackageSuffix.download-delete"
         if (restoreFixture) {
             testApplicationId = "org.seventyfiveohmantenna.pvcpipe.debug.restorefixture"
         }

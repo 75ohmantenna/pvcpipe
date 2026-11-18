@@ -18,6 +18,7 @@ import androidx.room.RoomDatabase
 import androidx.test.platform.app.InstrumentationRegistry
 import com.grack.nanojson.JsonWriter
 import io.reactivex.rxjava3.schedulers.Schedulers
+import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
@@ -37,6 +38,7 @@ import org.schabi.newpipe.App
 import org.schabi.newpipe.NewPipeDatabase
 import org.schabi.newpipe.R
 import org.schabi.newpipe.database.AppDatabase
+import org.schabi.newpipe.settings.export.BackupCopyPolicy
 import org.schabi.newpipe.settings.export.BackupDatabaseValidator
 import org.schabi.newpipe.settings.export.BackupFileLocator
 import org.schabi.newpipe.settings.export.ImportExportManager
@@ -80,9 +82,19 @@ class RestoreEmulatorTest {
         directory = context.filesDir.toPath().resolve("restore-emulator-$nonce").resolve(scenario)
         when (phase) {
             "prepare" -> prepare()
+
             "activate", "rollback" -> interruptedRecovery()
+
             "later" -> laterEdits()
+
             "verify" -> verifyProductionStartup()
+
+            "stage-legacy", "stage-release" -> {
+                assertEquals(Application::class.java, context.applicationContext.javaClass)
+                stageWithoutRestart()
+                publish("staged")
+            }
+
             else -> error("Unknown restore phase")
         }
     }
@@ -175,9 +187,17 @@ class RestoreEmulatorTest {
         val constructor = Class.forName("org.schabi.newpipe.settings.BackupRestore\$AndroidPlatform")
             .getDeclaredConstructor(Context::class.java).apply { isAccessible = true }
         val delegate = constructor.newInstance(context) as BackupRestore.Platform
+        val source = Uri.fromFile(archive.toFile())
+        val remembered = if (phase == "stage-release") {
+            val releaseRoot = File(context.dataDir.parentFile, "org.seventyfiveohmantenna.pvcpipe")
+            val relative = context.dataDir.toPath().relativize(archive)
+            Uri.fromFile(releaseRoot.resolve(relative.toString()))
+        } else {
+            source
+        }
         var restarts = 0
         val platform = object : BackupRestore.Platform {
-            override fun document(uri: Uri): StoredFileHelper = delegate.document(uri)
+            override fun document(uri: Uri): StoredFileHelper = delegate.document(source)
             override fun checkpoint() = Unit
             override fun normalizeImportedPreferences(values: MutableMap<String, Any>) = delegate.normalizeImportedPreferences(values)
             override fun restart() {
@@ -185,15 +205,23 @@ class RestoreEmulatorTest {
             }
             override fun reportRestoreFailure(error: Throwable) = throw AssertionError("Restore failed", error)
         }
+        val locator = BackupFileLocator(context)
+        val validator = BackupDatabaseValidator(context)
+        val archives = if (arguments.getString("restoreTestStorageBudget") == "true") {
+            // Isolate journal and activation checks from the Android getFileStore failure.
+            ImportExportManager(locator, validator, BackupCopyPolicy(usableSpace = { it.toFile().usableSpace }))
+        } else {
+            ImportExportManager(locator, validator)
+        }
         val backups = BackupRestore(
             BackupOperations(Schedulers.trampoline()),
-            ImportExportManager(BackupFileLocator(context), BackupDatabaseValidator(context)),
+            archives,
             preferences,
             context.getString(R.string.import_export_data_path),
             platform,
             Schedulers.trampoline()
         )
-        val inspection = backups.inspect(Uri.fromFile(archive.toFile())).blockingGet()
+        val inspection = backups.inspect(remembered).blockingGet()
         backups.restore(inspection, if (scenario == "staged-db") BackupRestore.RestoreChoice.DATABASE_ONLY else BackupRestore.RestoreChoice.DATABASE_AND_SETTINGS).blockingAwait()
         assertEquals(1, restarts)
         assertTrue(PendingDatabaseRestore.hasPending(database))

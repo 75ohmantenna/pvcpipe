@@ -1,37 +1,47 @@
 #!/usr/bin/env python3
 """Host-driven restore checks on an explicitly allowed disposable emulator.
 
-Create/start the AVD and install/launch the app with Android CLI first. Build and
-install the normal and fixture androidTest APKs separately. This driver refuses physical devices and
-checks the exact AVD name, installed APK hashes, and a per-run private marker.
-It never installs, uninstalls, invokes pm clear, or uses Gradle device tasks.
+Create/start the AVD and install/launch the debug app first. Build and install
+the normal and fixture androidTest APKs separately. This driver refuses
+physical devices and checks the exact AVD name, installed APK hashes, and a
+per-run private marker. The driver never uninstalls, invokes pm clear, or uses
+Gradle device tasks.
 The guarded fixtures replace the default database/preferences on that disposable
 installation; they are not suitable for an existing user installation.
 
 Fixture/fault phases use RestoreFixtureRunner (a bare Application) so startup
 cannot consume the journal before a deterministic checkpoint. Verification uses
 AndroidJUnitRunner and the actual production App, including attachBaseContext.
-The two choice cases use the real settings dialog/system document picker and
-production ProcessPhoenix restart through Android CLI outside target instrumentation.
-Other nonterminal phases stay alive until the host sends SIGKILL; their expected
-instrumentation termination is not counted as a passing JUnit result.
+The two choice cases and optional final legacy restore use the real settings
+dialog, system document picker and production ProcessPhoenix restart outside
+target instrumentation. Other nonterminal phases stay alive until the host
+sends SIGKILL; their expected instrumentation termination is not counted as a
+passing JUnit result.
 """
 
 import argparse
+from collections import Counter
+from contextlib import closing
 import hashlib
 import json
 from pathlib import Path
 import re
 import shlex
+import sqlite3
 import subprocess
+import tempfile
 import time
 import uuid
+import xml.etree.ElementTree as ET
+import zipfile
 
 
 PACKAGE = "org.seventyfiveohmantenna.pvcpipe.debug"
+RELEASE_PACKAGE = "org.seventyfiveohmantenna.pvcpipe"
 TEST_PACKAGE = PACKAGE + ".test"
 FIXTURE_PACKAGE = PACKAGE + ".restorefixture"
 TEST = "org.schabi.newpipe.settings.RestoreEmulatorTest#runPhase"
+LEGACY_DOWNLOADS = "us.shandian.giga.service.LegacyRestoreDownloadsTest#runPhase"
 NORMAL = "androidx.test.runner.AndroidJUnitRunner"
 BARE = "org.schabi.newpipe.settings.RestoreFixtureRunner"
 CASES = (
@@ -102,6 +112,8 @@ class Driver:
                    "-e", "restoreCase", case, "-e", "restorePhase", phase]
         if step:
             command += ["-e", "restoreStep", step, "-e", "restoreOccurrence", str(occurrence)]
+        if self.args.test_storage_budget:
+            command += ["-e", "restoreTestStorageBudget", "true"]
         command += [(FIXTURE_PACKAGE if bare else TEST_PACKAGE) + "/" + runner]
         log = self.output / f"{case}-{phase}.txt"
         stream = log.open("wb")
@@ -205,19 +217,25 @@ class Driver:
 
     def tap(self, selector):
         self.android("input", "--device", self.args.serial, "tap", selector,
-                     "--wait", "10000")
+                     "--wait", "20000")
 
     def restore_with_ui(self, case):
         name = f"{case}-{self.nonce}.zip"
         source = f"files/restore-emulator-{self.nonce}/{case}/source.zip"
         local = self.output / name
         local.write_bytes(self.private(source).stdout)
+        self.restore_archive_with_ui(case, local, case != "choice-db")
+
+    def restore_archive_with_ui(self, case, local, include_settings, package=PACKAGE):
+        name = local.name
         self.shell("mkdir", "-p", "/sdcard/Download")
-        self.adb("push", str(local), "/sdcard/Download/" + name)
+        device_zip = "/sdcard/Download/" + name
+        self.adb("push", str(local), device_zip)
+        transferred = self.shell("sha256sum", device_zip).stdout.decode().split()[0]
+        assert transferred == hashlib.sha256(local.read_bytes()).hexdigest()
         # Run outside target instrumentation: Android force-stops an instrumented app when
         # its process dies, which otherwise interferes with ProcessPhoenix's new activity.
-        self.android("run", "--device", self.args.serial, "--apks", self.args.app_apk,
-                     "--activity", "org.schabi.newpipe.MainActivity")
+        self.start_main_activity(case, package)
         self.layout(case, "main")
         self.tap("desc=Open drawer")
         self.tap("text=/^Settings$/i")
@@ -228,26 +246,234 @@ class Driver:
         self.tap("text=/^Downloads$/i,id=android:id/title")
         self.layout(case, "downloads")
         self.tap("text=/^" + re.escape(name) + "$/")
+        selected = self.layout(case, "file-selected")
+        for window in selected:
+            buttons = [node.get("resource-id", "") for node in window.get("content", [])
+                       if (node.get("resource-id") or "").endswith(":id/action_menu_select")]
+            if buttons:
+                self.tap("id=" + buttons[0])
+                break
         self.tap("text=/^OK$/i")
         self.layout(case, "restore-choice")
-        pids = self.shell("pidof", PACKAGE).stdout.decode().split()
+        pids = self.shell("pidof", package).stdout.decode().split()
         assert len(pids) == 1, pids
-        choice = "Restore without settings" if case == "choice-db" else "Restore with settings"
+        choice = "Restore with settings" if include_settings else "Restore without settings"
         self.tap("text=/^" + choice + "$/i")
         self.await_exit(pids[0])
-        self.await_production_restart(case, int(pids[0]))
+        self.await_production_restart(case, int(pids[0]), package)
         self.layout(case, "restarted")
 
-    def await_production_restart(self, case, old_pid):
-        deadline = time.monotonic() + 45
+    def start_main_activity(self, case, package):
+        started = self.shell("am", "start", "-n", package + "/org.schabi.newpipe.MainActivity")
+        launch = started.stdout.decode(errors="replace")
+        assert "Error" not in launch, launch
+        self.event("main-start", case=case, package=package, output=launch.strip())
+
+    def normal_test(self, label, test, *arguments):
+        result = self.shell("am", "instrument", "-w", "-e", "class", test,
+                            *arguments, TEST_PACKAGE + "/" + NORMAL)
+        output = result.stdout.decode(errors="replace")
+        self.output.joinpath(label + ".txt").write_text(output)
+        assert re.search(r"^OK \(1 test\)\s*$", output, flags=re.MULTILINE), output
+        self.event("test-pass", label=label, output=output.strip().splitlines()[-1])
+
+    def retained_downloads(self, phase):
+        self.normal_test("legacy-downloads-" + phase, LEGACY_DOWNLOADS,
+                         "-e", "restoreDisposable", "true", "-e", "restoreNonce", self.nonce,
+                         "-e", "restorePhase", phase)
+
+    def download_hashes(self):
+        paths = ["databases/downloads.db", "files/pending_downloads/1700000000002",
+                 "files/legacy-restore-media/legacy-restore-finished.bin",
+                 "files/legacy-restore-media/legacy-restore-pending.bin"]
+        return {path: hashlib.sha256(self.private(path).stdout).hexdigest() for path in paths}
+
+    def verify_legacy_archive(self, archive, package=PACKAGE, uri_scheme="content"):
+        tables = ("subscriptions", "feed_group", "feed_group_subscription_join", "remote_playlists",
+                  "streams", "playlists", "playlist_stream_join", "feed", "stream_history",
+                  "stream_state", "search_history", "feed_last_updated")
+        with tempfile.TemporaryDirectory(dir=self.output) as scratch:
+            directory = Path(scratch)
+            expected = directory / "archive.db"
+            actual = directory / "restored.db"
+            with zipfile.ZipFile(archive) as source:
+                expected.write_bytes(source.read("newpipe.db"))
+            actual.write_bytes(self.legacy_private(package, "databases/newpipe.db").stdout)
+            wal = self.legacy_private(package, "databases/newpipe.db-wal", check=False)
+            if wal.returncode == 0:
+                actual.with_name("restored.db-wal").write_bytes(wal.stdout)
+            with closing(sqlite3.connect(expected)) as old, closing(sqlite3.connect(actual)) as restored:
+                assert restored.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+                assert restored.execute("PRAGMA foreign_key_check").fetchall() == []
+                counts = {}
+                for table in tables:
+                    before = Counter(old.execute(f"SELECT * FROM {table}"))
+                    after = Counter(restored.execute(f"SELECT * FROM {table}"))
+                    assert before == after, (table, before, after)
+                    counts[table] = sum(after.values())
+                self.event("legacy-library", package=package, table_rows=counts,
+                           schema=restored.execute("PRAGMA user_version").fetchone()[0])
+        preferences_xml = self.legacy_private(package, f"shared_prefs/{package}_preferences.xml")
+        prefs = ET.fromstring(preferences_xml.stdout)
+        nodes = {node.attrib.get("name"): node for node in prefs}
+        expected_prefs = {
+            "last_used_preferences_version": ("int", "10"),
+            "minimize_on_exit_key": ("string", "minimize_on_exit_popup_key"),
+            "default_download_threads": ("int", "7"),
+            "screen_brightness_timestamp_key": ("long", "12345"),
+            "playback_speed_key": ("float", "1.25"),
+            "enable_watch_history": ("boolean", "false"),
+            "legacy_fixture_note": ("string", "synthetic-only"),
+        }
+        for key, (kind, value) in expected_prefs.items():
+            node = nodes[key]
+            assert (node.tag, node.attrib.get("value", node.text)) == (kind, value), key
+        suggestions = nodes["show_search_suggestions"]
+        assert suggestions.tag == "set"
+        assert [(child.tag, child.text) for child in suggestions] == [
+            ("string", "show_local_search_suggestions")]
+        remembered = nodes["import_export_data_path"]
+        assert remembered.tag == "string" and remembered.text.startswith(uri_scheme + "://")
+        if uri_scheme == "file":
+            case = "legacy-final" if package == PACKAGE else "legacy-release"
+            archive_path = f"files/restore-emulator-{self.nonce}/{case}/source.zip"
+            assert remembered.text == f"file:///data/user/0/{package}/{archive_path}", remembered.text
+        self.event("legacy-preferences", package=package,
+                   types={key: kind for key, (kind, _) in expected_prefs.items()}
+                   | {"show_search_suggestions": "set"})
+
+    def legacy_private(self, package, path, check=True):
+        if package == PACKAGE:
+            return self.private(path, check=check)
+        assert package == RELEASE_PACKAGE
+        return self.adb("shell", "-T", shlex.join(
+            ["su", "0", "cat", f"/data/user/0/{package}/{path}"]), check=check)
+
+    def legacy(self):
+        archive = self.args.legacy_backup.resolve()
+        contents = archive.read_bytes()
+        digest = hashlib.sha256(contents).hexdigest()
+        expected = archive.with_name(archive.name + ".sha256").read_text().split()[0]
+        assert digest == expected, (digest, expected)
+        self.event("legacy-archive", filename=archive.name, sha256=digest)
+        self.retained_downloads("seed")
+        before = self.download_hashes()
+        if self.args.test_storage_budget:
+            case = "legacy-final"
+            checkpoint = self.stage_archive(case, "stage-legacy", contents)
+            self.start_main_activity(case, PACKAGE)
+            self.await_production_restart(case, checkpoint["pid"], PACKAGE)
+        else:
+            destination = self.output / f"pvcpipe-0.2.8-{self.nonce}.zip"
+            destination.write_bytes(contents)
+            self.restore_archive_with_ui("legacy-final", destination, True)
+        after = self.download_hashes()
+        assert before == after, (before, after)
+        self.event("legacy-retained-downloads", sha256=before)
+        self.retained_downloads("verify")
+        self.verify_legacy_archive(archive, uri_scheme="file" if self.args.test_storage_budget else "content")
+        print("PASS legacy-final", flush=True)
+
+    def stage_archive(self, case, phase, contents):
+        path = f"files/restore-emulator-{self.nonce}/{case}"
+        self.shell("run-as", PACKAGE, "mkdir", "-p", path)
+        self.shell("run-as", PACKAGE, "tee", path + "/source.zip", data=contents)
+        assert self.private(path + "/source.zip").stdout == contents
+        process, log = self.start(case, phase)
+        value = self.marker(case, phase, process, log)
+        process.wait(timeout=45)
+        assert value["state"] == "staged" and not value["productionApp"]
+        assert "OK (1 test)" in log.read_text()
+        self.event("legacy-staged-by-test", case=case, reason="Android Files.getFileStore failure")
+        return value
+
+    def seed_release(self):
+        archive = self.args.legacy_backup.resolve()
+        assert self.shell("getprop", "ro.debuggable").stdout.strip() == b"1"
+        assert self.shell("su", "0", "id", "-u").stdout.strip() == b"0"
+        paths = self.shell("pm", "path", RELEASE_PACKAGE).stdout.decode().splitlines()
+        assert len(paths) == 1 and paths[0].startswith("package:"), paths
+        installed = self.adb("exec-out", "cat", paths[0][8:]).stdout
+        expected = hashlib.sha256(self.args.release_apk.read_bytes()).hexdigest()
+        assert hashlib.sha256(installed).hexdigest() == expected
+        self.event("legacy-release-apk", package=RELEASE_PACKAGE, sha256=expected)
+        if self.args.test_storage_budget:
+            original_downloads = self.download_hashes()
+            self.seed_release_from_staged_archive(archive.read_bytes())
+            assert self.download_hashes() == original_downloads
+            self.verify_legacy_archive(archive, uri_scheme="file")
+        else:
+            destination = self.output / f"pvcpipe-release-0.2.8-{self.nonce}.zip"
+            destination.write_bytes(archive.read_bytes())
+            self.restore_archive_with_ui("legacy-release", destination, True, RELEASE_PACKAGE)
+        self.verify_legacy_archive(archive, RELEASE_PACKAGE,
+                                   uri_scheme="file" if self.args.test_storage_budget else "content")
+        print("PASS legacy-release", flush=True)
+
+    def seed_release_from_staged_archive(self, contents):
+        # Both packages are verified installations on the already guarded userdebug AVD.
+        # Production release startup consumes the transaction. Only the fixture stages it.
+        case = "legacy-release"
+        self.stage_archive(case, "stage-release", contents)
+        for package in (PACKAGE, RELEASE_PACKAGE):
+            self.shell("am", "force-stop", package)
+            assert not self.shell("pidof", package, check=False).stdout.strip()
+
+        debug_root = f"/data/user/0/{PACKAGE}"
+        release_root = f"/data/user/0/{RELEASE_PACKAGE}"
+        path = f"files/restore-emulator-{self.nonce}/{case}"
+        pending = "databases/newpipe.db.restore-transaction"
+        source = f"{debug_root}/{pending}"
+        destination = f"{release_root}/{pending}"
+        temporary = f"{release_root}/databases/backup-transaction-{self.nonce}"
+        release_fixture = f"{release_root}/files/restore-emulator-{self.nonce}"
+
+        owner = self.shell("su", "0", "stat", "-c", "%u:%g", release_root).stdout.decode().strip()
+        assert re.fullmatch(r"\d+:\d+", owner) and all(int(uid) >= 10000 for uid in owner.split(":"))
+        label = self.shell("su", "0", "ls", "-Zd", release_root).stdout.decode().split()[0]
+        assert re.fullmatch(r"u:object_r:app_data_file:s0(?::c\d+(?:,c\d+)*)?", label), label
+        for path_to_create in (f"{release_root}/databases", f"{release_root}/files"):
+            if self.shell("su", "0", "test", "-d", path_to_create, check=False).returncode:
+                self.shell("su", "0", "mkdir", "-m", "700", path_to_create)
+                self.shell("su", "0", "chown", owner, path_to_create)
+                self.shell("su", "0", "chcon", label, path_to_create)
+        for path_to_create in (destination, temporary, release_fixture):
+            assert self.shell("su", "0", "test", "!", "-e", path_to_create).returncode == 0
+        assert self.shell("su", "0", "test", "!", "-e", f"{release_root}/databases/newpipe.db.restore").returncode == 0
+        expected_files = ("database", "intent", "request")
+        assert sorted(self.shell("su", "0", "ls", "-A", source).stdout.decode().split()) == list(expected_files)
+        hashes = {name: hashlib.sha256(self.private(f"{pending}/{name}").stdout).hexdigest()
+                  for name in expected_files}
+
+        self.shell("su", "0", "mkdir", "-p", f"{release_root}/{path}")
+        self.shell("su", "0", "cp", f"{debug_root}/{path}/source.zip", f"{release_root}/{path}/source.zip")
+        self.shell("su", "0", "chown", "-R", owner, release_fixture)
+        self.shell("su", "0", "chcon", "-R", label, release_fixture)
+        assert self.legacy_private(RELEASE_PACKAGE, path + "/source.zip").stdout == contents
+        self.shell("su", "0", "mv", source, temporary)
+        self.shell("su", "0", "chown", "-R", owner, temporary)
+        self.shell("su", "0", "chcon", "-R", label, temporary)
+        self.shell("su", "0", "mv", temporary, destination)
+        for name, digest in hashes.items():
+            restored = self.legacy_private(RELEASE_PACKAGE, f"{pending}/{name}").stdout
+            assert hashlib.sha256(restored).hexdigest() == digest
+        self.shell("sync")
+        self.event("legacy-release-private-seed", transaction_sha256=hashes)
+        self.start_main_activity(case, RELEASE_PACKAGE)
+        self.await_production_restart(case, None, RELEASE_PACKAGE)
+
+    def await_production_restart(self, case, old_pid, package):
+        deadline = time.monotonic() + 75
         while time.monotonic() < deadline:
-            pids = self.shell("pidof", PACKAGE, check=False).stdout.decode().split()
+            pids = self.shell("pidof", package, check=False).stdout.decode().split()
             activities = self.shell("dumpsys", "activity", "activities").stdout.decode()
             resumed = [line.strip() for line in activities.splitlines()
-                       if "mResumedActivity" in line and PACKAGE in line
+                       if ("mResumedActivity" in line or "topResumedActivity" in line)
+                       and package + "/" in line
                        and "org.schabi.newpipe.MainActivity" in line]
             if pids and str(old_pid) not in pids and resumed:
-                self.event("production-restart", case=case, old_pid=old_pid,
+                kind = "production-startup" if old_pid is None else "production-restart"
+                self.event(kind, case=case, package=package, old_pid=old_pid,
                            new_pids=[int(pid) for pid in pids], resumed=resumed)
                 return
             time.sleep(0.3)
@@ -257,7 +483,7 @@ class Driver:
         self.validate_target()
         passed = []
         try:
-            for case in CASES:
+            for case in self.args.cases:
                 self.held(case, "prepare")
                 if case.startswith("choice-"):
                     self.restore_with_ui(case)
@@ -275,20 +501,34 @@ class Driver:
                     self.held(case, "later")
                 self.verify(case)
                 passed.append(case)
+            if self.args.legacy_backup:
+                self.legacy()
+                passed.append("legacy-final")
+            if self.args.release_apk:
+                self.seed_release()
+                passed.append("legacy-release")
         finally:
             for process, stream in self.active:
                 if process.poll() is None:
                     process.terminate()  # Stop the host client, not an arbitrary Android process.
                     process.wait(timeout=10)
                 stream.close()
-            self.output.joinpath("summary.json").write_text(json.dumps(
-                dict(nonce=self.nonce, serial=self.args.serial, avd=self.args.avd_name,
-                     passed=passed, expected=list(CASES)), indent=2) + "\n")
+            expected = list(self.args.cases)
+            if self.args.legacy_backup:
+                expected.append("legacy-final")
+            if self.args.release_apk:
+                expected.append("legacy-release")
+            summary = dict(nonce=self.nonce, serial=self.args.serial, avd=self.args.avd_name,
+                           passed=passed, expected=expected,
+                           test_storage_budget=self.args.test_storage_budget)
+            self.output.joinpath("summary.json").write_text(json.dumps(summary, indent=2) + "\n")
             self.events.close()
-        assert len(passed) == len(CASES)
+        assert passed == expected
 
 
 def main():
+    if not __debug__:
+        raise SystemExit("Run without Python optimization so target and evidence checks remain enabled")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True)
     parser.add_argument("--avd-name", required=True)
@@ -297,7 +537,19 @@ def main():
     parser.add_argument("--app-apk", type=Path, default=Path("app/build/outputs/apk/debug/app-debug.apk"))
     parser.add_argument("--test-apk", type=Path, default=Path("app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"))
     parser.add_argument("--fixture-apk", type=Path, required=True)
-    Driver(parser.parse_args()).run()
+    parser.add_argument("--cases", nargs="+", choices=CASES, default=CASES)
+    parser.add_argument("--test-storage-budget", action="store_true",
+                        help="Stage file-URI fixtures with test-only usable-space injection")
+    parser.add_argument("--legacy-backup", type=Path,
+                        help="Finish by seeding retained downloads and restoring the frozen 0.2.8 ZIP")
+    parser.add_argument("--release-apk", type=Path,
+                        help="Also seed the matching installed 0.2.8 release on a userdebug AVD")
+    args = parser.parse_args()
+    if args.release_apk and not args.legacy_backup:
+        parser.error("--release-apk requires --legacy-backup")
+    if args.test_storage_budget and any(case.startswith("choice-") for case in args.cases):
+        parser.error("--test-storage-budget requires non-UI cases")
+    Driver(args).run()
 
 
 if __name__ == "__main__":
