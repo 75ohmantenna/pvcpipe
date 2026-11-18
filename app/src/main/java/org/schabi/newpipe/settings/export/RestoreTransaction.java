@@ -34,6 +34,7 @@ import java.util.stream.Collectors;
 public final class RestoreTransaction {
     private static final String[] SUFFIXES = {"", "-journal", "-wal", "-shm"};
     private static final int VERSION = 1;
+    private static final int DATASTORE_ACTIVATION_VERSION = 2;
     private static final int APPLIED = 1;
     private static final int ROLLED_BACK = 2;
     private static final int REJECTED = 3;
@@ -42,7 +43,12 @@ public final class RestoreTransaction {
         Map<String, ?> read() throws IOException;
         void replace(Map<String, Object> values) throws IOException;
         default void normalizeTarget(final Map<String, Object> target,
-                                     final Map<String, Object> current) { }
+                                     final Map<String, Object> current,
+                                     final boolean replaceAll) throws IOException { }
+
+        default boolean usesDataStore() {
+            return false;
+        }
     }
 
     @FunctionalInterface
@@ -52,7 +58,8 @@ public final class RestoreTransaction {
 
     public enum Step {
         BEFORE_PUBLISH, AFTER_PUBLISH, BEFORE_VALIDATION, AFTER_VALIDATION,
-        BEFORE_SNAPSHOT, AFTER_SNAPSHOT, AFTER_ACTIVATION,
+        BEFORE_SETTINGS_STAGE, AFTER_SETTINGS_STAGE, BEFORE_SNAPSHOT, AFTER_SNAPSHOT,
+        AFTER_ACTIVATION,
         BEFORE_REPLACE, AFTER_REPLACE, BEFORE_REMOVE_SIDECAR, AFTER_REMOVE_SIDECAR,
         BEFORE_PREFERENCES, AFTER_PREFERENCES, AFTER_COMMIT, AFTER_ROLLBACK,
         BEFORE_RETIRE, AFTER_RETIRE
@@ -192,11 +199,23 @@ public final class RestoreTransaction {
      * @throws IOException if startup cannot establish a consistent pair
      */
     public IOException recover() throws IOException {
+        return recover(false);
+    }
+
+    /** Resolves an earlier release's interrupted XML preference write before first migration. */
+    IOException recoverLegacyActivation() throws IOException {
+        return recover(true);
+    }
+
+    private IOException recover(final boolean legacyActivationOnly) throws IOException {
         synchronized (RestoreTransaction.class) {
             if (!Files.exists(database.getParent())) {
                 return null;
             }
             try (var channel = lockChannel(); var ignored = channel.lock()) {
+                if (legacyActivationOnly && !interruptedLegacyActivation()) {
+                    return null;
+                }
                 cleanupRetired();
                 if (!Files.exists(pending, LinkOption.NOFOLLOW_LINKS)
                         && !Files.exists(legacyPath(database), LinkOption.NOFOLLOW_LINKS)) {
@@ -235,6 +254,18 @@ public final class RestoreTransaction {
                 }
                 return finish(false, null);
             }
+        }
+    }
+
+    private boolean interruptedLegacyActivation() throws IOException {
+        if (!Files.exists(pending.resolve("activation"))
+                || Files.exists(pending.resolve("complete"))) {
+            return false;
+        }
+        try {
+            return !readActivation().dataStore;
+        } catch (final IOException invalid) {
+            throw new RecoveryException(invalid);
         }
     }
 
@@ -290,9 +321,16 @@ public final class RestoreTransaction {
         final Map<String, Object> target = request.replaceAll
                 ? new HashMap<>() : RestorePreferences.copy(oldValues);
         target.putAll(intent);
-        preferences.normalizeTarget(target, oldValues);
+        preferences.normalizeTarget(target, oldValues, request.replaceAll);
         write(pending.resolve("previous.preferences"), RestorePreferences.encode(oldValues));
-        write(pending.resolve("target.preferences"), RestorePreferences.encode(target));
+        final Path generation = pending.resolve("target.preferences");
+        final byte[] encoded = RestorePreferences.encode(target);
+        io.checkpoint(Step.BEFORE_SETTINGS_STAGE, generation);
+        write(generation, encoded);
+        if (!target.equals(RestorePreferences.decode(read(generation)))) {
+            throw new IOException("Staged settings did not match the restore target");
+        }
+        io.checkpoint(Step.AFTER_SETTINGS_STAGE, generation);
         final byte[][] oldHashes = new byte[SUFFIXES.length][];
         for (int i = 0; i < SUFFIXES.length; i++) {
             final Path live = live(i);
@@ -306,7 +344,7 @@ public final class RestoreTransaction {
         }
         write(pending.resolve("activation"), activation(oldHashes, digest(candidate),
                 digest(pending.resolve("previous.preferences")),
-                digest(pending.resolve("target.preferences"))));
+                digest(pending.resolve("target.preferences")), preferences.usesDataStore()));
         io.checkpoint(Step.AFTER_ACTIVATION, pending);
         final Activation active = readActivation();
         verify(candidate, active.databaseHash);
@@ -319,7 +357,7 @@ public final class RestoreTransaction {
         io.syncDirectory(database.getParent());
         io.checkpoint(Step.BEFORE_PREFERENCES, pending);
         verify(pending.resolve("target.preferences"), active.targetPreferences);
-        preferences.replace(RestorePreferences.decode(read(pending.resolve("target.preferences"))));
+        preferences.replace(RestorePreferences.decode(read(generation)));
         io.checkpoint(Step.AFTER_PREFERENCES, pending);
         complete(APPLIED);
         io.checkpoint(Step.AFTER_COMMIT, pending);
@@ -327,6 +365,9 @@ public final class RestoreTransaction {
 
     private void rollback() throws IOException {
         final Activation active = readActivation();
+        if (active.dataStore && !preferences.usesDataStore()) {
+            throw new IOException("Interrupted restore requires the DataStore settings writer");
+        }
         verify(pending.resolve("previous.preferences"), active.previousPreferences);
         final Map<String, Object> old = RestorePreferences.decode(
                 read(pending.resolve("previous.preferences")));
@@ -542,11 +583,12 @@ public final class RestoreTransaction {
     }
 
     private static byte[] activation(final byte[][] previous, final byte[] databaseHash,
-                                     final byte[] oldPreferences, final byte[] targetPreferences)
+                                     final byte[] oldPreferences, final byte[] targetPreferences,
+                                     final boolean dataStore)
             throws IOException {
         final var bytes = new ByteArrayOutputStream();
         try (var out = new DataOutputStream(bytes)) {
-            out.writeInt(VERSION);
+            out.writeInt(dataStore ? DATASTORE_ACTIVATION_VERSION : VERSION);
             out.write(databaseHash);
             out.write(oldPreferences);
             out.write(targetPreferences);
@@ -562,7 +604,10 @@ public final class RestoreTransaction {
 
     private Activation readActivation() throws IOException {
         try (var in = input(pending.resolve("activation"))) {
-            version(in);
+            final int format = in.readInt();
+            if (format != VERSION && format != DATASTORE_ACTIVATION_VERSION) {
+                throw new IOException("Unknown restore activation version");
+            }
             final byte[] databaseHash = hash(in);
             final byte[] oldPreferences = hash(in);
             final byte[] targetPreferences = hash(in);
@@ -571,7 +616,8 @@ public final class RestoreTransaction {
                 previous[i] = in.readBoolean() ? hash(in) : null;
             }
             end(in);
-            return new Activation(previous, databaseHash, oldPreferences, targetPreferences);
+            return new Activation(previous, databaseHash, oldPreferences, targetPreferences,
+                    format == DATASTORE_ACTIVATION_VERSION);
         }
     }
 
@@ -655,5 +701,6 @@ public final class RestoreTransaction {
                            byte[] databaseHash, byte[] intentHash) { }
 
     private record Activation(byte[][] previous, byte[] databaseHash,
-                              byte[] previousPreferences, byte[] targetPreferences) { }
+                              byte[] previousPreferences, byte[] targetPreferences,
+                              boolean dataStore) { }
 }

@@ -20,9 +20,20 @@ public final class RestoreProcess {
 
     static final class DiskPreferences implements RestoreTransaction.Preferences {
         private final Path file;
+        private final boolean dataStore;
 
         DiskPreferences(final Path directory) {
+            this(directory, false);
+        }
+
+        DiskPreferences(final Path directory, final boolean dataStore) {
             file = directory.resolve("live.preferences");
+            this.dataStore = dataStore;
+        }
+
+        @Override
+        public boolean usesDataStore() {
+            return dataStore;
         }
 
         @Override

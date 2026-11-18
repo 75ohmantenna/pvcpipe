@@ -137,6 +137,8 @@ public class RestoreTransactionTest {
     public void killedPreActivationCanFinishFromTheImmutableInput() throws Exception {
         for (final var step : new RestoreTransaction.Step[]{
                 RestoreTransaction.Step.BEFORE_VALIDATION, RestoreTransaction.Step.AFTER_VALIDATION,
+                RestoreTransaction.Step.BEFORE_SETTINGS_STAGE,
+                RestoreTransaction.Step.AFTER_SETTINGS_STAGE,
                 RestoreTransaction.Step.BEFORE_SNAPSHOT, RestoreTransaction.Step.AFTER_SNAPSHOT}) {
             final Path directory = fixture();
             publish(directory);
@@ -145,6 +147,54 @@ public class RestoreTransactionTest {
             assertEquals(0, child(directory, "recover", "NONE", 1));
             newPair(directory);
         }
+    }
+
+    @Test
+    public void interruptedSettingsStageRestagesFromTheCurrentPair() throws Exception {
+        final Path directory = fixture();
+        final Path database = directory.resolve("newpipe.db");
+        final RestoreProcess.DiskPreferences preferences =
+                new RestoreProcess.DiskPreferences(directory);
+        transaction(directory).publish(directory.resolve("candidate"),
+                Map.of("location", "archive"), false);
+        assertEquals(91, child(directory, "recover",
+                RestoreTransaction.Step.AFTER_SETTINGS_STAGE, 1));
+        oldPair(directory);
+
+        final Path staged = RestoreTransaction.transactionPath(database)
+                .resolve("target.preferences");
+        Files.writeString(staged, "torn staged settings");
+        preferences.replace(Map.of("version", "edited", "unknown", Set.of("a", "b")));
+        assertEquals(0, child(directory, "recover", "NONE", 1));
+        assertEquals("new DB", Files.readString(database));
+        assertEquals(Map.of("version", "edited", "unknown", Set.of("a", "b"),
+                "location", "archive"), preferences.read());
+    }
+
+    @Test
+    public void xmlRecoveryLeavesDataStoreActivationForTheDataStoreWriter() throws Exception {
+        final Path directory = fixture();
+        final Path database = directory.resolve("newpipe.db");
+        final var io = new RestoreTransaction.FileSystem() {
+            @Override
+            public void checkpoint(final RestoreTransaction.Step step, final Path path) {
+                if (step == RestoreTransaction.Step.AFTER_PREFERENCES) {
+                    throw new AssertionError("Simulated process death");
+                }
+            }
+        };
+        final var activation = new RestoreTransaction(database,
+                new RestoreProcess.DiskPreferences(directory, true), ignored -> { }, io);
+        publish(directory);
+        assertThrows(AssertionError.class, activation::recover);
+        newPair(directory);
+
+        final var xml = transaction(directory);
+        assertNull(xml.recoverLegacyActivation());
+        assertThrows(RestoreTransaction.RecoveryException.class, xml::recover);
+        newPair(directory);
+        assertNotNull(activation.recover());
+        oldPair(directory);
     }
 
     @Test
