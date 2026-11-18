@@ -31,6 +31,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mockStatic;
@@ -123,18 +124,24 @@ public class DownloadMissionDeletionTest {
 
     @Test
     public void checkpointCompanionFailureKeepsDeletionMarker() throws Exception {
-        final DownloadMission mission = mission();
+        final DownloadMission mission = spy(mission());
         final File checkpoint = mission.metadata;
         final File companion = new File(checkpoint.getPath() + ".new");
-        assertTrue(companion.mkdir());
-        Files.write(new File(companion, "blocked").toPath(), bytes);
+        final File blocked = new File(companion, "blocked");
+        // AtomicFile itself uses .new. Block cleanup after the receipt has been written.
+        doAnswer(invocation -> {
+            assertTrue(companion.mkdir());
+            Files.write(blocked.toPath(), bytes);
+            return invocation.callRealMethod();
+        }).doCallRealMethod().when(mission).deleteMetadata();
         assertFalse(mission.delete());
         assertFalse(new File(folder.getRoot(), "media.bin").exists());
         assertTrue(checkpoint.isFile());
         final DownloadMission saved = Utility.readFromFile(checkpoint);
         assertNotNull(saved);
         assertTrue(saved.isDeletionPending());
-        Files.delete(new File(companion, "blocked").toPath());
+        assertTrue(saved.mediaDeleted);
+        Files.delete(blocked.toPath());
         Files.delete(companion.toPath());
         assertTrue(mission.delete());
         assertFalse(checkpoint.exists());
