@@ -8,11 +8,18 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
 import android.os.SystemClock
-import android.widget.CheckBox
-import android.widget.EditText
 import androidx.appcompat.app.AlertDialog
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.core.content.IntentCompat
-import androidx.preference.PreferenceManager
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -27,15 +34,20 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.schabi.newpipe.R
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.pvc.feature.logcat.PvcLogcatDumper
+import org.schabi.newpipe.settings.SettingsPreferences
 
 /** Synthetic reports only. Every outgoing activity intent is canceled before any recipient opens. */
 @RunWith(AndroidJUnit4::class)
 class ReportingActionsTest {
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val outgoing = Collections.synchronizedList(mutableListOf<Intent>())
@@ -54,7 +66,7 @@ class ReportingActionsTest {
 
     @Before
     fun setUp() {
-        preferences = PreferenceManager.getDefaultSharedPreferences(context)
+        preferences = SettingsPreferences.get(context)
         captureKey = context.getString(R.string.diagnostic_log_capture_opt_in_key)
         savedCapture = if (preferences.contains(captureKey)) {
             preferences.getBoolean(captureKey, true)
@@ -87,13 +99,11 @@ class ReportingActionsTest {
         completeLog(info)
         launch(info)
         awaitLogAvailable()
+        setComment("synthetic copy comment")
+        press(R.string.reporting_include_log)
         var expected = ""
-        scenario!!.onActivity { activity ->
-            activity.findViewById<EditText>(R.id.errorCommentBox).setText("synthetic copy comment")
-            activity.findViewById<CheckBox>(R.id.includeDiagnosticLog).isChecked = true
-            expected = report(activity, "buildMarkdown")
-            activity.findViewById<android.view.View>(R.id.errorReportCopyButton).performClick()
-        }
+        scenario!!.onActivity { expected = report(it, "buildMarkdown") }
+        press(R.string.reporting_copy)
         scenario!!.onActivity { activity ->
             val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val clip = checkNotNull(clipboard.primaryClip)
@@ -111,13 +121,11 @@ class ReportingActionsTest {
         completeLog(info)
         launch(info)
         awaitLogAvailable()
+        attachment().assertIsOff()
+        setComment("synthetic share comment")
         var expected = ""
-        scenario!!.onActivity { activity ->
-            assertFalse(activity.findViewById<CheckBox>(R.id.includeDiagnosticLog).isChecked)
-            activity.findViewById<EditText>(R.id.errorCommentBox).setText("synthetic share comment")
-            expected = report(activity, "buildJson")
-            activity.findViewById<android.view.View>(R.id.errorReportShareButton).performClick()
-        }
+        scenario!!.onActivity { expected = report(it, "buildJson") }
+        press(R.string.reporting_share)
         val send = awaitSend()
         assertEquals(expected, send.getStringExtra(Intent.EXTRA_TEXT))
         assertFalse(send.hasExtra(Intent.EXTRA_STREAM))
@@ -132,10 +140,8 @@ class ReportingActionsTest {
         val file = completeLog(info)
         launch(info)
         awaitLogAvailable()
-        scenario!!.onActivity { activity ->
-            activity.findViewById<CheckBox>(R.id.includeDiagnosticLog).isChecked = true
-            activity.findViewById<android.view.View>(R.id.errorReportShareButton).performClick()
-        }
+        press(R.string.reporting_include_log)
+        press(R.string.reporting_share)
         val send = awaitSend()
         val uri = IntentCompat.getParcelableExtra(send, Intent.EXTRA_STREAM, Uri::class.java)
         assertNotNull(uri)
@@ -153,10 +159,10 @@ class ReportingActionsTest {
         completeLog(info)
         launch(info)
         awaitLogAvailable()
-        scenario!!.onActivity { it.findViewById<CheckBox>(R.id.includeDiagnosticLog).isChecked = true }
+        press(R.string.reporting_include_log)
         scenario!!.recreate()
         awaitLogAvailable()
-        scenario!!.onActivity { assertFalse(it.findViewById<CheckBox>(R.id.includeDiagnosticLog).isChecked) }
+        attachment().assertIsOff()
         assertTrue(outgoing.isEmpty())
     }
 
@@ -166,7 +172,7 @@ class ReportingActionsTest {
         completeLog(original)
         launch(original)
         awaitLogAvailable()
-        scenario!!.onActivity { it.findViewById<CheckBox>(R.id.includeDiagnosticLog).isChecked = true }
+        press(R.string.reporting_include_log)
         val replacement = syntheticInfo("replacement synthetic request")
         completeLog(replacement)
         scenario!!.onActivity { activity ->
@@ -175,10 +181,8 @@ class ReportingActionsTest {
             method.invoke(activity, reportIntent(replacement))
         }
         awaitLogAvailable()
-        scenario!!.onActivity { activity ->
-            assertFalse(activity.findViewById<CheckBox>(R.id.includeDiagnosticLog).isChecked)
-            activity.findViewById<android.view.View>(R.id.errorReportShareButton).performClick()
-        }
+        attachment().assertIsOff()
+        press(R.string.reporting_share)
         val send = awaitSend()
         assertFalse(send.hasExtra(Intent.EXTRA_STREAM))
         assertTrue(checkNotNull(send.getStringExtra(Intent.EXTRA_TEXT)).contains(replacement.request))
@@ -188,12 +192,8 @@ class ReportingActionsTest {
     fun missingLogLeavesTextOnlyShareAvailable() {
         launch(syntheticInfo())
         awaitLogLookup()
-        scenario!!.onActivity { activity ->
-            val checkbox = activity.findViewById<CheckBox>(R.id.includeDiagnosticLog)
-            assertFalse(checkbox.isChecked)
-            assertFalse(checkbox.isEnabled)
-            activity.findViewById<android.view.View>(R.id.errorReportShareButton).performClick()
-        }
+        attachment().assertIsOff().assertIsNotEnabled()
+        press(R.string.reporting_share)
         assertFalse(awaitSend().hasExtra(Intent.EXTRA_STREAM))
     }
 
@@ -203,9 +203,9 @@ class ReportingActionsTest {
         val file = completeLog(info)
         launch(info)
         awaitLogAvailable()
-        scenario!!.onActivity { it.findViewById<CheckBox>(R.id.includeDiagnosticLog).isChecked = true }
+        press(R.string.reporting_include_log)
         check(file.delete())
-        scenario!!.onActivity { it.findViewById<android.view.View>(R.id.errorReportShareButton).performClick() }
+        press(R.string.reporting_share)
         awaitSelectionCleared()
         assertTrue(outgoing.isEmpty())
     }
@@ -216,10 +216,10 @@ class ReportingActionsTest {
         val file = completeLog(info)
         launch(info)
         awaitLogAvailable()
-        scenario!!.onActivity { it.findViewById<CheckBox>(R.id.includeDiagnosticLog).isChecked = true }
+        press(R.string.reporting_include_log)
         check(file.setReadable(false, false))
         try {
-            scenario!!.onActivity { it.findViewById<android.view.View>(R.id.errorReportShareButton).performClick() }
+            press(R.string.reporting_share)
             awaitSelectionCleared()
             assertTrue(outgoing.isEmpty())
         } finally {
@@ -233,9 +233,9 @@ class ReportingActionsTest {
         val file = completeLog(info)
         launch(info)
         awaitLogAvailable()
-        scenario!!.onActivity { it.findViewById<CheckBox>(R.id.includeDiagnosticLog).isChecked = true }
+        press(R.string.reporting_include_log)
         file.writeText(logHeader(file) + "synthetic unfinished replacement\n")
-        scenario!!.onActivity { it.findViewById<android.view.View>(R.id.errorReportShareButton).performClick() }
+        press(R.string.reporting_share)
         awaitSelectionCleared()
         assertTrue(outgoing.isEmpty())
     }
@@ -252,10 +252,7 @@ class ReportingActionsTest {
         expectIncomplete(file)
         launch(info)
         awaitLogLookup()
-        scenario!!.onActivity { activity ->
-            assertFalse(activity.findViewById<CheckBox>(R.id.includeDiagnosticLog).isChecked)
-            assertFalse(activity.findViewById<CheckBox>(R.id.includeDiagnosticLog).isEnabled)
-        }
+        attachment().assertIsOff().assertIsNotEnabled()
         assertTrue(outgoing.isEmpty())
     }
 
@@ -265,9 +262,7 @@ class ReportingActionsTest {
         val file = completeLog(info)
         launch(info)
         awaitLogAvailable()
-        scenario!!.onActivity { activity ->
-            activity.findViewById<android.view.View>(R.id.reportingNoticeButton).performClick()
-        }
+        press(R.string.reporting_notice)
         awaitDialogText(context.getString(R.string.reporting_notice_body))
         dismissDialog()
         var markdown = ""
@@ -275,17 +270,15 @@ class ReportingActionsTest {
         scenario!!.onActivity { activity ->
             markdown = report(activity, "buildMarkdown")
             json = report(activity, "buildJson")
-            activity.findViewById<android.view.View>(R.id.inspectReportButton).performClick()
         }
+        press(R.string.reporting_inspect_report)
         awaitDialogText(markdown)
         awaitDialogText(json)
         dismissDialog()
-        scenario!!.onActivity { activity ->
-            activity.findViewById<android.view.View>(R.id.inspectDiagnosticLogButton).performClick()
-        }
+        press(R.string.reporting_inspect_log)
         awaitDialogText(file.readText())
         dismissDialog()
-        scenario!!.onActivity { assertFalse(it.findViewById<CheckBox>(R.id.includeDiagnosticLog).isChecked) }
+        attachment().assertIsOff()
         assertTrue("Notice and previews must not launch a browser, mail client or share recipient", outgoing.isEmpty())
     }
 
@@ -348,19 +341,26 @@ class ReportingActionsTest {
         completed
     }
 
+    private fun press(label: Int) {
+        compose.onNodeWithText(context.getString(label)).performScrollTo().performClick()
+    }
+
+    private fun setComment(text: String) {
+        compose.onNode(hasSetTextAction())
+            .performScrollTo()
+            .performTextReplacement(text)
+    }
+
+    private fun attachment() = compose.onNodeWithText(context.getString(R.string.reporting_include_log))
+
     private fun awaitLogAvailable() = awaitCondition {
-        var enabled = false
-        scenario!!.onActivity { enabled = it.findViewById<CheckBox>(R.id.includeDiagnosticLog).isEnabled }
-        enabled
+        SemanticsProperties.Disabled !in attachment().fetchSemanticsNode().config
     }
 
     private fun awaitSelectionCleared() = awaitCondition {
-        var cleared = false
-        scenario!!.onActivity {
-            val checkbox = it.findViewById<CheckBox>(R.id.includeDiagnosticLog)
-            cleared = !checkbox.isChecked && !checkbox.isEnabled
-        }
-        cleared
+        val config = attachment().fetchSemanticsNode().config
+        SemanticsProperties.Disabled in config &&
+            config[SemanticsProperties.ToggleableState] == ToggleableState.Off
     }
 
     private fun awaitSend(): Intent {

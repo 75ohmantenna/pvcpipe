@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="about_compose" type="id"/>
+    <item name="errorMessageView" type="id"/>
+    <item name="error_report_compose" type="id"/>
+</resources>

@@ -120,7 +120,8 @@
 
         <activity
             android:name=".error.ErrorActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- giga get related -->
         <activity

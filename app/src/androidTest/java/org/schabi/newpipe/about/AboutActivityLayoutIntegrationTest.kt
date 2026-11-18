@@ -85,9 +85,9 @@ class AboutActivityLayoutIntegrationTest {
             scenario.onActivity { activity ->
                 val pager = activity.findViewById<ViewPager2>(R.id.about_viewPager2)
                 val anchor = activity.findViewById<View>(
-                    if (position == 0) R.id.about_app_version else R.id.licenses_software_components
+                    if (position == 0) R.id.about_compose else R.id.licenses_software_components
                 )
-                val page = anchor?.parent?.parent as? View
+                val page = if (position == 0) anchor else anchor?.parent?.parent as? View
                 val bounds = Rect()
                 val ready = pager.currentItem == position && pager.scrollState == ViewPager2.SCROLL_STATE_IDLE &&
                     page != null && page.isLaidOut && page.getGlobalVisibleRect(bounds) && !bounds.isEmpty

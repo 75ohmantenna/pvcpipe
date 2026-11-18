@@ -4,10 +4,13 @@ import android.app.Application
 import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Looper
-import android.view.View
-import android.widget.CheckBox
-import android.widget.EditText
-import androidx.preference.PreferenceManager
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import java.io.IOException
 import java.io.ObjectOutputStream
 import java.nio.file.Files
@@ -17,12 +20,14 @@ import org.acra.ReportField
 import org.acra.builder.ReportBuilder
 import org.acra.collector.Collector
 import org.acra.data.CrashReportData
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito
@@ -36,7 +41,9 @@ import org.schabi.newpipe.App
 import org.schabi.newpipe.MainActivity
 import org.schabi.newpipe.R
 import org.schabi.newpipe.pvc.feature.logcat.PvcLogcatDumper
+import org.schabi.newpipe.settings.SettingsPreferences
 import org.schabi.newpipe.settings.export.BackupFileLocator
+import org.schabi.newpipe.settings.export.BackupPreferencePrivacy
 import org.schabi.newpipe.settings.export.ImportExportManager
 import org.schabi.newpipe.settings.export.PendingDatabaseRestore
 import org.schabi.newpipe.settings.export.RestoreTransaction
@@ -46,16 +53,25 @@ import us.shandian.giga.io.FileStream
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [34])
 class DiagnosticPrivacyTest {
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
     private val context get() = RuntimeEnvironment.getApplication()
-    private val preferences get() = PreferenceManager.getDefaultSharedPreferences(context)
+    private val preferences get() = SettingsPreferences.get(context)
     private val key = DiagnosticPrivacy.CAPTURE_OPT_IN_KEY
 
     @Before
     fun setup() {
+        SettingsPreferences.initialize(context)
         preferences.edit().clear().commit()
         val app = App()
         ReflectionHelpers.setField(app, "mBase", context)
         ReflectionHelpers.setStaticField(App::class.java, "instance", app)
+    }
+
+    @After
+    fun closeSettings() {
+        SettingsPreferences.closeForTest(context)
     }
 
     @Test
@@ -67,8 +83,14 @@ class DiagnosticPrivacyTest {
         assertFalse(PvcLogcatDumper.isLogcatDumperEnabled(context))
         preferences.edit().putBoolean(key, true).commit()
         assertTrue(PvcLogcatDumper.isLogcatDumperEnabled(context))
-        assertTrue(DiagnosticPrivacy.captureEnabled(context.getSharedPreferences(context.packageName + "_preferences", 0)))
+        assertTrue(context.getSharedPreferences(context.packageName + "_preferences", 0).getBoolean(key, false))
+        SettingsPreferences.closeForTest(context)
+        SettingsPreferences.initialize(context)
+        assertTrue(PvcLogcatDumper.isLogcatDumperEnabled(context))
+
         preferences.edit().putBoolean(key, false).commit()
+        SettingsPreferences.closeForTest(context)
+        SettingsPreferences.initialize(context)
         assertFalse(PvcLogcatDumper.isLogcatDumperEnabled(context))
     }
 
@@ -96,19 +118,19 @@ class DiagnosticPrivacyTest {
         val intent = Intent(context, ErrorActivity::class.java).putExtra(ErrorActivity.ERROR_INFO, info)
         Robolectric.buildActivity(ErrorActivity::class.java, intent).setup().use { controller ->
             val activity = controller.get()
-            activity.findViewById<EditText>(R.id.errorCommentBox).setText("personal comment")
+            compose.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("personal comment")
             val json = ReflectionHelpers.callInstanceMethod<String>(activity, "buildJson")
             val markdown = ReflectionHelpers.callInstanceMethod<String>(activity, "buildMarkdown")
             assertTrue(json.contains("personal comment"))
             assertTrue(markdown.contains("personal comment"))
             assertTrue(json.contains("trace remains sensitive"))
             assertTrue(markdown.contains("request remains sensitive"))
-            assertFalse(activity.findViewById<CheckBox>(R.id.includeDiagnosticLog).isChecked)
-            activity.findViewById<View>(R.id.errorReportCopyButton).performClick()
+            compose.onNodeWithText(context.getString(R.string.reporting_include_log)).assertIsOff()
+            compose.onNodeWithText(context.getString(R.string.reporting_copy)).performScrollTo().performClick()
             val clip = activity.getSystemService(ClipboardManager::class.java).primaryClip!!
             assertEquals(markdown, clip.getItemAt(0).text.toString())
             assertNull(clip.getItemAt(0).uri)
-            activity.findViewById<View>(R.id.errorReportShareButton).performClick()
+            compose.onNodeWithText(context.getString(R.string.reporting_share)).performScrollTo().performClick()
             val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10)
             var chooser: Intent? = null
             while (chooser == null && System.nanoTime() < deadline) {
@@ -127,7 +149,7 @@ class DiagnosticPrivacyTest {
                 for (index in 0 until clipData.itemCount) assertNull(clipData.getItemAt(index).uri)
             }
             controller.recreate()
-            assertFalse(controller.get().findViewById<CheckBox>(R.id.includeDiagnosticLog).isChecked)
+            compose.onNodeWithText(context.getString(R.string.reporting_include_log)).assertIsOff()
             val restored = ReflectionHelpers.callInstanceMethod<String>(controller.get(), "buildJson")
             val beforeTime = com.grack.nanojson.JsonParser.`object`().from(json).getString("time")
             assertEquals(beforeTime, com.grack.nanojson.JsonParser.`object`().from(restored).getString("time"))
@@ -137,10 +159,10 @@ class DiagnosticPrivacyTest {
     @Test
     fun `capture opt in controls only capture not timestamp`() {
         val captures = mutableListOf<Long>()
-        assertEquals(123L, DiagnosticPrivacy.captureTimestamp(preferences, 123L, captures::add))
+        assertEquals(123L, DiagnosticPrivacy.captureTimestamp(PvcLogcatDumper.isLogcatDumperEnabled(context), 123L, captures::add))
         assertTrue(captures.isEmpty())
         preferences.edit().putBoolean(key, true).commit()
-        assertEquals(456L, DiagnosticPrivacy.captureTimestamp(preferences, 456L, captures::add))
+        assertEquals(456L, DiagnosticPrivacy.captureTimestamp(PvcLogcatDumper.isLogcatDumperEnabled(context), 456L, captures::add))
         assertEquals(listOf(456L), captures)
         preferences.edit().putBoolean(key, false).commit()
         val before = System.currentTimeMillis()
@@ -158,9 +180,9 @@ class DiagnosticPrivacyTest {
                     val imported = mutableMapOf<String, Any>("pvc_settings_debug_logcat_dumper_key" to true)
                     if (incoming != null) imported[key] = incoming
                     if (version != null) imported["last_used_preferences_version"] = version
-                    DiagnosticPrivacy.preserveLocalConsent(imported, current)
+                    BackupPreferencePrivacy.preserveLocal(imported, current)
                     assertEquals(local, imported[key])
-                    assertEquals(true, imported["pvc_settings_debug_logcat_dumper_key"])
+                    assertFalse(imported.containsKey("pvc_settings_debug_logcat_dumper_key"))
                 }
             }
         }
@@ -193,7 +215,7 @@ class DiagnosticPrivacyTest {
                     if (legacy) manager.loadSerializedPrefs(file, preferences) else manager.loadJsonPrefs(file, preferences)
                     assertEquals(local, preferences.all[key])
                     assertEquals("restored", preferences.getString("ordinary", null))
-                    assertEquals(local == true, DiagnosticPrivacy.captureEnabled(preferences))
+                    assertEquals(local == true, PvcLogcatDumper.isLogcatDumperEnabled(context))
                 }
             }
         }
@@ -217,7 +239,7 @@ class DiagnosticPrivacyTest {
                         if (fail && step == RestoreTransaction.Step.AFTER_PREFERENCES) throw IOException("fixture failure")
                     }
                 }
-                val error = RestoreTransaction(database, PendingDatabaseRestore.preferenceStore(preferences), { }, io).recover()
+                val error = RestoreTransaction(database, PendingDatabaseRestore.preferenceStore(context), { }, io).recover()
                 if (fail) {
                     assertNotNull(error)
                     assertEquals(before, preferences.all)

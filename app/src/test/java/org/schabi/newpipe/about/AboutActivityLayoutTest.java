@@ -18,11 +18,13 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.schabi.newpipe.R;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 /** Keeps a short About page from determining the viewport used by the long licenses page. */
 @RunWith(RobolectricTestRunner.class)
@@ -48,6 +50,7 @@ public class AboutActivityLayoutTest {
     }
 
     private static void assertPagerFillsWindow() {
+        SettingsPreferences.INSTANCE.initialize(RuntimeEnvironment.getApplication());
         try (ActivityController<AboutActivity> controller =
                      Robolectric.buildActivity(AboutActivity.class).setup()) {
             final AboutActivity activity = controller.get();

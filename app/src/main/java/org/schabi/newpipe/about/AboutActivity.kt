@@ -6,6 +6,8 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.viewpager2.adapter.FragmentStateAdapter
@@ -13,7 +15,7 @@ import com.google.android.material.tabs.TabLayoutMediator
 import org.schabi.newpipe.BuildConfig
 import org.schabi.newpipe.R
 import org.schabi.newpipe.databinding.ActivityAboutBinding
-import org.schabi.newpipe.databinding.FragmentAboutBinding
+import org.schabi.newpipe.util.PvcAppTheme
 import org.schabi.newpipe.util.ThemeHelper
 import org.schabi.newpipe.util.external_communication.ShareUtils
 import org.schabi.newpipe.views.StatusBarBackground
@@ -60,14 +62,20 @@ class AboutActivity : AppCompatActivity() {
             container: ViewGroup?,
             savedInstanceState: Bundle?
         ): View {
-            FragmentAboutBinding.inflate(inflater, container, false).apply {
-                aboutAppVersion.text = BuildConfig.VERSION_NAME
-                pvcMore.pvcAppSignature.text = BuildConfig.APPLICATION_ID
-                pvcMore.aboutAppBuildType.text = BuildConfig.BUILD_TYPE
-                pvcAbout.pvcAboutGithubLink.setOnClickListener {
-                    ShareUtils.openUrlInApp(requireContext(), getString(R.string.pvc_github_url))
+            return ComposeView(requireContext()).apply {
+                id = R.id.about_compose
+                setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+                setContent {
+                    PvcAppTheme {
+                        AboutScreen(
+                            BuildConfig.VERSION_NAME,
+                            BuildConfig.APPLICATION_ID,
+                            BuildConfig.BUILD_TYPE
+                        ) {
+                            ShareUtils.openUrlInApp(requireContext(), getString(R.string.pvc_github_url))
+                        }
+                    }
                 }
-                return root
             }
         }
     }

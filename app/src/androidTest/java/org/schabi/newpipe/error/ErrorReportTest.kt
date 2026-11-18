@@ -7,10 +7,8 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
 import android.os.SystemClock
-import android.widget.EditText
 import android.widget.TextView
 import androidx.core.content.IntentCompat
-import androidx.preference.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -34,6 +32,7 @@ import org.schabi.newpipe.BuildConfig
 import org.schabi.newpipe.MainActivity
 import org.schabi.newpipe.R
 import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.settings.SettingsPreferences
 import org.schabi.newpipe.util.Localization
 
 /** Launches the real activity and invokes its actual report builders, without sharing anything. */
@@ -61,11 +60,23 @@ internal fun withErrorReports(
                 .putExtra(ErrorActivity.ERROR_INFO, info)
         ) as ErrorActivity
         launchedActivity = activity
-        instrumentation.waitForIdleSync()
+        val deadline = SystemClock.uptimeMillis() + 5_000
+        var messageAttached = false
+        while (!messageAttached) {
+            instrumentation.runOnMainSync {
+                messageAttached = activity.findViewById<TextView>(R.id.errorMessageView) != null
+            }
+            if (!messageAttached) {
+                check(SystemClock.uptimeMillis() < deadline) { "Report message did not attach" }
+                SystemClock.sleep(16)
+            }
+        }
         var outcome: Result<Unit>? = null
         instrumentation.runOnMainSync {
             outcome = runCatching {
-                activity.findViewById<EditText>(R.id.errorCommentBox).setText(comment)
+                ErrorActivity::class.java.getDeclaredMethod("setComment", String::class.java).apply {
+                    isAccessible = true
+                }.invoke(activity, comment)
                 val markdownBuilder = ErrorActivity::class.java.getDeclaredMethod("buildMarkdown")
                 markdownBuilder.isAccessible = true
                 val jsonBuilder = ErrorActivity::class.java.getDeclaredMethod("buildJson")
@@ -87,6 +98,10 @@ internal fun withErrorReports(
     }
 }
 
+internal fun displayedReportDetails(activity: ErrorActivity): ErrorReportDetails = ErrorActivity::class.java.getDeclaredMethod("getReportDetails").apply {
+    isAccessible = true
+}.invoke(activity) as ErrorReportDetails
+
 @RunWith(AndroidJUnit4::class)
 class ErrorReportTest {
     private lateinit var preferences: SharedPreferences
@@ -96,7 +111,7 @@ class ErrorReportTest {
     @Before
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        preferences = PreferenceManager.getDefaultSharedPreferences(context)
+        preferences = SettingsPreferences.get(context)
         captureKey = context.getString(R.string.diagnostic_log_capture_opt_in_key)
         saveBoolean(captureKey)
         saveBoolean(context.getString(R.string.disable_error_reports_key))
@@ -200,8 +215,7 @@ class ErrorReportTest {
             listOf("* __Timestamp:__ $timestamp"),
             markdown.lineSequence().filter { it.startsWith("* __Timestamp:__ ") }.toList()
         )
-        val displayed = activity.findViewById<TextView>(R.id.errorInfosView).text.toString()
-        assertTrue(displayed.lineSequence().any { it == timestamp })
+        assertTrue(timestamp in displayedReportDetails(activity).values)
     }
 
     @Test

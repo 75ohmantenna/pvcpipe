@@ -11,14 +11,17 @@ import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
-import android.view.MenuItem
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.content.IntentCompat
-import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.grack.nanojson.JsonWriter
 import java.io.File
@@ -32,11 +35,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.BuildConfig
 import org.schabi.newpipe.R
-import org.schabi.newpipe.databinding.ActivityErrorBinding
 import org.schabi.newpipe.util.Localization
+import org.schabi.newpipe.util.PvcAppTheme
 import org.schabi.newpipe.util.ThemeHelper
 import org.schabi.newpipe.util.external_communication.ShareUtils
-import org.schabi.newpipe.util.text.setTextWithLinks
 import org.schabi.newpipe.views.StatusBarBackground
 
 /**
@@ -47,10 +49,11 @@ class ErrorActivity : PvcErrorActivity() {
     private lateinit var errorInfo: ErrorInfo
     private lateinit var currentTimeStamp: String
 
-    private lateinit var binding: ActivityErrorBinding
-    private var reportGeneration = 0
-    private var availableDiagnosticLog: File? = null
-    private var selectedDiagnosticLog: File? = null
+    private var reportDetails by mutableStateOf<ErrorReportDetails?>(null)
+    private var comment by mutableStateOf("")
+    private var availableDiagnosticLog by mutableStateOf<File?>(null)
+    private var selectedDiagnosticLog by mutableStateOf<File?>(null)
+    private var reportGeneration by mutableStateOf(0)
     private var diagnosticLogLookup: Job? = null
     private var reportingDialog: AlertDialog? = null
 
@@ -80,31 +83,48 @@ class ErrorActivity : PvcErrorActivity() {
         ThemeHelper.setDayNightMode(this)
         ThemeHelper.setTheme(this)
 
-        binding = ActivityErrorBinding.inflate(layoutInflater)
-        setContentView(binding.getRoot())
-        StatusBarBackground.install(this)
+        comment = savedInstanceState?.getString(REPORT_COMMENT).orEmpty()
+        displayReport(savedInstanceState?.getString(REPORT_TIMESTAMP))
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
-            val safe = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or
-                    WindowInsetsCompat.Type.displayCutout() or
-                    WindowInsetsCompat.Type.ime()
-            )
-            view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
-            WindowInsetsCompat.CONSUMED
-        }
-        ViewCompat.requestApplyInsets(binding.root)
+        setContentView(
+            ComposeView(this).apply {
+                id = R.id.error_report_compose
+                setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+                setContent {
+                    PvcAppTheme {
+                        key(reportGeneration) {
+                            ErrorReportScreen(
+                                details = checkNotNull(reportDetails),
+                                comment = comment,
+                                onCommentChanged = { comment = it },
+                                logAvailable = availableDiagnosticLog != null,
+                                includeLog = selectedDiagnosticLog != null,
+                                onIncludeLogChanged = { checked ->
+                                    selectedDiagnosticLog = if (checked) availableDiagnosticLog else null
+                                    if (checked && selectedDiagnosticLog == null) showDiagnosticLogUnavailable()
+                                },
+                                actions = ErrorReportActions(
+                                    back = { onBackPressedDispatcher.onBackPressed() },
+                                    copy = { ShareUtils.copyToClipboard(this@ErrorActivity, buildMarkdown()) },
+                                    share = ::shareReport,
+                                    inspect = ::inspectReport,
+                                    inspectLog = ::inspectDiagnosticLog,
+                                    notice = ::showReportingNotice
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        )
+        StatusBarBackground.install(this)
+    }
 
-        setSupportActionBar(binding.toolbarLayout.toolbar)
-        supportActionBar?.apply {
-            setDisplayHomeAsUpEnabled(true)
-            setTitle(R.string.error_report_title)
-            setDisplayShowTitleEnabled(true)
-        }
-
-        addGuruMeditation()
-        configureReportActions()
-        displayReport()
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        // Comments can survive recreation. Attachment consent always starts unchecked.
+        outState.putString(REPORT_COMMENT, comment)
+        outState.putString(REPORT_TIMESTAMP, currentTimeStamp)
     }
 
     override fun onResume() {
@@ -112,17 +132,10 @@ class ErrorActivity : PvcErrorActivity() {
         refreshDiagnosticLog()
     }
 
-    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
-        super.onRestoreInstanceState(savedInstanceState)
-        // Consent is deliberately not restored, even when Android restores other view state.
-        binding.includeDiagnosticLog.isChecked = false
-        selectedDiagnosticLog = null
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        binding.errorCommentBox.text?.clear()
+        comment = ""
         displayReport()
         refreshDiagnosticLog()
     }
@@ -132,63 +145,39 @@ class ErrorActivity : PvcErrorActivity() {
         super.onDestroy()
     }
 
-    private fun displayReport() {
+    private fun displayReport(restoredTimestamp: String? = null) {
         reportGeneration++
         diagnosticLogLookup?.cancel()
         reportingDialog?.dismiss()
         availableDiagnosticLog = null
         selectedDiagnosticLog = null
-        binding.includeDiagnosticLog.isChecked = false
-        binding.includeDiagnosticLog.isEnabled = false
         errorInfo = IntentCompat.getParcelableExtra(intent, ERROR_INFO, ErrorInfo::class.java)!!
-        val now = ZonedDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
-        currentTimeStamp = pvcGetErrorCreationTimestamp(now, errorInfo)
+        val fallback = restoredTimestamp ?: ZonedDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+        currentTimeStamp = pvcGetErrorCreationTimestamp(fallback, errorInfo)
 
-        buildInfo(errorInfo)
-        binding.errorMessageView.setTextWithLinks(errorInfo.getMessage(this))
-        binding.errorView.text = formErrorText(errorInfo.stackTraces)
+        reportDetails = ErrorReportDetails(
+            message = errorInfo.getMessage(this),
+            values = buildInfo(errorInfo),
+            stackTrace = formErrorText(errorInfo.stackTraces)
+        )
         if (!pvcIsDumperEnabled()) {
             errorInfo.stackTraces.forEach { Log.e(TAG, it) }
         }
     }
 
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        return when (item.itemId) {
-            android.R.id.home -> {
-                onBackPressedDispatcher.onBackPressed()
-                true
-            }
-
-            else -> super.onOptionsItemSelected(item)
-        }
+    private fun showReportingNotice() {
+        reportingDialog?.dismiss()
+        reportingDialog = AlertDialog.Builder(this)
+            .setTitle(R.string.reporting_notice_title)
+            .setMessage(R.string.reporting_notice_body)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
     }
 
-    private fun configureReportActions() {
-        binding.errorReportCopyButton.setOnClickListener {
-            ShareUtils.copyToClipboard(this, buildMarkdown())
-        }
-        binding.errorReportShareButton.setOnClickListener { shareReport() }
-        binding.reportingNoticeButton.setOnClickListener {
-            reportingDialog?.dismiss()
-            reportingDialog = AlertDialog.Builder(this)
-                .setTitle(R.string.reporting_notice_title)
-                .setMessage(R.string.reporting_notice_body)
-                .setPositiveButton(android.R.string.ok, null)
-                .show()
-        }
-        binding.inspectReportButton.setOnClickListener {
-            val preview = getString(R.string.reporting_copy) + "\n\n" + buildMarkdown() +
-                "\n\n" + getString(R.string.reporting_share) + "\n\n" + buildJson()
-            showReportPreview(R.string.reporting_report_preview_title, preview)
-        }
-        binding.inspectDiagnosticLogButton.setOnClickListener { inspectDiagnosticLog() }
-        binding.includeDiagnosticLog.setOnCheckedChangeListener { _, checked ->
-            selectedDiagnosticLog = if (checked) availableDiagnosticLog else null
-            if (checked && selectedDiagnosticLog == null) {
-                binding.includeDiagnosticLog.isChecked = false
-                showDiagnosticLogUnavailable()
-            }
-        }
+    private fun inspectReport() {
+        val preview = getString(R.string.reporting_copy) + "\n\n" + buildMarkdown() +
+            "\n\n" + getString(R.string.reporting_share) + "\n\n" + buildJson()
+        showReportPreview(R.string.reporting_report_preview_title, preview)
     }
 
     private fun refreshDiagnosticLog() {
@@ -205,9 +194,7 @@ class ErrorActivity : PvcErrorActivity() {
 
     private fun updateDiagnosticLog(file: File?) {
         availableDiagnosticLog = file
-        binding.includeDiagnosticLog.isEnabled = file != null
         if (file == null || selectedDiagnosticLog != file) {
-            binding.includeDiagnosticLog.isChecked = false
             selectedDiagnosticLog = null
         }
     }
@@ -267,15 +254,14 @@ class ErrorActivity : PvcErrorActivity() {
     private fun shareReport() {
         val info = errorInfo
         val generation = reportGeneration
-        val includeLog = binding.includeDiagnosticLog.isChecked
         val selectedLog = selectedDiagnosticLog
         val text = buildJson()
         lifecycleScope.launch {
             val sendIntent = try {
                 withContext(Dispatchers.IO) {
-                    val file = if (includeLog) {
+                    val file = if (selectedLog != null) {
                         val matchingFile = ReportingLogFile.find(this@ErrorActivity, info)
-                        if (selectedLog == null || matchingFile != selectedLog) {
+                        if (matchingFile != selectedLog) {
                             throw IOException("The selected diagnostic log is no longer available")
                         }
                         matchingFile
@@ -296,10 +282,7 @@ class ErrorActivity : PvcErrorActivity() {
                 if (generation == reportGeneration) showShareFailed()
                 return@launch
             }
-            if (generation != reportGeneration ||
-                includeLog != binding.includeDiagnosticLog.isChecked ||
-                (includeLog && selectedLog != selectedDiagnosticLog)
-            ) {
+            if (generation != reportGeneration || selectedLog != selectedDiagnosticLog) {
                 return@launch
             }
             try {
@@ -321,22 +304,18 @@ class ErrorActivity : PvcErrorActivity() {
         return stacktrace.joinToString(separator + "\n", separator + "\n", separator)
     }
 
-    private fun buildInfo(info: ErrorInfo) {
-        binding.errorInfoLabelsView.text = getString(R.string.info_labels)
-
-        val text = info.userAction.message + "\n" +
-            info.request + "\n" +
-            contentLanguageString + "\n" +
-            contentCountryString + "\n" +
-            appLanguage + "\n" +
-            info.getServiceName(this) + "\n" +
-            currentTimeStamp + "\n" +
-            packageName + "\n" +
-            BuildConfig.VERSION_NAME + "\n" +
-            osString
-
-        binding.errorInfosView.text = text
-    }
+    private fun buildInfo(info: ErrorInfo): List<String> = listOf(
+        info.userAction.message,
+        info.request,
+        contentLanguageString,
+        contentCountryString,
+        appLanguage,
+        info.getServiceName(this),
+        currentTimeStamp,
+        packageName,
+        BuildConfig.VERSION_NAME,
+        osString
+    )
 
     private fun buildJson(): String {
         try {
@@ -353,7 +332,7 @@ class ErrorActivity : PvcErrorActivity() {
                 .value("os", osString)
                 .value("time", currentTimeStamp)
                 .array("exceptions", PvcErrorInfoHelper.truncate(errorInfo.stackTraces).toList())
-                .value("user_comment", binding.errorCommentBox.getText().toString())
+                .value("user_comment", comment)
                 .end()
                 .done()
         } catch (exception: Exception) {
@@ -366,7 +345,7 @@ class ErrorActivity : PvcErrorActivity() {
     private fun buildMarkdown(): String {
         try {
             return buildString(1024) {
-                val userComment = binding.errorCommentBox.text.toString()
+                val userComment = comment
                 if (userComment.isNotEmpty()) {
                     appendLine(userComment)
                 }
@@ -416,18 +395,13 @@ class ErrorActivity : PvcErrorActivity() {
         }
     }
 
-    private fun addGuruMeditation() {
-        // just an easter egg
-        var text = binding.errorSorryView.text.toString()
-        text += "\n" + getString(R.string.guru_meditation)
-        binding.errorSorryView.text = text
-    }
-
     companion object {
         // LOG TAGS
         private val TAG = ErrorActivity::class.java.toString()
 
         // BUNDLE TAGS
         const val ERROR_INFO = "error_info"
+        private const val REPORT_COMMENT = "report_comment"
+        private const val REPORT_TIMESTAMP = "report_timestamp"
     }
 }

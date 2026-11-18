@@ -13,7 +13,6 @@ import android.os.Parcel
 import android.text.Spanned
 import android.text.style.URLSpan
 import android.widget.TextView
-import androidx.preference.PreferenceManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -32,6 +31,7 @@ import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.exceptions.AccountTerminatedException
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
+import org.schabi.newpipe.settings.SettingsPreferences
 
 /** Real parcel/activity/export checks; explicitly guarded disposable-emulator invocation only. */
 @RunWith(AndroidJUnit4::class)
@@ -51,7 +51,7 @@ class ErrorServiceLabelEmulatorTest {
         val nonce = requireNotNull(arguments.getString("serviceLabelNonce"))
         check(nonce.matches(Regex("[a-f0-9]{32}")))
         check(File(context.filesDir, "unknown-service-label-allow").readText() == nonce)
-        preferences = PreferenceManager.getDefaultSharedPreferences(context)
+        preferences = SettingsPreferences.get(context)
         val capture = context.getString(R.string.diagnostic_log_capture_opt_in_key)
         for (key in listOf(capture, context.getString(R.string.disable_error_reports_key), MainActivity.KEY_IS_IN_BACKGROUND)) {
             saved[key] = if (preferences.contains(key)) preferences.getBoolean(key, false) else null
@@ -95,8 +95,8 @@ class ErrorServiceLabelEmulatorTest {
                     val styled = activity.findViewById<TextView>(R.id.errorMessageView).text as Spanned
                     assertTrue(styled.getSpans(0, styled.length, URLSpan::class.java).any { it.url == ErrorInfo.YOUTUBE_IP_BAN_FAQ_URL })
                 }
-                val details = activity.findViewById<TextView>(R.id.errorInfosView).text.toString()
-                assertEquals(label, details.lineSequence().elementAt(5))
+                val details = displayedReportDetails(activity).values
+                assertEquals(label, details[5])
                 assertFalse(details.contains(ErrorInfo.SERVICE_NONE))
                 assertEquals(ErrorInfo.SERVICE_NONE, json.getString("service"))
                 assertEquals(listOf("* __Service:__ ${ErrorInfo.SERVICE_NONE}"), markdown.lineSequence().filter { it.startsWith("* __Service:__ ") }.toList())
@@ -126,7 +126,7 @@ class ErrorServiceLabelEmulatorTest {
             withErrorReports(info) { activity, markdown, json ->
                 val name = service.serviceInfo.name
                 assertEquals(name, info.getServiceName(activity))
-                assertEquals(name, activity.findViewById<TextView>(R.id.errorInfosView).text.toString().lineSequence().elementAt(5))
+                assertEquals(name, displayedReportDetails(activity).values[5])
                 assertEquals(name, json.getString("service"))
                 assertTrue(markdown.lineSequence().any { it == "* __Service:__ $name" })
                 assertTrue(activity.findViewById<TextView>(R.id.errorMessageView).text.toString().contains(name))
