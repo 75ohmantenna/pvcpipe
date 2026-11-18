@@ -1382,6 +1382,19 @@
             <sha256 value="4b236b2e504db5ca5d09334fef05aa8cdc31ee35a433c3aa4d0420efa9613332" origin="Google Maven published SHA-256"/>
          </artifact>
       </component>
+      <component group="androidx.lifecycle" name="lifecycle-viewmodel-compose" version="2.10.0">
+         <artifact name="lifecycle-viewmodel-compose-2.10.0.module">
+            <sha256 value="27c1036d01cc82d0142b04e0d4d7db3c99100472a592beaf758bc2e8659f2ee7" origin="Google Maven published SHA-256"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-viewmodel-compose-android" version="2.10.0">
+         <artifact name="lifecycle-viewmodel-compose-android-2.10.0.module">
+            <sha256 value="552a254d62c5d9aa830bd79da2987208251e1c81afd93c3c2bffb026d42f45ca" origin="Google Maven published SHA-256"/>
+         </artifact>
+         <artifact name="lifecycle-viewmodel-compose.aar">
+            <sha256 value="225904e54ad5154768630471e108b98e143c261df0c08380ff43ea7e832dad7e" origin="Google Maven published SHA-256"/>
+         </artifact>
+      </component>
       <component group="androidx.lifecycle" name="lifecycle-viewmodel-ktx" version="2.10.0">
          <artifact name="lifecycle-viewmodel-ktx-2.10.0.aar">
             <sha256 value="54295ac86b67886dc0613e38f621c531995d0662005fc763e340e19a90994f84" origin="Google Maven published SHA-256"/>
@@ -1572,6 +1585,45 @@
          </artifact>
          <artifact name="media3-ui-1.11.1.module">
             <sha256 value="6043eb8c0e42c20ee274d70a73223d498d1f5628f76f0ae9d8267905cc4ed34a" origin="Google Maven published SHA-256"/>
+         </artifact>
+      </component>
+      <component group="androidx.navigation" name="navigation-common" version="2.9.8">
+         <artifact name="navigation-common-2.9.8.module">
+            <sha256 value="adab1425bc91fbd981aa5772954da88fb190124ec69f6ca9104ff2f41489e1f5" origin="Google Maven published SHA-256"/>
+         </artifact>
+      </component>
+      <component group="androidx.navigation" name="navigation-common-android" version="2.9.8">
+         <artifact name="navigation-common-android-2.9.8.module">
+            <sha256 value="5411f8e2d7272ff88c3ef940bf0ddec86d76c3a0d102731caae10948a47062e1" origin="Google Maven published SHA-256"/>
+         </artifact>
+         <artifact name="navigation-common-release.aar">
+            <sha256 value="d43832772012afa0d5c71d03153aef764f1c5f683fe7605f0db77cada8515102" origin="Google Maven published SHA-256"/>
+         </artifact>
+      </component>
+      <component group="androidx.navigation" name="navigation-compose" version="2.9.8">
+         <artifact name="navigation-compose-2.9.8.module">
+            <sha256 value="3eecf2891baf677f6afbbaf34e78a251ed45391b1a2ef26cb232847c44d84241" origin="Google Maven published SHA-256"/>
+         </artifact>
+      </component>
+      <component group="androidx.navigation" name="navigation-compose-android" version="2.9.8">
+         <artifact name="navigation-compose-android-2.9.8.module">
+            <sha256 value="80b58c8979a7102e9892dfb6535f15d975680293d907ce4e29c3d51272ea3bfb" origin="Google Maven published SHA-256"/>
+         </artifact>
+         <artifact name="navigation-compose-release.aar">
+            <sha256 value="53dccc442276cde3898751f53fcc869f335340fd677fb1ca5c6c0abc0575d180" origin="Google Maven published SHA-256"/>
+         </artifact>
+      </component>
+      <component group="androidx.navigation" name="navigation-runtime" version="2.9.8">
+         <artifact name="navigation-runtime-2.9.8.module">
+            <sha256 value="e8756d7ffc74540a11c46da3b54fd87c273d48b5ccf7d195cf0b658599335fe4" origin="Google Maven published SHA-256"/>
+         </artifact>
+      </component>
+      <component group="androidx.navigation" name="navigation-runtime-android" version="2.9.8">
+         <artifact name="navigation-runtime-android-2.9.8.module">
+            <sha256 value="b789db6133677bb7ab0ba138336194dde0de4815a1fff0e7c66130a0377fdd4d" origin="Google Maven published SHA-256"/>
+         </artifact>
+         <artifact name="navigation-runtime-release.aar">
+            <sha256 value="7d741a3b0a299a8c8990712009c63bfca8d52d060afe8f5ad9c200619f113237" origin="Google Maven published SHA-256"/>
          </artifact>
       </component>
       <component group="androidx.preference" name="preference" version="1.2.1">
