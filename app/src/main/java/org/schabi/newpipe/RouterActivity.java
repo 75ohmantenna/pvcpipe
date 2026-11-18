@@ -54,6 +54,8 @@ import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler;
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.local.dialog.PlaylistDialog;
+import org.schabi.newpipe.navigation.BrowseDestination;
+import org.schabi.newpipe.navigation.BrowseIntents;
 import org.schabi.newpipe.player.PlayerType;
 import org.schabi.newpipe.player.helper.PlayerHelper;
 import org.schabi.newpipe.player.helper.PlayerHolder;
@@ -70,7 +72,6 @@ import org.schabi.newpipe.util.PermissionHelper;
 import org.schabi.newpipe.util.ServiceHelper;
 import org.schabi.newpipe.util.ThemeHelper;
 import org.schabi.newpipe.util.external_communication.ShareUtils;
-import org.schabi.newpipe.util.urlfinder.UrlFinder;
 import org.schabi.newpipe.views.FocusOverlayView;
 
 import java.io.Serializable;
@@ -176,7 +177,7 @@ public class RouterActivity extends AppCompatActivity {
         fm.registerFragmentLifecycleCallbacks(dismissListener, false);
 
         if (TextUtils.isEmpty(currentUrl)) {
-            currentUrl = getUrl(getIntent());
+            currentUrl = BrowseIntents.incomingUrl(getIntent());
 
             if (TextUtils.isEmpty(currentUrl)) {
                 handleText();
@@ -265,10 +266,12 @@ public class RouterActivity extends AppCompatActivity {
                 .fromCallable(() -> {
                     try {
                         if (currentServiceId == -1) {
-                            currentService = NewPipe.getServiceByUrl(url);
-                            currentServiceId = currentService.getServiceId();
-                            currentLinkType = currentService.getLinkTypeByUrl(url);
-                            currentUrl = url;
+                            final BrowseDestination.Link destination = BrowseIntents.resolveLink(
+                                    url);
+                            currentService = NewPipe.getService(destination.getServiceId());
+                            currentServiceId = destination.getServiceId();
+                            currentLinkType = BrowseIntents.linkType(destination);
+                            currentUrl = destination.getUrl();
                         } else {
                             currentService = NewPipe.getService(currentServiceId);
                         }
@@ -636,13 +639,12 @@ public class RouterActivity extends AppCompatActivity {
     }
 
     private void handleText() {
-        final String searchString = getIntent().getStringExtra(Intent.EXTRA_TEXT);
+        final String searchString = BrowseIntents.incomingText(getIntent());
         final int serviceId = ServiceHelper.existingOrSelected(this,
                 getIntent().getIntExtra(Constants.KEY_SERVICE_ID, 0));
-        final Intent intent = new Intent(getThemeWrapperContext(), MainActivity.class);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        final Intent intent = BrowseIntents.searchIntent(getThemeWrapperContext(),
+                serviceId, searchString).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(intent);
-        NavigationHelper.openSearch(getThemeWrapperContext(), serviceId, searchString);
     }
 
     private void handleChoice(final String selectedChoiceKey) {
@@ -922,24 +924,5 @@ public class RouterActivity extends AppCompatActivity {
         if (playerChoice.equals(getString(R.string.enqueue_key))) {
             NavigationHelper.enqueueOnPlayer(this, playQueue);
         }
-    }
-
-    /*//////////////////////////////////////////////////////////////////////////
-    // Utils
-    //////////////////////////////////////////////////////////////////////////*/
-
-    @Nullable
-    private String getUrl(final Intent intent) {
-        String foundUrl = null;
-        if (intent.getData() != null) {
-            // Called from another app
-            foundUrl = intent.getData().toString();
-        } else if (intent.getStringExtra(Intent.EXTRA_TEXT) != null) {
-            // Called from the share menu
-            final String extraText = intent.getStringExtra(Intent.EXTRA_TEXT);
-            foundUrl = UrlFinder.firstUrlFromInput(extraText);
-        }
-
-        return foundUrl;
     }
 }
