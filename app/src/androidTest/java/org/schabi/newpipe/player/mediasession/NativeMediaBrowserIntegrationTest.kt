@@ -7,12 +7,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.media.browse.MediaBrowser
+import android.media.session.MediaSession
+import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.ResultReceiver
 import android.os.SystemClock
 import android.service.media.MediaBrowserService.BrowserRoot
+import androidx.core.app.NotificationManagerCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
@@ -24,6 +28,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,10 +45,17 @@ class NativeMediaBrowserIntegrationTest {
     @Before
     fun requireDisposableEnvironment() {
         val arguments = InstrumentationRegistry.getArguments()
-        check(arguments.getString("media3DisposableEnvironment") == "true") {
-            "Run this service-lifecycle suite only on a disposable installation"
-        }
-        arguments.getString("expectedPackage")?.let { assertEquals(it, context.packageName) }
+        assumeTrue(
+            "Pass media3DisposableEnvironment=true and expectedPackage on a disposable emulator",
+            arguments.containsKey("media3DisposableEnvironment")
+        )
+        assertEquals("Explicit disposable acknowledgement required", "true",
+            arguments.getString("media3DisposableEnvironment"))
+        assertTrue("Requires Android Emulator hardware", Build.HARDWARE in setOf("ranchu", "goldfish"))
+        assertTrue("Requires a debug target", BuildConfig.DEBUG && context.packageName.endsWith(".debug"))
+        assertEquals("Expected package must match the instrumentation target",
+            context.packageName, arguments.getString("expectedPackage"))
+        assertEquals(BuildConfig.APPLICATION_ID, context.packageName)
     }
 
     @Test
@@ -110,14 +122,59 @@ class NativeMediaBrowserIntegrationTest {
     }
 
     @Test
-    fun nativeBrowserRejectsADistinctUntrustedUid() {
+    fun nativeBrowserUsesNotificationAccessForTheSameExternalUid() {
+        val testContext = instrumentation.context
+        assertEquals("${context.packageName}.test", testContext.packageName)
+        val listener = ComponentName(testContext, NativeBrowserTestNotificationListener::class.java)
+        val userId = shell("am get-current-user").toInt()
+        val packages = shell("pm list packages -U --user $userId ${context.packageName}")
+        assertTrue(
+            "Restrict listener changes to the instrumentation user",
+            "package:${context.packageName} uid:${Process.myUid()}" in packages.lineSequence()
+        )
+        fun isEnabled(): Boolean =
+            listener.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
+        fun setEnabled(enabled: Boolean) {
+            val action = if (enabled) "allow_listener" else "disallow_listener"
+            val output = shell("cmd notification $action ${listener.flattenToString()} $userId")
+            val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(5)
+            while (isEnabled() != enabled && SystemClock.elapsedRealtime() < deadline) {
+                SystemClock.sleep(50)
+            }
+            assertEquals("Listener state after $action ($output)", enabled, isEnabled())
+        }
+
+        val initiallyEnabled = isEnabled()
+        try {
+            if (initiallyEnabled) setEnabled(false)
+            val denied = externalBrowserResult(NativeBrowserCallerActivity.REJECTED)
+            val uid = denied.getInt(NativeBrowserCallerActivity.CALLER_UID, -1)
+            assertEquals(testContext.applicationInfo.uid, uid)
+            assertNotEquals(Process.myUid(), uid)
+            assertNull(denied.getString(NativeBrowserCallerActivity.ROOT_ID))
+
+            setEnabled(true)
+            val accepted = externalBrowserResult(NativeBrowserCallerActivity.ACCEPTED)
+            assertEquals(uid, accepted.getInt(NativeBrowserCallerActivity.CALLER_UID, -1))
+            assertEquals("//${BuildConfig.APPLICATION_ID}", accepted.getString(NativeBrowserCallerActivity.ROOT_ID))
+            assertNotNull(accepted.getParcelable(NativeBrowserCallerActivity.SESSION_TOKEN, MediaSession.Token::class.java))
+
+            setEnabled(false)
+            val revoked = externalBrowserResult(NativeBrowserCallerActivity.REJECTED)
+            assertEquals(uid, revoked.getInt(NativeBrowserCallerActivity.CALLER_UID, -1))
+        } finally {
+            setEnabled(initiallyEnabled)
+        }
+    }
+
+    private fun externalBrowserResult(expectedStatus: Int): Bundle {
         val completed = CountDownLatch(1)
         var receivedStatus = -1
-        var receivedUid = -1
+        var receivedData: Bundle? = null
         val result = object : ResultReceiver(null) {
             override fun onReceiveResult(resultCode: Int, resultData: Bundle) {
                 receivedStatus = resultCode
-                receivedUid = resultData.getInt(NativeBrowserCallerActivity.CALLER_UID, -1)
+                receivedData = resultData
                 completed.countDown()
             }
         }
@@ -127,11 +184,13 @@ class NativeMediaBrowserIntegrationTest {
             .putExtra(NativeBrowserCallerActivity.SERVICE, serviceComponent)
             .putExtra(NativeBrowserCallerActivity.RESULT, result))
         assertTrue("The cross-UID native browser did not report a result", completed.await(20, TimeUnit.SECONDS))
-        assertTrue("The caller reported its UID", receivedUid >= 0)
-        assertNotEquals(Process.myUid(), receivedUid)
-        assertEquals("The native service bound successfully and then denied access",
-            NativeBrowserCallerActivity.REJECTED, receivedStatus)
+        assertEquals("Native service bind and browser connection status", expectedStatus, receivedStatus)
+        return checkNotNull(receivedData)
     }
+
+    private fun shell(command: String): String = ParcelFileDescriptor.AutoCloseInputStream(
+        instrumentation.uiAutomation.executeShellCommand(command)
+    ).bufferedReader().use { it.readText().trim() }
 
     private fun connect(connected: LinkedBlockingQueue<Boolean>, rootHints: Bundle? = null): MediaBrowser {
         lateinit var browser: MediaBrowser

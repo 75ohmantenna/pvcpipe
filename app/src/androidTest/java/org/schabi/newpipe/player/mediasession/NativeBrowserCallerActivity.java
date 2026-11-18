@@ -18,8 +18,10 @@ public class NativeBrowserCallerActivity extends Activity implements ServiceConn
     static final String SERVICE = "service";
     static final String RESULT = "result";
     static final String CALLER_UID = "callerUid";
+    static final String ROOT_ID = "rootId";
+    static final String SESSION_TOKEN = "sessionToken";
     static final int REJECTED = 1;
-    private static final int ACCEPTED = 2;
+    static final int ACCEPTED = 2;
     private static final int BIND_FAILED = 3;
     private static final int TIMED_OUT = 4;
 
@@ -80,6 +82,10 @@ public class NativeBrowserCallerActivity extends Activity implements ServiceConn
         }
         final Bundle result = new Bundle();
         result.putInt(CALLER_UID, Process.myUid());
+        if (status == ACCEPTED) {
+            result.putString(ROOT_ID, browser.getRoot());
+            result.putParcelable(SESSION_TOKEN, browser.getSessionToken());
+        }
         finish();
         disconnect();
         receiver.send(status, result);
