@@ -82,6 +82,22 @@ and hides watched progress. It does not grant access to restricted videos.
 Unknown availability gets no paid badge. Local history, saved playlists and feed
 rows do not persist availability, so this badge applies to online results only.
 
+## Opening a shared link
+
+The Android link filters and the extractor answer different questions. For
+example, the manifest accepts a Kick categories URL, then the extractor
+rejects it as a playback or browsing destination. A bare Odysee claim name
+can be opened from a plain-text share even when Android does not offer
+PVCPipe for that address as a web link. A valid route carries the original
+URL, including clip filters and explicit timestamps, into the activity.
+
+The offline [exported link corpus](../app/src/test/resources/routing/exported-links.tsv)
+lists each input, Android action, manifest match, service ID and expected
+destination. All 87 classifications match both the retained 0.2.8 and 0.3.1
+extractors. The cases include the declared Invidious hosts, legacy custom
+schemes, unsupported paths and a lookalike host. The host and emulator
+checks share this file.
+
 ## Search filters
 
 A service declares its search filters in a class that extends
