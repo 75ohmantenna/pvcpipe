@@ -32,6 +32,13 @@ Browse subscriptions by site in a list or grid. PVCPipe is a fork of
 
 See the [service guide](docs/services.md) for supported links and features.
 
+## Settings and backups
+
+Settings are searchable, and backup restore keeps your library and settings
+choices together. Open **Settings** and tap the search icon to find an option
+by name or category. You can also restore just the library and keep your
+current settings. [Backup and restore guide](docs/library-data.md#backup-and-restore)
+
 ## Casting
 
 Cast videos to [FCast](https://fcast.org/) receivers on your local network. Use

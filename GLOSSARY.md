@@ -31,6 +31,12 @@ A published replacement database and settings intent awaiting startup recovery.
 Startup either activates the replacement database and settings intent or
 recovers the previous pair before database consumers can run.
 
+**Settings generation**
+
+One typed snapshot of the app's settings. Startup activates an imported
+generation with its library database. A local copy in the legacy preference
+format lets the rollback build read settings edited since the upgrade.
+
 ## Downloads
 
 **Download selection**
