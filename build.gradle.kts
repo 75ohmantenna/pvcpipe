@@ -7,8 +7,10 @@ buildscript {
     configurations.classpath {
         resolutionStrategy.activateDependencyLocking()
     }
-    // Security fixes for transitive dependencies of the Android Gradle plugin.
     dependencies {
+        // The Roborazzi reporting classpath resolves JUnit after plugin discovery.
+        add("classpath", "junit:junit:4.13.2")
+        // Security fixes for transitive dependencies of the Android Gradle plugin.
         constraints {
             add("classpath", "com.google.guava:guava:33.7.2-jre")
             add("classpath", "org.apache.commons:commons-lang3:3.20.0")
@@ -23,9 +25,13 @@ buildscript {
 
 plugins {
     alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.android.library) apply false
     alias(libs.plugins.google.ksp) apply false
+    alias(libs.plugins.jetbrains.kotlin.compose) apply false
+    alias(libs.plugins.jetbrains.kotlin.jvm) apply false
     alias(libs.plugins.jetbrains.kotlin.parcelize) apply false
     alias(libs.plugins.jetbrains.kotlinx.serialization) apply false
+    alias(libs.plugins.roborazzi) apply false
 }
 
 allprojects {
@@ -39,7 +45,7 @@ val extractorBuild = gradle.includedBuild("pvcpipe-extractor")
 
 tasks.register("ciStaticChecks") {
     group = "verification"
-    description = "Runs application and extractor static checks."
+    description = "Runs static checks for the application, feature modules, and extractor."
     dependsOn(
         ":app:runCheckstyle",
         ":app:runKtlint",
@@ -50,9 +56,12 @@ tasks.register("ciStaticChecks") {
 
 tasks.register("ciJvmTests") {
     group = "verification"
-    description = "Runs the application and offline extractor JVM tests and builds the timeago generator."
+    description = "Runs application, feature-module, and offline extractor JVM tests and builds the timeago generator."
     dependsOn(
         ":app:testDebugUnitTest",
+        ":domain:test",
+        ":data:testDebugUnitTest",
+        ":ui:testDebugUnitTest",
         extractorBuild.task(":extractor:forkCiTest"),
         extractorBuild.task(":timeago-generator:build")
     )
@@ -60,8 +69,8 @@ tasks.register("ciJvmTests") {
 
 tasks.register("ciLint") {
     group = "verification"
-    description = "Runs Android lint on the debug application."
-    dependsOn(":app:lintDebug")
+    description = "Runs Android lint on the debug application and Android libraries."
+    dependsOn(":app:lintDebug", ":data:lintDebug", ":design:lintDebug", ":ui:lintDebug")
 }
 
 tasks.register("ciAssembleDebug") {
@@ -74,4 +83,10 @@ tasks.register("ciAssembleRelease") {
     group = "verification"
     description = "Assembles the shrunk release application for host verification."
     dependsOn(":app:assembleRelease")
+}
+
+tasks.register("ciScreenshots") {
+    group = "verification"
+    description = "Compares host screenshot tests against checked-in goldens."
+    dependsOn(":app:verifyRoborazziDebug", ":ui:verifyRoborazziDebug")
 }

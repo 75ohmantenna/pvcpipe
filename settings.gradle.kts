@@ -47,7 +47,7 @@ dependencyResolutionManagement {
         }
     }
 }
-include(":app")
+include(":app", ":domain", ":data", ":design", ":ui")
 
 includeBuild("pvcpipe-extractor") {
     dependencySubstitution {

@@ -15,8 +15,10 @@ buildscript {
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.google.ksp)
+    alias(libs.plugins.jetbrains.kotlin.compose)
     alias(libs.plugins.jetbrains.kotlin.parcelize)
     alias(libs.plugins.jetbrains.kotlinx.serialization)
+    alias(libs.plugins.roborazzi)
     checkstyle
 }
 
@@ -196,6 +198,7 @@ configure<ApplicationExtension> {
     }
 
     buildFeatures {
+        compose = true
         viewBinding = true
         buildConfig = true
         resValues = true
@@ -217,6 +220,10 @@ configure<ApplicationExtension> {
             )
         }
     }
+}
+
+roborazzi {
+    outputDir.set(layout.projectDirectory.dir("src/test/screenshots"))
 }
 
 ksp {
@@ -259,14 +266,16 @@ tasks.register<Checkstyle>("runCheckstyle") {
 }
 
 val outputDir = project.layout.buildDirectory.dir("reports/ktlint/")
-val inputFiles = fileTree("src") { include("**/*.kt") }
+val kotlinSourceDirectories = listOf("src", "../data/src", "../design/src", "../domain/src", "../ui/src")
+val inputFiles = files(kotlinSourceDirectories.map { fileTree(it) { include("**/*.kt") } })
+val kotlinSourceGlobs = kotlinSourceDirectories.map { "$it/**/*.kt" }
 
 tasks.register<JavaExec>("runKtlint") {
     inputs.files(inputFiles)
     outputs.dir(outputDir)
     mainClass.set("com.pinterest.ktlint.Main")
     classpath = ktlint
-    args = listOf("--editorconfig=../.editorconfig", "src/**/*.kt")
+    args = listOf("--editorconfig=../.editorconfig") + kotlinSourceGlobs
     jvmArgs = listOf("--add-opens", "java.base/java.lang=ALL-UNNAMED")
 }
 
@@ -275,7 +284,7 @@ tasks.register<JavaExec>("formatKtlint") {
     outputs.dir(outputDir)
     mainClass.set("com.pinterest.ktlint.Main")
     classpath = ktlint
-    args = listOf("--editorconfig=../.editorconfig", "-F", "src/**/*.kt")
+    args = listOf("--editorconfig=../.editorconfig", "-F") + kotlinSourceGlobs
     jvmArgs = listOf("--add-opens", "java.base/java.lang=ALL-UNNAMED")
 }
 
@@ -285,6 +294,13 @@ tasks.register<CheckDependenciesOrder>("checkDependenciesOrder") {
 
 
 dependencies {
+    implementation(project(":data"))
+    implementation(project(":design"))
+    implementation(project(":domain"))
+    implementation(project(":ui"))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.kotlinx.coroutines.android)
+
     /** Desugaring **/
     coreLibraryDesugaring(libs.android.desugar)
 
@@ -382,10 +398,15 @@ dependencies {
     debugImplementation(libs.squareup.leakcanary.core)
 
     /** Testing **/
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
+    testImplementation(libs.androidx.compose.ui.test.junit4)
     testImplementation(libs.junit)
     testImplementation(libs.mockito.core)
     testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi.compose)
 
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.runner)
     androidTestImplementation(libs.androidx.room.testing)

@@ -55,7 +55,11 @@ records resolution coverage, host tool pins, and the isolated tamper check.
 
 | Path | What is in it |
 | --- | --- |
-| `app/` | The Android app. Room schemas are in `app/schemas/`. |
+| `app/` | Android entry points, Room schemas in `app/schemas/`, and adapters for existing screens. |
+| `domain/` | Typed settings registry and legacy coercion rules. |
+| `data/` | DataStore settings generations and the rollback projection. |
+| `design/` | Material 3 themes for Compose screens. |
+| `ui/` | Compose settings search and its screenshot tests. |
 | `pvcpipe-extractor/` | The `extractor` and `timeago-generator` Gradle projects; `timeago-parser/` supplies additional Java sources to `extractor`. |
 | `buildSrc/` | Shared version parsing and validation, regression tests, and `checkDependenciesOrder`. |
 | `checkstyle/` | The Checkstyle rules for the app. The extractor has its own in `pvcpipe-extractor/checkstyle/`. |
@@ -88,7 +92,7 @@ suite substitutes validation, native execution and shell calls, so it runs
 without ADB.
 
 The remaining stages run in order and stop on failure. They cover static
-and build-logic checks, JVM tests, Android lint, debug assembly and release
+and build-logic checks, JVM tests, screenshot comparisons, Android lint, debug assembly and release
 assembly. Each invocation uses `--offline --no-daemon --no-continue
 --no-parallel --max-workers=1` to use cached dependencies, fail fast and release
 compiler and lint memory between stages. Ordinary builds use worker and memory
@@ -96,9 +100,10 @@ defaults from `gradle.properties`, with user-home properties taking precedence.
 
 | Stage | Gradle tasks and coverage |
 | --- | --- |
-| `:buildSrc:test`, `:ciStaticChecks` | Version-code regressions, app Java and Kotlin style, app catalog ordering, and extractor main-source Checkstyle within its configured exclusions. |
-| `:ciJvmTests` | `:app:testDebugUnitTest` including the frozen restore and download fixtures, `:pvcpipe-extractor:extractor:forkCiTest` using recorded mocks, and the included build's `:timeago-generator:build` compiling its Java sources and assembling its JAR. The `timeago-parser` sources are compiled as part of `:extractor`. |
-| `:ciLint` | `:app:lintDebug` Android lint. |
+| `:buildSrc:test`, `:ciStaticChecks` | Version-code regressions, app Java and Kotlin style, feature-module ktlint, app catalog ordering, and extractor main-source Checkstyle within its configured exclusions. |
+| `:ciJvmTests` | Domain, data and UI module tests, `:app:testDebugUnitTest` including the frozen restore and download fixtures, `:pvcpipe-extractor:extractor:forkCiTest` using recorded mocks, and the included build's `:timeago-generator:build` compiling its Java sources and assembling its JAR. The `timeago-parser` sources are compiled as part of `:extractor`. |
+| `:ciScreenshots` | Roborazzi compares the app and UI module screenshots against their reviewed baselines. |
+| `:ciLint` | Debug Android lint for the app, data, design, and UI modules. |
 | `:ciAssembleDebug` | `:app:assembleDebug` for the debug APK. |
 | `:ciAssembleRelease` | `:app:assembleRelease` for the shrunk release APK. |
 
@@ -262,7 +267,7 @@ sign or publish an APK. Never label a debug-key APK as a production-signed relea
 ## Tests
 
 `make ci` runs the two offline Python suites above, build-logic and app JVM
-tests, offline extractor tests, style and dependency checks, lint and both APK
+tests, offline extractor tests, style and dependency checks, screenshot comparisons, lint and both APK
 builds. App tests can be filtered with
 `./gradlew --no-daemon :app:testDebugUnitTest --tests '<pattern>'`.
 
