@@ -90,7 +90,7 @@ public class DetailDelayedRenderTest {
         final Probe fragment = new Probe();
         final StreamInfo old = info("A", "same title");
         final StreamInfo current = info("A", "same title");
-        fragment.binding().detailVideoTitleView.setText("same title");
+        fragment.detailHeader().setTitle("same title");
         fragment.schedule(old, 200);
         idle(100);
         fragment.schedule(current, 200);
@@ -173,12 +173,16 @@ public class DetailDelayedRenderTest {
         void newBinding() {
             final var context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(),
                     R.style.DarkTheme);
-            ReflectionHelpers.setField(fragment, "binding",
-                    FragmentVideoDetailBinding.inflate(LayoutInflater.from(context)));
+            final FragmentVideoDetailBinding binding =
+                    FragmentVideoDetailBinding.inflate(LayoutInflater.from(context));
+            ReflectionHelpers.setField(fragment, "binding", binding);
+            ReflectionHelpers.setField(fragment, "detailHeader",
+                    new StreamDetailHeader(binding.detailTitleRootLayout,
+                            action -> { }, action -> { }, () -> { }));
         }
 
-        FragmentVideoDetailBinding binding() {
-            return ReflectionHelpers.getField(fragment, "binding");
+        StreamDetailHeader detailHeader() {
+            return ReflectionHelpers.getField(fragment, "detailHeader");
         }
 
         void schedule(final StreamInfo info, final long delay) {

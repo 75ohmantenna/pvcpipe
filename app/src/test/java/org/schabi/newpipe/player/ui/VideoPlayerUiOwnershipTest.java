@@ -53,6 +53,7 @@ import org.robolectric.util.ReflectionHelpers;
 import org.robolectric.shadows.ShadowChoreographer;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.databinding.PlayerBinding;
+import org.schabi.newpipe.fragments.detail.LegacyVideoControlSlot;
 import org.schabi.newpipe.player.Player;
 
 import java.time.Duration;
@@ -124,13 +125,15 @@ public class VideoPlayerUiOwnershipTest {
     }
 
     @Test
-    public void attachmentTransfersTheRootBetweenHosts() {
+    public void legacyControlSlotTransfersTheSamePlayerRootBetweenHosts() {
         final MainPlayerUi ui = createUi();
+        final LegacyVideoControlSlot slot = new LegacyVideoControlSlot(context, null);
+        host.addView(slot);
         final FrameLayout other = new FrameLayout(context);
-        ui.attachTo(host);
-        assertSame(host, binding.getRoot().getParent());
+        slot.attach(ui);
+        assertSame(slot, binding.getRoot().getParent());
         ui.attachTo(other);
-        assertEquals(0, host.getChildCount());
+        assertEquals(0, slot.getChildCount());
         assertEquals(1, other.getChildCount());
         assertSame(binding.getRoot(), other.getChildAt(0));
     }

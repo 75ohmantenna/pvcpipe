@@ -1,6 +1,5 @@
 package org.schabi.newpipe.fragments.list.videos;
 
-import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.Menu;
@@ -13,7 +12,6 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 
 import org.schabi.newpipe.R;
-import org.schabi.newpipe.databinding.RelatedItemsHeaderBinding;
 import org.schabi.newpipe.error.UserAction;
 import org.schabi.newpipe.extractor.InfoItem;
 import org.schabi.newpipe.extractor.ListExtractor;
@@ -22,26 +20,18 @@ import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.pvc.fragments.PagerHostedListInfoFragment;
 import org.schabi.newpipe.info_list.ItemViewMode;
 import org.schabi.newpipe.info_list.dialog.InfoItemDialog;
-import org.schabi.newpipe.ktx.ViewUtils;
+import org.schabi.newpipe.ui.browse.BrowseLayout;
 
 import java.io.Serializable;
 import java.util.function.Supplier;
 
 import io.reactivex.rxjava3.core.Single;
-import org.schabi.newpipe.settings.SettingsPreferences;
 
 public class RelatedItemsFragment
-        extends PagerHostedListInfoFragment<InfoItem, RelatedItemsInfo>
-        implements SharedPreferences.OnSharedPreferenceChangeListener {
+        extends PagerHostedListInfoFragment<InfoItem, RelatedItemsInfo> {
     private static final String INFO_KEY = "related_info_key";
 
     private RelatedItemsInfo relatedItemsInfo;
-
-    /*//////////////////////////////////////////////////////////////////////////
-    // Views
-    //////////////////////////////////////////////////////////////////////////*/
-
-    private RelatedItemsHeaderBinding headerBinding;
 
     public static RelatedItemsFragment getInstance(final StreamInfo info) {
         final RelatedItemsFragment instance = new RelatedItemsFragment();
@@ -65,28 +55,31 @@ public class RelatedItemsFragment
     }
 
     @Override
-    public void onDestroyView() {
-        headerBinding = null;
-        super.onDestroyView();
-    }
-
-    @Override
     protected Supplier<View> getListHeaderSupplier() {
         if (relatedItemsInfo == null || relatedItemsInfo.getRelatedItems() == null) {
             return null;
         }
+        return () -> RelatedAutoplayHeaderKt.relatedAutoplayHeader(requireContext());
+    }
 
-        headerBinding = RelatedItemsHeaderBinding
-                .inflate(activity.getLayoutInflater(), itemsList, false);
+    @Override
+    protected boolean useComposeBrowseList() {
+        return true;
+    }
 
-        final SharedPreferences pref = SettingsPreferences.get(requireContext());
-        final boolean autoplay = pref.getBoolean(getString(R.string.auto_queue_key), false);
-        headerBinding.autoplaySwitch.setChecked(autoplay);
-        headerBinding.autoplaySwitch.setOnCheckedChangeListener((compoundButton, b) ->
-                SettingsPreferences.get(requireContext()).edit()
-                        .putBoolean(getString(R.string.auto_queue_key), b).apply());
+    @Override
+    protected boolean allowBrowseDisplayFilter() {
+        return false;
+    }
 
-        return headerBinding::getRoot;
+    @Override
+    protected void onPagerScrollModeChanged(final boolean nestedScrolling) {
+        setBrowseNestedScrollingEnabled(nestedScrolling);
+    }
+
+    @Override
+    protected BrowseLayout getBrowseLayoutOverride() {
+        return getItemViewMode() == ItemViewMode.CARD ? BrowseLayout.Card : BrowseLayout.List;
     }
 
     @Override
@@ -101,25 +94,6 @@ public class RelatedItemsFragment
     @Override
     protected Single<RelatedItemsInfo> loadResult(final boolean forceLoad) {
         return Single.fromCallable(() -> relatedItemsInfo);
-    }
-
-    @Override
-    public void showLoading() {
-        super.showLoading();
-        if (headerBinding != null) {
-            headerBinding.getRoot().setVisibility(View.INVISIBLE);
-        }
-    }
-
-    @Override
-    public void handleResult(@NonNull final RelatedItemsInfo result) {
-        super.handleResult(result);
-
-        if (headerBinding != null) {
-            headerBinding.getRoot().setVisibility(View.VISIBLE);
-        }
-        ViewUtils.slideUp(requireView(), 120, 96, 0.06f);
-
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -156,14 +130,6 @@ public class RelatedItemsFragment
         final Serializable serializable = savedState.getSerializable(INFO_KEY);
         if (serializable instanceof RelatedItemsInfo) {
             this.relatedItemsInfo = (RelatedItemsInfo) serializable;
-        }
-    }
-
-    @Override
-    public void onSharedPreferenceChanged(final SharedPreferences sharedPreferences,
-                                          final String key) {
-        if (headerBinding != null && getString(R.string.auto_queue_key).equals(key)) {
-            headerBinding.autoplaySwitch.setChecked(sharedPreferences.getBoolean(key, false));
         }
     }
 

@@ -8,7 +8,7 @@ import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentPagerAdapter;
 
-import com.google.android.material.tabs.TabLayout;
+import org.schabi.newpipe.pvc.fragments.PvcHostFragment;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,14 +17,11 @@ public class TabAdapter extends FragmentPagerAdapter {
     private static final class TabEntry {
         private Fragment fragment;
         private final String title;
-        private final int icon;
         private final int description;
 
-        TabEntry(final Fragment fragment, final String title, final int icon,
-                 final int description) {
+        TabEntry(final Fragment fragment, final String title, final int description) {
             this.fragment = fragment;
             this.title = title;
-            this.icon = icon;
             this.description = description;
         }
     }
@@ -45,18 +42,29 @@ public class TabAdapter extends FragmentPagerAdapter {
         return tabs.get(position).fragment;
     }
 
+    @NonNull
+    @Override
+    public Object instantiateItem(@NonNull final ViewGroup container, final int position) {
+        final Object item = super.instantiateItem(container, position);
+        // The comments host may restore its own replies back stack before this adapter exists.
+        if (item instanceof PvcHostFragment restored
+                && tabs.get(position).fragment instanceof PvcHostFragment) {
+            tabs.get(position).fragment = restored;
+        }
+        return item;
+    }
+
     @Override
     public int getCount() {
         return tabs.size();
     }
 
     public void addFragment(final Fragment fragment, final String title) {
-        addFragment(fragment, title, 0, 0);
+        addFragment(fragment, title, 0);
     }
 
-    void addFragment(final Fragment fragment, final String title, final int icon,
-                     final int description) {
-        tabs.add(new TabEntry(fragment, title, icon, description));
+    void addFragment(final Fragment fragment, final String title, final int description) {
+        tabs.add(new TabEntry(fragment, title, description));
     }
 
     public void clearAllItems() {
@@ -106,15 +114,8 @@ public class TabAdapter extends FragmentPagerAdapter {
         notifyDataSetChanged();
     }
 
-    void updateTabPresentation(final TabLayout layout) {
-        for (int i = 0; i < tabs.size(); i++) {
-            final TabEntry entry = tabs.get(i);
-            final TabLayout.Tab tab = layout.getTabAt(i);
-            if (tab != null && entry.icon != 0) {
-                tab.setIcon(entry.icon);
-                tab.setContentDescription(entry.description);
-            }
-        }
+    int getDetailTabDescription(final int position) {
+        return tabs.get(position).description;
     }
 
     @Override

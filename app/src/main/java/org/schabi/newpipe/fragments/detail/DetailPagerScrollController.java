@@ -9,10 +9,7 @@ import org.schabi.newpipe.pvc.fragments.PvcHostFragment;
 import org.schabi.newpipe.databinding.FragmentVideoDetailBinding;
 import org.schabi.newpipe.pvc.PvcPreferences;
 import org.schabi.newpipe.pvc.views.PvcInterceptTouchRelativeLayout;
-import org.schabi.newpipe.player.ui.VideoPlayerUi;
 import org.schabi.newpipe.util.DeviceUtils;
-
-import static org.schabi.newpipe.ktx.ViewUtils.animateRotation;
 
 /**
  * Keeps the pager below the player sized and scrollable for {@link VideoDetailFragment}, and
@@ -36,32 +33,23 @@ final class DetailPagerScrollController {
     private int lastHeight = -1;
     private View.OnLayoutChangeListener onChangeLayoutListener = null;
 
-    private void hideTitleAndSecondaryControls() {
-        if (binding.detailContentRootHiding.getVisibility() == View.GONE) {
-            binding.detailVideoTitleView.setMaxLines(10);
-            animateRotation(binding.detailToggleSecondaryControlsView,
-                    VideoPlayerUi.DEFAULT_CONTROLS_DURATION, 180);
-            binding.detailContentRootHiding.setVisibility(View.VISIBLE);
-        } else {
-            binding.detailVideoTitleView.setMaxLines(1);
-            animateRotation(binding.detailToggleSecondaryControlsView,
-                    VideoPlayerUi.DEFAULT_CONTROLS_DURATION, 0);
-            binding.detailContentRootHiding.setVisibility(View.GONE);
-        }
-        // view pager height has changed, update the tab layout
-        fragment.updateTabLayoutVisibility();
-        addGlobalLayoutListener();
+    boolean scrollsBelowPlayer() {
+        return PagerScrollPolicy.scrollsBelowPlayer(
+                DeviceUtils.isLandscape(fragment.requireContext()),
+                Boolean.TRUE.equals(pager.getScrollOnlyBelowPlayer().getValue()));
     }
 
-    private void addGlobalLayoutListener() {
+    void onDetailHeightChanged() {
         final View rootLayout = binding.detailContentRootLayout;
         rootLayout.getViewTreeObserver().addOnGlobalLayoutListener(
                 new ViewTreeObserver.OnGlobalLayoutListener() {
                     @Override
                     public void onGlobalLayout() {
                         rootLayout.getViewTreeObserver().removeOnGlobalLayoutListener(this);
-                        pager.publishPagerContentHeight(
-                                recalcPossibleViewPagersContentHeight());
+                        if (binding != null && binding.detailContentRootLayout == rootLayout) {
+                            pager.publishPagerContentHeight(
+                                    recalcPossibleViewPagersContentHeight());
+                        }
                     }
                 });
     }
@@ -73,7 +61,7 @@ final class DetailPagerScrollController {
             height = binding.detailMainContent.getHeight()
                     - binding.playerPlaceholder.getHeight()
                     - binding.detailContentRootLayout.getHeight()
-                    - binding.tabLayout.getHeight();
+                    - (binding.tabLayout.isShown() ? binding.tabLayout.getHeight() : 0);
         } catch (final Exception e) {
             Log.e(TAG, e.getMessage());
         }
@@ -82,20 +70,17 @@ final class DetailPagerScrollController {
     }
 
     private void onScrollOnlyBelowPlayerChanged(final boolean scrollOnlyBelowPlayer) {
-        if (PagerScrollPolicy.scrollsBelowPlayer(
-                DeviceUtils.isLandscape(fragment.requireContext()), scrollOnlyBelowPlayer)) {
+        final boolean belowPlayer = PagerScrollPolicy.scrollsBelowPlayer(
+                DeviceUtils.isLandscape(fragment.requireContext()), scrollOnlyBelowPlayer);
+        fragment.setDetailScrollMode(belowPlayer);
+        if (belowPlayer) {
             binding.detailContentRootLayout.setOnInterceptTouchEventListener(
                     new PvcInterceptTouchRelativeLayout
                             .NoOuterScrollingWhileInlineCommentsEnabledListener());
-            binding.detailToggleSecondaryControlsView.setOnClickListener(v ->
-                    hideTitleAndSecondaryControls());
             binding.viewPager.addOnLayoutChangeListener(createLayoutListener());
             republishContentHeight();
         } else {
             binding.detailContentRootLayout.setOnInterceptTouchEventListener(null);
-            binding.detailToggleSecondaryControlsView.setOnClickListener(null);
-            // set to false as only the parent View should handle the click events now
-            binding.detailToggleSecondaryControlsView.setClickable(false);
 
             if (null != onChangeLayoutListener) {
                 binding.viewPager.removeOnLayoutChangeListener(onChangeLayoutListener);

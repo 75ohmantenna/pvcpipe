@@ -3,8 +3,6 @@ package org.schabi.newpipe.fragments.detail;
 import static org.schabi.newpipe.extractor.StreamingService.ServiceInfo.MediaCapability.COMMENTS;
 
 import android.content.SharedPreferences;
-import android.graphics.Rect;
-import android.util.TypedValue;
 import android.view.View;
 
 import androidx.annotation.NonNull;
@@ -21,14 +19,16 @@ import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.fragments.EmptyFragment;
 import org.schabi.newpipe.fragments.list.comments.CommentsFragment;
 import org.schabi.newpipe.fragments.list.videos.RelatedItemsFragment;
-import org.schabi.newpipe.util.DeviceUtils;
 import org.schabi.newpipe.settings.SettingsPreferences;
+
+import java.util.Objects;
 
 /** Owns detail page selection, content placement and scrolling independently of playback. */
 final class DetailContentCoordinator {
     private final Fragment fragment;
     private FragmentVideoDetailBinding binding;
     private TabAdapter pageAdapter;
+    private DetailTabStrip tabStrip;
     private static final String COMMENTS_TAB_TAG = "COMMENTS";
     private static final String RELATED_TAB_TAG = "NEXT VIDEO";
     private static final String DESCRIPTION_TAB_TAG = "DESCRIPTION TAB";
@@ -40,7 +40,8 @@ final class DetailContentCoordinator {
     private boolean showDescription;
     private String selectedTabTag;
     private boolean tabSettingsChanged;
-    private int lastAppBarVerticalOffset = Integer.MAX_VALUE;
+    private int tabsServiceId;
+    private String tabsUrl;
 
     private final SharedPreferences.OnSharedPreferenceChangeListener preferenceChangeListener =
             this::onPreferenceChanged;
@@ -74,16 +75,13 @@ final class DetailContentCoordinator {
         binding = viewBinding;
         pageAdapter = new TabAdapter(fragment.getChildFragmentManager());
         binding.viewPager.setAdapter(pageAdapter);
-        binding.tabLayout.setupWithViewPager(binding.viewPager);
-        binding.appBarLayout.addOnOffsetChangedListener((layout, verticalOffset) -> {
-            if (verticalOffset != lastAppBarVerticalOffset) {
-                lastAppBarVerticalOffset = verticalOffset;
-                updateTabLayoutVisibility();
-            }
-        });
+        tabStrip = new DetailTabStrip(binding.tabLayout, binding.viewPager);
     }
 
     void detach() {
+        tabStrip.detach();
+        tabStrip = null;
+        pageAdapter = null;
         binding = null;
     }
 
@@ -93,15 +91,21 @@ final class DetailContentCoordinator {
     }
 
     void saveSelection() {
-        SettingsPreferences.get(fragment.requireContext()).edit()
-                .putString(fragment.getString(R.string.stream_info_selected_tab_key),
-                        pageAdapter.getItemTitle(binding.viewPager.getCurrentItem())).apply();
+        if (binding == null) {
+            return;
+        }
+        final String currentTab = pageAdapter.getItemTitle(binding.viewPager.getCurrentItem());
+        if (currentTab != null) {
+            selectedTabTag = currentTab;
+            SettingsPreferences.get(fragment.requireContext()).edit()
+                    .putString(fragment.getString(R.string.stream_info_selected_tab_key),
+                            currentTab).apply();
+        }
     }
 
     void refreshSettings(final int serviceId, final String url, final String title,
                          final StreamInfo info, final boolean fullscreen) {
         if (tabSettingsChanged) {
-            tabSettingsChanged = false;
             initTabs(serviceId, url, title);
             if (info != null) {
                 updateTabs(info, fullscreen);
@@ -117,6 +121,13 @@ final class DetailContentCoordinator {
     }
 
     void initTabs(final int serviceId, final String url, final String title) {
+        if (pageAdapter.getCount() != 0 && !tabSettingsChanged
+                && tabsServiceId == serviceId && Objects.equals(tabsUrl, url)) {
+            return;
+        }
+        tabSettingsChanged = false;
+        tabsServiceId = serviceId;
+        tabsUrl = url;
         if (pageAdapter.getCount() != 0) {
             selectedTabTag = pageAdapter.getItemTitle(binding.viewPager.getCurrentItem());
         }
@@ -125,19 +136,19 @@ final class DetailContentCoordinator {
         if (shouldShowComments(serviceId)) {
             pageAdapter.addFragment(PvcHostFragment.newInstance(
                     CommentsFragment.getInstance(serviceId, url, title)), COMMENTS_TAB_TAG,
-                    R.drawable.ic_comment, R.string.comments_tab_description);
+                    R.string.comments_tab_description);
         }
 
         if (showRelatedItems && binding.relatedItemsLayout == null) {
             // temp empty fragment. will be updated in handleResult
             pageAdapter.addFragment(EmptyFragment.newInstance(false), RELATED_TAB_TAG,
-                    R.drawable.ic_art_track, R.string.related_items_tab_description);
+                    R.string.related_items_tab_description);
         }
 
         if (showDescription) {
             // temp empty fragment. will be updated in handleResult
             pageAdapter.addFragment(EmptyFragment.newInstance(false), DESCRIPTION_TAB_TAG,
-                    R.drawable.ic_description, R.string.description_tab_description);
+                    R.string.description_tab_description);
         }
 
         if (pageAdapter.getCount() == 0) {
@@ -150,8 +161,8 @@ final class DetailContentCoordinator {
             if (position != -1) {
                 binding.viewPager.setCurrentItem(position);
             }
-            pageAdapter.updateTabPresentation(binding.tabLayout);
         }
+        tabStrip.update(pageAdapter);
         // the page adapter now contains tabs: show the tab layout
         updateTabLayoutVisibility();
     }
@@ -176,7 +187,7 @@ final class DetailContentCoordinator {
         // make sure the tab layout is visible
         updateTabLayoutVisibility();
         pageAdapter.notifyDataSetUpdate();
-        pageAdapter.updateTabPresentation(binding.tabLayout);
+        tabStrip.update(pageAdapter);
     }
 
     private boolean shouldShowComments(final int serviceId) {
@@ -190,67 +201,31 @@ final class DetailContentCoordinator {
         }
     }
 
-    public void updateTabLayoutVisibility() {
-
-        if (binding == null) {
-            //If binding is null we do not need to and should not do anything with its object(s)
-            return;
-        }
-
-        if (pageAdapter.getCount() < 2 || binding.viewPager.getVisibility() != View.VISIBLE) {
-            // hide tab layout if there is only one tab or if the view pager is also hidden
-            binding.tabLayout.setVisibility(View.GONE);
-        } else {
-            // call `post()` to be sure `viewPager.getHitRect()`
-            // is up to date and not being currently recomputed
-            binding.tabLayout.post(() -> {
-                final var activity = fragment.getActivity();
-                if (activity != null && binding != null) {
-                    final Rect pagerHitRect = new Rect();
-                    binding.viewPager.getHitRect(pagerHitRect);
-
-                    final int height = DeviceUtils.getWindowHeight(activity.getWindowManager());
-                    final int viewPagerVisibleHeight = height - pagerHitRect.top;
-                    // see TabLayout.DEFAULT_HEIGHT, which is equal to 48dp
-                    final float tabLayoutHeight = TypedValue.applyDimension(
-                            TypedValue.COMPLEX_UNIT_DIP, 48,
-                            fragment.getResources().getDisplayMetrics());
-
-                    if (viewPagerVisibleHeight > tabLayoutHeight * 2) {
-                        // no translation at all when viewPagerVisibleHeight > tabLayout.height * 3
-                        binding.tabLayout.setTranslationY(
-                                Math.max(0, tabLayoutHeight * 3 - viewPagerVisibleHeight));
-                        binding.tabLayout.setVisibility(View.VISIBLE);
-                    } else {
-                        // view pager is not visible enough
-                        binding.tabLayout.setVisibility(View.GONE);
-                    }
-                }
-            });
-        }
+    private void updateTabLayoutVisibility() {
+        binding.tabLayout.setVisibility(
+                pageAdapter.getCount() >= 2 && binding.viewPager.getVisibility() == View.VISIBLE
+                        ? View.VISIBLE : View.GONE);
     }
 
     public void scrollToTop() {
         binding.appBarLayout.setExpanded(true, true);
-        // notify tab layout of scrolling
-        updateTabLayoutVisibility();
     }
 
     public void scrollToComment(final CommentsInfoItem comment) {
+        if (binding == null) {
+            return;
+        }
         final int commentsTabPos = pageAdapter.getItemPositionByTitle(COMMENTS_TAB_TAG);
         if (commentsTabPos < 0) {
             return;
         }
-        final CommentsFragment commentsFragment = resolveCommentsFragment(
-                pageAdapter.getItem(commentsTabPos));
-        if (commentsFragment == null) {
-            return;
-        }
-
-        // unexpand the app bar only if scrolling to the comment succeeded
-        if (commentsFragment.scrollToComment(comment)) {
-            binding.appBarLayout.setExpanded(false, false);
-            binding.viewPager.setCurrentItem(commentsTabPos, false);
+        for (final Fragment tab : fragment.getChildFragmentManager().getFragments()) {
+            final CommentsFragment commentsFragment = resolveCommentsFragment(tab);
+            if (commentsFragment != null && commentsFragment.scrollToComment(comment)) {
+                binding.appBarLayout.setExpanded(false, false);
+                binding.viewPager.setCurrentItem(commentsTabPos, false);
+                return;
+            }
         }
     }
 

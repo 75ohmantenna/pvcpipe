@@ -26,7 +26,8 @@ public class PvcHostFragment extends Fragment {
             final Bundle savedInstanceState) {
         super.onCreateView(inflater, container, savedInstanceState);
         final View view = inflater.inflate(R.layout.pvc_host_fragment, container, false);
-        if (fragment != null) {
+        if (fragment != null && getChildFragmentManager()
+                .findFragmentById(R.id.hosted_fragment) == null) {
             replaceFragment(fragment, false);
         }
         return view;

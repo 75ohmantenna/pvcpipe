@@ -527,7 +527,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
      * <li>
      *     Show at least stream title and content creator on TVs and tablets when in landscape
      *     (always the case for TVs) and not in fullscreen mode. This requires to have at least
-     *     {@link #DETAIL_ROOT_MINIMUM_HEIGHT} free space for {@link R.id.detail_root} and
+     *     {@link #DETAIL_ROOT_MINIMUM_HEIGHT} free space for the creator row and
      *     additional space for the stream title text size ({@link R.id.detail_title_root_layout}).
      *     The text size is {@link #DETAIL_TITLE_TEXT_SIZE_TABLET} on tablets and
      *     {@link #DETAIL_TITLE_TEXT_SIZE_TV} on TVs, see {@link R.id.titleTextView}.

@@ -3,15 +3,12 @@ package org.schabi.newpipe.fragments.detail;
 import static android.text.TextUtils.isEmpty;
 import static org.schabi.newpipe.extractor.stream.StreamExtractor.NO_AGE_LIMIT;
 import static org.schabi.newpipe.ktx.ViewUtils.animate;
-import static org.schabi.newpipe.ktx.ViewUtils.animateRotation;
 import static org.schabi.newpipe.player.helper.PlayerHelper.globalScreenOrientationLocked;
 import static org.schabi.newpipe.player.helper.PlayerHelper.isClearingQueueConfirmationRequired;
 import static org.schabi.newpipe.util.DependentPreferenceHelper.getResumePlaybackEnabled;
-import static org.schabi.newpipe.util.ExtractorHelper.showMetaInfoInTextView;
 import static org.schabi.newpipe.util.NavigationHelper.openPlayQueue;
 
 import android.animation.ValueAnimator;
-import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -28,14 +25,12 @@ import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.LayoutInflater;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
-import android.widget.TextView;
 import android.widget.RelativeLayout;
 
 import androidx.annotation.NonNull;
@@ -96,12 +91,10 @@ import org.schabi.newpipe.util.Constants;
 import org.schabi.newpipe.util.DeviceUtils;
 import org.schabi.newpipe.util.ExtractorHelper;
 import org.schabi.newpipe.util.ReturnYouTubeDislikeUtils;
-import org.schabi.newpipe.util.InfoCache;
 import org.schabi.newpipe.util.Localization;
 import org.schabi.newpipe.util.NavigationHelper;
 import org.schabi.newpipe.util.PermissionHelper;
 import org.schabi.newpipe.util.PlayButtonHelper;
-import org.schabi.newpipe.util.StreamTypeUtil;
 import org.schabi.newpipe.util.external_communication.KoreUtils;
 import org.schabi.newpipe.util.external_communication.ShareUtils;
 import org.schabi.newpipe.util.image.CoilHelper;
@@ -147,6 +140,7 @@ public final class VideoDetailFragment
     private final DetailPagerScrollController pagerScroll =
             new DetailPagerScrollController(this);
     private FragmentVideoDetailBinding binding;
+    private StreamDetailHeader detailHeader;
     private final Handler detailRenderHandler = new Handler(Looper.getMainLooper());
     @Nullable
     private Runnable pendingDetailRender;
@@ -425,6 +419,10 @@ public final class VideoDetailFragment
         pagerScroll.detach();
         disposeDislikeWorker();
         content.detach();
+        if (detailHeader != null) {
+            detailHeader.dispose();
+            detailHeader = null;
+        }
         binding = null;
     }
 
@@ -451,20 +449,6 @@ public final class VideoDetailFragment
     //////////////////////////////////////////////////////////////////////////*/
 
     private void setOnClickListeners() {
-        binding.detailTitleRootLayout.setOnClickListener(v -> toggleTitleAndSecondaryControls());
-        binding.detailUploaderRootLayout.setOnClickListener(makeOnClickListener(info -> {
-            if (isEmpty(info.getSubChannelUrl())) {
-                if (!isEmpty(info.getUploaderUrl())) {
-                    openChannel(info.getUploaderUrl(), info.getUploaderName());
-                }
-
-                if (DEBUG) {
-                    Log.i(TAG, "Can't open sub-channel because we got no channel URL");
-                }
-            } else {
-                openChannel(info.getSubChannelUrl(), info.getSubChannelName());
-            }
-        }));
         binding.detailThumbnailRootLayout.setOnClickListener(v -> {
             autoPlayEnabled = true; // forcefully start playing
             // Capture the owned playback position before reopening the player.
@@ -473,39 +457,6 @@ public final class VideoDetailFragment
             }
             openVideoPlayerAutoFullscreen();
         });
-
-        binding.detailControlsBackground.setOnClickListener(v -> openBackgroundPlayer(false));
-        binding.detailControlsPopup.setOnClickListener(v -> openPopupPlayer(false));
-        binding.detailControlsPlaylistAppend.setOnClickListener(makeOnClickListener(info -> {
-            if (getFM() != null && currentInfo != null) {
-                final Fragment fragment = getParentFragmentManager().
-                        findFragmentById(R.id.fragment_holder);
-
-                // commit previous pending changes to database
-                if (fragment instanceof LocalPlaylistFragment) {
-                    ((LocalPlaylistFragment) fragment).saveImmediate();
-                } else if (fragment instanceof MainFragment) {
-                    ((MainFragment) fragment).commitPlaylistTabs();
-                }
-
-                disposables.add(PlaylistDialog.createCorrespondingDialog(requireContext(),
-                        List.of(new StreamEntity(info)),
-                        dialog -> dialog.show(getParentFragmentManager(), TAG)));
-            }
-        }));
-        binding.detailControlsDownload.setOnClickListener(v -> openDownloadDialog());
-        binding.detailControlsShare.setOnClickListener(makeOnClickListener(info ->
-                ShareUtils.shareText(requireContext(), info.getName(), info.getUrl(),
-                        info.getThumbnails(), getViewLifecycleOwner(),
-                        () -> currentInfo == info && binding != null)));
-        binding.detailControlsOpenInBrowser.setOnClickListener(makeOnClickListener(info ->
-                ShareUtils.openUrlInBrowser(requireContext(), info.getUrl())));
-        binding.detailControlsPlayWithKodi.setOnClickListener(makeOnClickListener(info ->
-                KoreUtils.playWithKore(requireContext(), Uri.parse(info.getUrl()))));
-        if (DEBUG) {
-            binding.detailControlsCrashThePlayer.setOnClickListener(v ->
-                    VideoDetailPlayerCrasher.onCrashThePlayer(requireContext(), player));
-        }
 
         final View.OnClickListener overlayListener = v -> bottomSheetBehavior
                 .setState(BottomSheetBehavior.STATE_EXPANDED);
@@ -529,35 +480,7 @@ public final class VideoDetailFragment
         });
     }
 
-    private View.OnClickListener makeOnClickListener(final Consumer<StreamInfo> consumer) {
-        return v -> {
-            if (!isLoading.get() && currentInfo != null) {
-                consumer.accept(currentInfo);
-            }
-        };
-    }
-
     private void setOnLongClickListeners() {
-        binding.detailTitleRootLayout.setOnLongClickListener(makeOnLongClickListener(info ->
-                ShareUtils.copyToClipboard(requireContext(),
-                        binding.detailVideoTitleView.getText().toString())));
-        binding.detailUploaderRootLayout.setOnLongClickListener(makeOnLongClickListener(info -> {
-            if (isEmpty(info.getSubChannelUrl())) {
-                Log.w(TAG, "Can't open parent channel because we got no parent channel URL");
-            } else {
-                openChannel(info.getUploaderUrl(), info.getUploaderName());
-            }
-        }));
-
-        binding.detailControlsBackground.setOnLongClickListener(makeOnLongClickListener(info ->
-            openBackgroundPlayer(true)
-        ));
-        binding.detailControlsPopup.setOnLongClickListener(makeOnLongClickListener(info ->
-            openPopupPlayer(true)
-        ));
-        binding.detailControlsDownload.setOnLongClickListener(makeOnLongClickListener(info ->
-                NavigationHelper.openDownloads(activity)));
-
         final View.OnLongClickListener overlayListener = makeOnLongClickListener(info ->
                 openChannel(info.getUploaderUrl(), info.getUploaderName()));
         binding.overlayThumbnail.setOnLongClickListener(overlayListener);
@@ -583,26 +506,118 @@ public final class VideoDetailFragment
         }
     }
 
-    private void toggleTitleAndSecondaryControls() {
-        if (binding.detailContentRootHiding.getVisibility() == View.GONE) {
-            // "Scroll only below player" lets the arrow hide the whole block that holds the
-            // secondary controls. Toggling them now would change a panel nobody can see, and it
-            // would be open the next time the block is shown.
+    private void onDetailAction(final DetailAction action) {
+        final StreamInfo info = currentInfo;
+        if (isLoading.get() || info == null || detailHeader == null) {
             return;
         }
-        if (binding.detailSecondaryControlPanel.getVisibility() == View.GONE) {
-            binding.detailVideoTitleView.setMaxLines(10);
-            animateRotation(binding.detailToggleSecondaryControlsView,
-                    VideoPlayerUi.DEFAULT_CONTROLS_DURATION, 180);
-            binding.detailSecondaryControlPanel.setVisibility(View.VISIBLE);
-        } else {
-            binding.detailVideoTitleView.setMaxLines(1);
-            animateRotation(binding.detailToggleSecondaryControlsView,
-                    VideoPlayerUi.DEFAULT_CONTROLS_DURATION, 0);
-            binding.detailSecondaryControlPanel.setVisibility(View.GONE);
+        switch (action) {
+            case TOGGLE_TITLE:
+                detailHeader.toggleTitle();
+                break;
+            case TOGGLE_DETAILS:
+                if (pagerScroll.scrollsBelowPlayer()) {
+                    detailHeader.toggleDetails();
+                    pagerScroll.onDetailHeightChanged();
+                } else {
+                    detailHeader.toggleTitle();
+                }
+                break;
+            case COPY_TITLE:
+                ShareUtils.copyToClipboard(requireContext(), title);
+                break;
+            case OPEN_CHANNEL:
+                if (!isEmpty(info.getSubChannelUrl())) {
+                    openChannel(info.getSubChannelUrl(), info.getSubChannelName());
+                } else if (!isEmpty(info.getUploaderUrl())) {
+                    openChannel(info.getUploaderUrl(), info.getUploaderName());
+                }
+                break;
+            case OPEN_PARENT_CHANNEL:
+                if (!isEmpty(info.getSubChannelUrl()) && !isEmpty(info.getUploaderUrl())) {
+                    openChannel(info.getUploaderUrl(), info.getUploaderName());
+                }
+                break;
+            case PLAYLIST:
+                appendToPlaylist(info);
+                break;
+            case AUDIO:
+                openBackgroundPlayer(false);
+                break;
+            case POPUP:
+                openPopupPlayer(false);
+                break;
+            case DOWNLOAD:
+                openDownloadDialog();
+                break;
+            case SHARE:
+                ShareUtils.shareText(requireContext(), info.getName(), info.getUrl(),
+                        info.getThumbnails(), getViewLifecycleOwner(),
+                        () -> currentInfo == info && binding != null);
+                break;
+            case BROWSER:
+                ShareUtils.openUrlInBrowser(requireContext(), info.getUrl());
+                break;
+            case KODI:
+                KoreUtils.playWithKore(requireContext(), Uri.parse(info.getUrl()));
+                break;
+            case CRASH:
+                if (DEBUG) {
+                    VideoDetailPlayerCrasher.onCrashThePlayer(requireContext(), player);
+                }
+                break;
+            default:
+                break;
         }
-        // view pager height has changed, update the tab layout
-        updateTabLayoutVisibility();
+    }
+
+    private void appendToPlaylist(final StreamInfo info) {
+        if (getFM() == null) {
+            return;
+        }
+        final Fragment fragment = getParentFragmentManager().findFragmentById(R.id.fragment_holder);
+        // Commit previous pending changes to database.
+        if (fragment instanceof LocalPlaylistFragment) {
+            ((LocalPlaylistFragment) fragment).saveImmediate();
+        } else if (fragment instanceof MainFragment) {
+            ((MainFragment) fragment).commitPlaylistTabs();
+        }
+        disposables.add(PlaylistDialog.createCorrespondingDialog(requireContext(),
+                List.of(new StreamEntity(info)),
+                dialog -> dialog.show(getParentFragmentManager(), TAG)));
+    }
+
+    private void onDetailLongAction(final DetailAction action) {
+        if (isLoading.get() || currentInfo == null) {
+            return;
+        }
+        switch (action) {
+            case AUDIO:
+                openBackgroundPlayer(true);
+                break;
+            case POPUP:
+                openPopupPlayer(true);
+                break;
+            case DOWNLOAD:
+                NavigationHelper.openDownloads(activity);
+                break;
+            default:
+                break;
+        }
+    }
+
+    void setDetailScrollMode(final boolean scrollOnlyBelowPlayer) {
+        if (detailHeader != null) {
+            detailHeader.setScrollOnlyBelowPlayer(scrollOnlyBelowPlayer);
+        }
+    }
+
+    private void showAppendTip() {
+        if (binding != null && PlayButtonHelper.shouldShowHoldToAppendTip(activity)) {
+            final View hint = binding.touchAppendDetail;
+            animate(hint, true, 250, AnimationType.ALPHA, 0, () ->
+                    animate(hint, false, 1500, AnimationType.ALPHA, 1000));
+        }
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -619,18 +634,10 @@ public final class VideoDetailFragment
 
         binding.detailThumbnailRootLayout.requestFocus();
 
-        binding.detailControlsPlayWithKodi.setVisibility(
-                KoreUtils.shouldShowPlayWithKodi(requireContext(), serviceId)
-                        ? View.VISIBLE
-                        : View.GONE
-        );
-        binding.detailControlsCrashThePlayer.setVisibility(
-                DEBUG && SettingsPreferences.get(getContext())
-                        .getBoolean(getString(R.string.show_crash_the_player_key), false)
-                        ? View.VISIBLE
-                        : View.GONE
-        );
-        accommodateForTvAndDesktopMode();
+        detailHeader = new StreamDetailHeader(binding.detailTitleRootLayout,
+                this::onDetailAction, this::onDetailLongAction, this::showAppendTip);
+        detailHeader.setTitle(title == null ? "" : title);
+        accommodateForDesktopMode();
     }
 
     private void applyDetailContentInsets() {
@@ -664,7 +671,6 @@ public final class VideoDetailFragment
     }
 
     @Override
-    @SuppressLint("ClickableViewAccessibility")
     protected void initListeners() {
         super.initListeners();
 
@@ -676,19 +682,6 @@ public final class VideoDetailFragment
 
         setOnClickListeners();
         setOnLongClickListeners();
-
-        final View.OnTouchListener controlsTouchListener = (view, motionEvent) -> {
-            if (motionEvent.getAction() == MotionEvent.ACTION_DOWN
-                    && PlayButtonHelper.shouldShowHoldToAppendTip(activity)) {
-
-                animate(binding.touchAppendDetail, true, 250, AnimationType.ALPHA, 0, () ->
-                        animate(binding.touchAppendDetail, false, 1500, AnimationType.ALPHA, 1000));
-            }
-            return false;
-        };
-        binding.detailControlsBackground.setOnTouchListener(controlsTouchListener);
-        binding.detailControlsPopup.setOnTouchListener(controlsTouchListener);
-
 
         setupBottomPlayer();
         if (!playerHolder.isBound()) {
@@ -850,7 +843,6 @@ public final class VideoDetailFragment
             scrollToTop();
         }
         handleResult(info);
-        showContent();
 
     }
 
@@ -891,8 +883,7 @@ public final class VideoDetailFragment
                         hideAgeRestrictedContent();
                     } else {
                         handleResult(result);
-                        showContent();
-                        if (addToBackStack) {
+                                        if (addToBackStack) {
                             if (playQueue == null) {
                                 playQueue = new SinglePlayQueue(result);
                             }
@@ -910,10 +901,6 @@ public final class VideoDetailFragment
     /*//////////////////////////////////////////////////////////////////////////
     // Tabs
     //////////////////////////////////////////////////////////////////////////*/
-
-    public void updateTabLayoutVisibility() {
-        content.updateTabLayoutVisibility();
-    }
 
     public void scrollToTop() {
         content.scrollToTop();
@@ -1168,7 +1155,7 @@ public final class VideoDetailFragment
             player.UIs().get(MainPlayerUi.class).ifPresent(playerUi -> {
                 // sometimes binding would be null here, even though getView() != null above u.u
                 if (binding != null) {
-                    playerUi.attachTo(binding.playerPlaceholder);
+                    binding.playerPlaceholder.attach(playerUi);
                 }
             });
         });
@@ -1251,10 +1238,6 @@ public final class VideoDetailFragment
         }
     }
 
-    private void showContent() {
-        binding.detailContentRootHiding.setVisibility(View.VISIBLE);
-    }
-
     protected void setInitialData(final int newServiceId,
                                   @Nullable final String newUrl,
                                   @NonNull final String newTitle,
@@ -1280,6 +1263,9 @@ public final class VideoDetailFragment
     @Override
     public void handleError() {
         super.handleError();
+        if (detailHeader != null) {
+            detailHeader.setLoading(false);
+        }
         setErrorImage(R.drawable.not_available_monkey);
 
         if (binding.relatedItemsLayout != null) { // hide related streams for tablets
@@ -1357,32 +1343,16 @@ public final class VideoDetailFragment
 
         super.showLoading();
 
-        //if data is already cached, transition from VISIBLE -> INVISIBLE -> VISIBLE is not required
-        if (!ExtractorHelper.isCached(serviceId, url, InfoCache.Type.STREAM)) {
-            binding.detailContentRootHiding.setVisibility(View.INVISIBLE);
-        }
-
+        detailHeader.reset(title == null ? "" : title);
         animate(binding.detailThumbnailPlayButton, false, 50);
         animate(binding.detailDurationView, false, 100);
         binding.detailPositionView.setVisibility(View.GONE);
         binding.positionView.setVisibility(View.GONE);
-
-        binding.detailVideoTitleView.setText(title);
-        binding.detailVideoTitleView.setMaxLines(1);
-        animate(binding.detailVideoTitleView, true, 0);
-
-        binding.detailToggleSecondaryControlsView.setVisibility(View.GONE);
-        binding.detailTitleRootLayout.setClickable(false);
-        binding.detailSecondaryControlPanel.setVisibility(View.GONE);
-
         content.updateRelatedVisibility(isFullscreen(), true);
 
         CoilUtils.dispose(binding.detailThumbnailImageView);
-        CoilUtils.dispose(binding.detailSubChannelThumbnailView);
         CoilUtils.dispose(binding.overlayThumbnail);
-        CoilUtils.dispose(binding.detailUploaderThumbnailView);
         binding.detailThumbnailImageView.setImageDrawable(null);
-        binding.detailSubChannelThumbnailView.setImageDrawable(null);
     }
 
     @Override
@@ -1396,55 +1366,22 @@ public final class VideoDetailFragment
         content.updateTabs(info, isFullscreen());
 
         animate(binding.detailThumbnailPlayButton, true, 200);
-        binding.detailVideoTitleView.setText(title);
+        detailHeader.setTitle(title == null ? "" : title);
+        detailHeader.setLoading(false);
 
-        binding.detailSubChannelThumbnailView.setVisibility(View.GONE);
-
-        displayUploader(info);
-
-        if (info.getViewCount() >= 0) {
-            if (info.getStreamType().equals(StreamType.AUDIO_LIVE_STREAM)) {
-                binding.detailViewCountView.setText(Localization.listeningCount(activity,
-                        info.getViewCount()));
-            } else if (info.getStreamType().equals(StreamType.LIVE_STREAM)) {
-                binding.detailViewCountView.setText(Localization
-                        .localizeWatchingCount(activity, info.getViewCount()));
-            } else {
-                binding.detailViewCountView.setText(Localization
-                        .localizeViewCount(activity, info.getViewCount()));
-            }
-            binding.detailViewCountView.setVisibility(View.VISIBLE);
-        } else {
-            binding.detailViewCountView.setVisibility(View.GONE);
-        }
-
-        if (info.getDislikeCount() == -1 && info.getLikeCount() == -1) {
-            binding.detailThumbsDownImgView.setVisibility(View.VISIBLE);
-            binding.detailThumbsUpImgView.setVisibility(View.VISIBLE);
-            binding.detailThumbsUpCountView.setVisibility(View.GONE);
-            binding.detailThumbsDownCountView.setVisibility(View.GONE);
-
-            binding.detailThumbsDisabledView.setVisibility(View.VISIBLE);
-        } else {
-            if (info.getDislikeCount() == -1) {
-                final Context applicationContext = requireContext().getApplicationContext();
-                dislikeWorker = Single.fromCallable(() ->
-                                ReturnYouTubeDislikeUtils.getDislikes(applicationContext, info))
-                        .subscribeOn(Schedulers.io())
-                        .observeOn(AndroidSchedulers.mainThread())
-                        .subscribe(dislikeCount -> {
-                            info.setDislikeCount(dislikeCount);
-                            if (dislikeCount >= 0 && currentInfo == info && binding != null) {
-                                bindVoteCount(binding.detailThumbsDownCountView,
-                                        binding.detailThumbsDownImgView, dislikeCount);
-                            }
-                        }, throwable -> Log.w(TAG, "Failed to load dislike count", throwable));
-            }
-            bindVoteCount(binding.detailThumbsDownCountView,
-                    binding.detailThumbsDownImgView, info.getDislikeCount());
-            bindVoteCount(binding.detailThumbsUpCountView,
-                    binding.detailThumbsUpImgView, info.getLikeCount());
-            binding.detailThumbsDisabledView.setVisibility(View.GONE);
+        if (info.getDislikeCount() == -1 && info.getLikeCount() != -1) {
+            final Context applicationContext = requireContext().getApplicationContext();
+            dislikeWorker = Single.fromCallable(() ->
+                            ReturnYouTubeDislikeUtils.getDislikes(applicationContext, info))
+                    .subscribeOn(Schedulers.io())
+                    .observeOn(AndroidSchedulers.mainThread())
+                    .subscribe(dislikeCount -> {
+                        info.setDislikeCount(dislikeCount);
+                        if (dislikeCount >= 0 && currentInfo == info && detailHeader != null) {
+                            detailHeader.updateDislikes(Localization.shortCount(
+                                    activity, dislikeCount));
+                        }
+                    }, throwable -> Log.w(TAG, "Failed to load dislike count", throwable));
         }
 
         if (info.getDuration() > 0) {
@@ -1461,16 +1398,10 @@ public final class VideoDetailFragment
             binding.detailDurationView.setVisibility(View.GONE);
         }
 
-        binding.detailTitleRootLayout.setClickable(true);
-        binding.detailToggleSecondaryControlsView.setRotation(0);
-        binding.detailToggleSecondaryControlsView.setVisibility(View.VISIBLE);
-        binding.detailSecondaryControlPanel.setVisibility(View.GONE);
-
         checkUpdateProgressInfo(info);
         CoilHelper.INSTANCE.loadDetailsThumbnail(binding.detailThumbnailImageView,
                 info.getThumbnails());
-        showMetaInfoInTextView(info.getMetaInfo(), binding.detailMetaInfoTextView,
-                binding.detailMetaInfoSeparator, disposables);
+        detailHeader.showMetaInfo(info.getMetaInfo());
 
         if (!isPlayerAvailable() || player.isStopped()) {
             updateOverlayData(info.getName(), info.getUploaderName(), info.getThumbnails());
@@ -1481,66 +1412,15 @@ public final class VideoDetailFragment
                     "Some info not extracted: " + info.getUrl(), info));
         }
 
-        binding.detailControlsDownload.setVisibility(
-                StreamTypeUtil.isLiveStream(info.getStreamType()) ? View.GONE : View.VISIBLE);
         final boolean onDemandHls = PlaybackResolver.youtubeOnDemandHlsUrl(info) != null;
-        binding.detailControlsBackground.setVisibility(
-                !onDemandHls && info.getAudioStreams().isEmpty() && info.getVideoStreams().isEmpty()
-                        ? View.GONE : View.VISIBLE);
-
         final boolean noVideoStreams = !onDemandHls
                 && info.getVideoStreams().isEmpty() && info.getVideoOnlyStreams().isEmpty();
-        binding.detailControlsPopup.setVisibility(noVideoStreams ? View.GONE : View.VISIBLE);
+        final boolean canPlayAudio = onDemandHls || !info.getAudioStreams().isEmpty()
+                || !info.getVideoStreams().isEmpty();
+        detailHeader.setDetails(StreamDetailPresentationKt.streamDetailMetadata(
+                activity, info, canPlayAudio, !noVideoStreams, DEBUG));
         binding.detailThumbnailPlayButton.setImageResource(
                 noVideoStreams ? R.drawable.ic_headset_shadow : R.drawable.ic_play_arrow_shadow);
-    }
-
-    private void bindVoteCount(final TextView countView, final View icon, final long count) {
-        final int visibility = count >= 0 ? View.VISIBLE : View.GONE;
-        if (count >= 0) {
-            countView.setText(Localization.shortCount(activity, count));
-        }
-        countView.setVisibility(visibility);
-        icon.setVisibility(visibility);
-    }
-
-    private void displayUploader(final StreamInfo info) {
-        final boolean hasSubChannel = !isEmpty(info.getSubChannelName());
-        binding.detailSubChannelTextView.setText(hasSubChannel
-                ? info.getSubChannelName() : info.getUploaderName());
-        binding.detailSubChannelTextView.setVisibility(View.VISIBLE);
-        binding.detailSubChannelTextView.setSelected(true);
-
-        final StringBuilder subText = new StringBuilder();
-        if (hasSubChannel && !isEmpty(info.getUploaderName())) {
-            subText.append(String.format(getString(R.string.video_detail_by),
-                    info.getUploaderName()));
-        }
-        if (info.getUploaderSubscriberCount() > -1) {
-            if (subText.length() > 0) {
-                subText.append(Localization.DOT_SEPARATOR);
-            }
-            subText.append(Localization.shortSubscriberCount(activity,
-                    info.getUploaderSubscriberCount()));
-        }
-        if (subText.length() > 0) {
-            binding.detailUploaderTextView.setText(subText);
-            binding.detailUploaderTextView.setVisibility(View.VISIBLE);
-            if (hasSubChannel) {
-                binding.detailUploaderTextView.setSelected(true);
-            }
-        } else {
-            binding.detailUploaderTextView.setVisibility(View.GONE);
-        }
-
-        CoilHelper.INSTANCE.loadAvatar(binding.detailSubChannelThumbnailView, hasSubChannel
-                ? info.getSubChannelAvatars() : info.getUploaderAvatars());
-        binding.detailSubChannelThumbnailView.setVisibility(View.VISIBLE);
-        if (hasSubChannel) {
-            CoilHelper.INSTANCE.loadAvatar(binding.detailUploaderThumbnailView,
-                    info.getUploaderAvatars());
-        }
-        binding.detailUploaderThumbnailView.setVisibility(hasSubChannel ? View.VISIBLE : View.GONE);
     }
 
     public void openDownloadDialog() {
@@ -1905,22 +1785,7 @@ public final class VideoDetailFragment
         }
     }
 
-    /**
-     * Make changes to the UI to accommodate for better usability on bigger screens such as TVs
-     * or in Android's desktop mode (DeX etc).
-     */
-    private void accommodateForTvAndDesktopMode() {
-        if (DeviceUtils.isTv(getContext())) {
-            // remove ripple effects from detail controls
-            final int transparent = requireContext().getColor(R.color.transparent_background_color);
-            binding.detailControlsPlaylistAppend.setBackgroundColor(transparent);
-            binding.detailControlsBackground.setBackgroundColor(transparent);
-            binding.detailControlsPopup.setBackgroundColor(transparent);
-            binding.detailControlsDownload.setBackgroundColor(transparent);
-            binding.detailControlsShare.setBackgroundColor(transparent);
-            binding.detailControlsOpenInBrowser.setBackgroundColor(transparent);
-            binding.detailControlsPlayWithKodi.setBackgroundColor(transparent);
-        }
+    private void accommodateForDesktopMode() {
         if (DeviceUtils.isDesktopMode(getContext())) {
             // Remove the "hover" overlay (since it is visible on all mouse events and interferes
             // with the video content being played)
