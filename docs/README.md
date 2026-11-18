@@ -32,16 +32,18 @@ its results to describe device, receiver or service behavior.
 - The YouTube throttling transform still needs a verified input/output pair
   for the stored player where the matcher selects an unrelated helper.
   [Player JavaScript compatibility](services.md#player-javascript-compatibility)
-- [Dependency verification](building.md#dependency-integrity-boundary) requires
-  reviewed initial checksums and build and host coverage. Native dependency
-  attribution should be revisited when a release or dependency change requires
-  a broader inventory. [Previous attribution inventory](https://github.com/75ohmantenna/pvcpipe/blob/d9f00de9f26353e0f0d6a4bf68c2a4c2f5a678d2/docs/license-audit.json)
+- [Dependency verification](building.md#dependency-integrity-boundary) uses
+  reviewed checksums and dependency locks. Build coverage is recorded per host.
+  Native dependency attribution should be revisited when a release or dependency
+  change requires a broader inventory. [Previous attribution inventory](https://github.com/75ohmantenna/pvcpipe/blob/d9f00de9f26353e0f0d6a4bf68c2a4c2f5a678d2/docs/license-audit.json)
 
 Default-English resources are the maintained UI copy. The owner closed the
 translation pass in November 2026.
 
 ## Historical records
 
+- The [0.3.0 upgrade verification](verification/2026-11-18-phase-2.md) records
+  the host checks, emulator updates and forward rollback rehearsal.
 - The [0.2.8 upgrade baseline](verification/2026-11-18-phase-1.md) records the
   Phase 1 host and emulator results, fixture provenance and physical evidence.
 - The [Android restore follow-up](verification/2026-11-18-restore-space.md)

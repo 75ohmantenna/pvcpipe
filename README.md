@@ -43,6 +43,9 @@ PVCPipe is independent of FUTO. FCast is a registered trademark of FUTO.
 
 ## Building
 
+Updates now require Android 14. Existing backups can be restored on a
+compatible device.
+
 See the [build guide](docs/building.md) for requirements and commands. The
 [documentation index](docs/README.md) links to the other project guides.
 
