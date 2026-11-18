@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Record TalkBack focus and folded/unfolded browsing on a guarded disposable clone.
+
+The state scenario in phase4_device_validation.py covers D-pad input, 200% font
+and display resizing. This driver uses a real TalkBack service and Android's
+reported fold postures when available. TalkBack speech is not measured. Start
+with the exact candidate APK and (where TalkBack is installed) its matching
+debug instrumentation APK already installed. Use English app labels. Use
+--foldable with a fresh API 34 Pixel Fold started by phase4_foldable.sh.
+"""
+
+import argparse
+import json
+from pathlib import Path
+import re
+import shlex
+import struct
+import subprocess
+import time
+import uuid
+
+from phase2_upgrade_validation import ROOT, Device, require, sha256
+from phase3_device_validation import Clone, PORTS
+from phase4_device_validation import Journey, SEARCH, identified
+from restore_emulator_validation import NORMAL, PACKAGE, TEST_PACKAGE
+from subscriptions_screen_validation import TALKBACK
+
+TALKBACK_PACKAGE = TALKBACK.split("/")[0]
+TEST = "org.schabi.newpipe.navigation.BrowseTalkBackDeviceTest"
+POSTURE = re.compile(r"DeviceState\{identifier=(\d+), name='([^']+)'")
+TALKBACK_STAGES = ("library", "bookmarks-heading", "history-button", "history-heading")
+
+
+class Foldable(Device):
+    def __init__(self, run_id):
+        self.api = 34
+        self.serial = "emulator-5592"
+        self.name = f"pvcpipe_phase4_fold_api34_{run_id}"
+        directory = ROOT / f".gradle/phase4-evidence/fold-{run_id}-api34"
+        config = directory / f"avd/{self.name}.avd/config.ini"
+        profile = directory / "profile.txt"
+        boot = directory / "boot-ready.txt"
+        require(config.is_file() and profile.is_file() and boot.is_file(),
+                "Expected a fresh local Pixel Fold AVD created by phase4_foldable.sh")
+        require(boot.read_text().strip() == f"Serial {self.serial}, AVD {self.name}, API {self.api}",
+                "Pixel Fold boot marker differs from the expected target")
+        require({"hw.device.name=pixel_fold", "hw.sensor.hinge=yes"} <= set(config.read_text().splitlines()),
+                "Pixel Fold AVD configuration changed")
+        require({f"serial={self.serial}", f"name={self.name}",
+                 "profile=pixel_fold", "image=system-images;android-34;google_apis;x86_64"}
+                == set(profile.read_text().splitlines()), "Unexpected Pixel Fold profile metadata")
+
+
+class AccessibilityJourney(Journey):
+    def fold(self):
+        available = self.shell("cmd", "device_state", "print-states", check=False)
+        contents = (available.stdout + available.stderr).decode(errors="replace")
+        self.output.joinpath("supported-postures.txt").write_text(contents)
+        states = {name.upper(): index for index, name in POSTURE.findall(contents)}
+        folded = states.get("CLOSED") or states.get("FOLDED")
+        unfolded = states.get("OPEN") or states.get("OPENED") or states.get("UNFOLDED")
+        if folded is None or unfolded is None or folded == unfolded:
+            self.event("fold", status="skipped", reason="AVD has no identified closed/open posture pair",
+                       supported_states=states)
+            return
+
+        native_fold = isinstance(self.device, Foldable)
+        original = self.shell("cmd", "device_state", "state").stdout.decode()
+        previous_override = re.search(r"Override state: DeviceState\{identifier=(\d+)", original)
+        original_id = self.current_posture()
+        require(original_id.isdecimal(), f"Unexpected original posture: {original_id}")
+        self.output.joinpath("initial-posture.txt").write_text(original)
+        if native_fold:
+            require(previous_override is None and original_id in (folded, unfolded),
+                    "The fresh Pixel Fold must begin in its physical folded or unfolded state")
+        try:
+            self.fresh_home()
+            self.shortcut("SEARCH")
+            self.tap("fold-search-field", identified(SEARCH))
+            self.shell("input", "text", "phase4fold")
+            match_draft = lambda n: identified(SEARCH)(n) and n.get("text") == "phase4fold"
+            self.visible("fold-search-draft", match_draft)
+            self.key("KEYCODE_BACK")
+            first, second = (
+                (("folded", folded), ("unfolded", unfolded)) if original_id != folded
+                else (("unfolded", unfolded), ("folded", folded))
+            )
+            for name, state in (first, second):
+                if native_fold:
+                    self.set_physical_fold(name == "folded")
+                else:
+                    self.shell("cmd", "device_state", "state", state)
+                self.wait_until(name + " state", lambda: self.current_posture() == state)
+                self.key("KEYCODE_WAKEUP")
+                self.shell("wm", "dismiss-keyguard")
+                self.visible(name + "-keeps-search-draft", match_draft)
+                require(self.current_posture() == state, f"App lost committed {name} posture")
+                self.output.joinpath(name + "-displays.txt").write_bytes(
+                    self.shell("dumpsys", "window", "displays").stdout)
+                screenshot = self.device.adb("exec-out", "screencap", "-p").stdout
+                require(screenshot.startswith(b"\x89PNG\r\n\x1a\n"), "Invalid posture screenshot")
+                self.output.joinpath(name + ".png").write_bytes(screenshot)
+                self.event("fold", status="observed", posture=name, committed_state=state,
+                           method="emulated-hinge" if native_fold else "android-state-override",
+                           display_pixels=struct.unpack(">II", screenshot[16:24]), search_draft_retained=True)
+        finally:
+            self.device.guard()
+            if native_fold:
+                if self.current_posture() != original_id:
+                    self.set_physical_fold(original_id == folded)
+            else:
+                self.shell("cmd", "device_state", "state", previous_override[1] if previous_override else "reset")
+            self.wait_until("original posture", lambda: self.current_posture() == original_id)
+
+    def set_physical_fold(self, folded):
+        command = "fold" if folded else "unfold"
+        result = self.device.adb("emu", command)
+        require(b"OK" in result.stdout and b"KO" not in result.stdout,
+                f"Emulator console rejected {command}: {result.stdout!r}")
+
+    def current_posture(self):
+        return self.shell("cmd", "device_state", "print-state").stdout.decode().strip()
+
+    def touch(self, target, double=False):
+        for index in range(2 if double else 1):
+            for pressed in ("1", "0"):
+                result = self.device.adb("emu", "event", "mouse", str(target["x"]), str(target["y"]), "0", pressed)
+                require(b"OK" in result.stdout and b"KO" not in result.stdout,
+                        "Emulator did not accept touchscreen input")
+                time.sleep(.05)
+            if index == 0 and double:
+                time.sleep(.04)
+
+    def read_marker(self, exchange, name, process):
+        deadline = time.monotonic() + 45
+        while time.monotonic() < deadline:
+            result = self.shell("run-as", PACKAGE, "cat", f"{exchange}/{name}.json", check=False)
+            if result.returncode == 0:
+                self.output.joinpath(name + ".json").write_bytes(result.stdout)
+                return json.loads(result.stdout)
+            if process.poll() is not None:
+                break
+            time.sleep(.25)
+        raise AssertionError(f"Missing TalkBack checkpoint {name}. See talkback-instrumentation.txt")
+
+    def talkback(self, test_apk):
+        installed = self.shell("pm", "list", "packages", "--user", "0", TALKBACK_PACKAGE).stdout
+        if f"package:{TALKBACK_PACKAGE}".encode() not in installed.splitlines():
+            self.event("talkback", status="skipped", reason="TalkBack package is absent")
+            return
+        require(test_apk is not None, "--test-apk required when TalkBack is installed")
+        digest = sha256(test_apk.read_bytes())
+        self.device.assert_apk({"package": TEST_PACKAGE, "apk_sha256": digest})
+        keys = ("enabled_accessibility_services", "accessibility_enabled")
+        settings = {key: self.setting("secure", key) for key in keys}
+        self.output.joinpath("accessibility-settings-before.json").write_text(json.dumps(settings, indent=2))
+        nonce = uuid.uuid4().hex
+        exchange = "files/phase4-accessibility-" + nonce
+        self.shell("run-as", PACKAGE, "mkdir", "-p", exchange)
+        try:
+            self.shell("run-as", PACKAGE, "touch", f"{exchange}/allow")
+            self.put_setting("secure", keys[0], TALKBACK)
+            self.put_setting("secure", keys[1], "1")
+            command = ("am", "instrument", "-w", "-r", "-e", "class", TEST,
+                       "-e", "phase4AccessibilityNonce", nonce, f"{TEST_PACKAGE}/{NORMAL}")
+            log = self.output / "talkback-instrumentation.txt"
+            with log.open("wb") as stream:
+                process = subprocess.Popen(
+                    ["adb", "-s", self.device.serial, "shell", "-T", shlex.join(command)],
+                    stdout=stream, stderr=subprocess.STDOUT)
+                try:
+                    for stage in TALKBACK_STAGES:
+                        target = self.read_marker(exchange, stage + "-ready", process)
+                        self.touch(target)
+                        focus = self.read_marker(exchange, stage + "-focused", process)
+                        require(focus["accessibilityFocused"] and focus["heading"] == stage.endswith("-heading"),
+                                f"Unexpected accessibility focus for {stage}")
+                        self.event("talkback-focus", stage=stage, **focus)
+                        if target["activate"]:
+                            # Let the exploration tap expire before sending a distinct double tap.
+                            time.sleep(.45)
+                            self.touch(target, double=True)
+                    require(process.wait(timeout=25) == 0, "TalkBack instrumentation command failed")
+                finally:
+                    if process.poll() is None:
+                        process.terminate()
+                        process.wait(timeout=10)
+                        self.device.guard()
+                        self.shell("am", "force-stop", "--user", "0", PACKAGE)
+            require("OK (1 test)" in log.read_text(), "See talkback-instrumentation.txt")
+            self.event("talkback", status="passed", test_apk_sha256=digest,
+                       observed="touch exploration, heading focus, and double-tap navigation",
+                       speech_verified=False)
+        finally:
+            self.device.guard()
+            try:
+                for key, value in settings.items():
+                    self.put_setting("secure", key, value)
+                require(all(self.setting("secure", key) == value for key, value in settings.items()),
+                        "Accessibility settings did not restore")
+            finally:
+                self.shell("run-as", PACKAGE, "rm", "-r", exchange)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--api", type=int, choices=PORTS, required=True)
+    parser.add_argument("--run-id", required=True)
+    parser.add_argument("--foldable", action="store_true", help="Use the API 34 Pixel Fold at emulator-5592")
+    parser.add_argument("--allow-disposable", action="store_true", required=True)
+    parser.add_argument("--apk", type=Path, required=True)
+    parser.add_argument("--test-apk", type=Path)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--scenario", choices=("fold", "talkback", "all"), default="all")
+    args = parser.parse_args()
+    require(re.fullmatch(r"[a-z0-9]{8,24}", args.run_id), "Invalid disposable clone run ID")
+    require(not args.foldable or args.api == 34, "The foldable AVD is available for API 34 only")
+    device = Foldable(args.run_id) if args.foldable else Clone(args.api, args.run_id)
+    device.guard()
+    digest = sha256(args.apk.read_bytes())
+    device.assert_apk({"package": PACKAGE, "apk_sha256": digest})
+    args.output.mkdir(parents=True, exist_ok=False)
+    journey = AccessibilityJourney(device, args.output)
+    journey.event("target", serial=device.serial, avd=device.name, apk_sha256=digest,
+                  api=args.api, fingerprint=device.prop("ro.build.fingerprint"))
+    if args.scenario in ("fold", "all"):
+        try:
+            journey.fold()
+        finally:
+            device.guard()
+            journey.shell("rm", "-f", journey.ui_path)
+    if args.scenario in ("talkback", "all"):
+        device.guard()
+        journey.talkback(args.test_apk)
+
+
+if __name__ == "__main__":
+    main()

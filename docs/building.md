@@ -59,7 +59,7 @@ records resolution coverage, host tool pins, and the isolated tamper check.
 | `domain/` | Typed settings registry and legacy coercion rules. |
 | `data/` | DataStore settings generations and the rollback projection. |
 | `design/` | Material 3 themes for Compose screens. |
-| `ui/` | Compose settings search and its screenshot tests. |
+| `ui/` | Compose settings search, browsing components and their screenshot tests. |
 | `pvcpipe-extractor/` | The `extractor` and `timeago-generator` Gradle projects; `timeago-parser/` supplies additional Java sources to `extractor`. |
 | `buildSrc/` | Shared version parsing and validation, regression tests, and `checkDependenciesOrder`. |
 | `checkstyle/` | The Checkstyle rules for the app. The extractor has its own in `pvcpipe-extractor/checkstyle/`. |
@@ -374,6 +374,8 @@ only the offline deletion-driver orchestration unit tests run in the gate.
 | Driver | Scope |
 | --- | --- |
 | `restore_emulator_validation.py` | Restore choices, interrupted activation and rollback; normal and fixture test APKs |
+| `phase4_device_validation.py` | Exported links and actions, adaptive navigation, saved state, Library and constrained feed work on a selected populated clone |
+| `phase4_accessibility_validation.py` | TalkBack focus and fold posture checks on a guarded disposable clone |
 | `bookmark_emulator_validation.py` | Bookmark queue, draft ownership and failures |
 | `subscriptions_screen_validation.py`, `subscriptions_release_fixture.py` | Controlled subscription presentation and release fixtures |
 | `pr151_cold_restart.py`, `download_warm_retry.py` | Controlled HTTP download restart/retry fixtures on API 34 |
