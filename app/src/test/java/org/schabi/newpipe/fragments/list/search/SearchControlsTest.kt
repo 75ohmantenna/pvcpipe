@@ -59,9 +59,8 @@ class SearchControlsTest {
 
         node.performTouchInput { click(point) }
         node.performTouchInput { longClick(point) }
-        node.performSemanticsAction(SemanticsActions.CustomActions) { actions ->
-            assertTrue(actions.single().action())
-        }
+        val copyAction = node.fetchSemanticsNode().config[SemanticsActions.CustomActions].single()
+        compose.runOnIdle { assertTrue(copyAction.action()) }
 
         compose.runOnIdle {
             assertEquals(listOf(url), opened)

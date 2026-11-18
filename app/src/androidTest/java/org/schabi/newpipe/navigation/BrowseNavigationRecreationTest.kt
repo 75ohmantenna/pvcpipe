@@ -28,21 +28,16 @@ class BrowseNavigationRecreationTest {
         val playlist = BrowseDestination.LocalPlaylist(Long.MAX_VALUE, "null")
         val search = BrowseDestination.Search(0, "")
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            awaitDestination(scenario, BrowseDestination.Home)
+            val homeTag = awaitDestination(scenario, BrowseDestination.Home)
             scenario.onActivity { it.browseNavigation.selectRoot(BrowseDestination.Library) }
-            awaitDestination(scenario, BrowseDestination.Library)
+            val libraryTag = awaitDestination(scenario, BrowseDestination.Library, homeTag)
             scenario.onActivity { it.browseNavigation.navigate(playlist) }
-            val context = InstrumentationRegistry.getInstrumentation().targetContext
-            assumeTrue(
-                "Grant notifications to the disposable app installation before running this test",
-                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-            )
-            val playlistTag = awaitDestination(scenario, playlist)
+            val playlistTag = awaitDestination(scenario, playlist, libraryTag)
 
             scenario.onActivity { it.browseNavigation.selectRoot(search) }
-            awaitDestination(scenario, search)
+            val searchTag = awaitDestination(scenario, search, playlistTag)
             scenario.recreate()
-            awaitDestination(scenario, search)
+            assertEquals(searchTag, awaitDestination(scenario, search))
 
             scenario.onActivity { it.browseNavigation.selectRoot(BrowseDestination.Library) }
             assertEquals(playlistTag, awaitDestination(scenario, playlist, searchTag))
@@ -98,7 +93,7 @@ class BrowseNavigationRecreationTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         assumeTrue(
             "Grant notifications to the disposable app installation before running this test",
-            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         )
     }
 

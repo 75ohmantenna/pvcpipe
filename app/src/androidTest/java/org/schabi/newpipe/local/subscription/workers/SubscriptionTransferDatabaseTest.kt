@@ -115,7 +115,8 @@ class SubscriptionTransferDatabaseTest {
         assertEquals(listOf(1, 4, 3, 2).map(::channelUrl), exported.map { it.url })
         assertEquals(listOf("updated-1", "updated-4", "updated-3", "updated-2"), exported.map { it.name })
 
-        Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build().use { restored ->
+        val restored = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        try {
             val dao = restored.subscriptionDAO()
             val existing = dao.upsertAll(listOf(SubscriptionEntity(serviceId = 1, url = channelUrl(3), name = "existing"))).single()
             val manager = SubscriptionManager(restored)
@@ -129,6 +130,8 @@ class SubscriptionTransferDatabaseTest {
             val stored = manager.subscriptions().blockingFirst().sortedBy { it.uid }
             assertEquals(existing.uid, stored.first().uid)
             assertEquals(listOf(3, 1, 4, 2).map(::channelUrl), stored.map { it.url })
+        } finally {
+            restored.close()
         }
     }
 
