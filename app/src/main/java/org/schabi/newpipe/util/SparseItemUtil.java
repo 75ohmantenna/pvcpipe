@@ -37,8 +37,7 @@ public final class SparseItemUtil {
      * Use this to certainly obtain an single play queue with all of the data filled in when the
      * stream info item you are handling might be sparse, e.g. because it was fetched via a {@link
      * org.schabi.newpipe.extractor.feed.FeedExtractor}. FeedExtractors provide a fast and
-     * lightweight method to fetch info, but the info might be incomplete (see
-     * {@link org.schabi.newpipe.local.feed.service.FeedLoadService} for more details).
+     * lightweight method to fetch info, but the info might be incomplete.
      *
      * @param context  Android context
      * @param item     item which is checked and eventually loaded completely

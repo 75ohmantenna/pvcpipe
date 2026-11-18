@@ -135,6 +135,11 @@ public class KioskFragment extends BaseListInfoFragment<StreamInfoItem, KioskInf
     }
 
     @Override
+    protected boolean useComposeBrowseList() {
+        return true;
+    }
+
+    @Override
     public View onCreateView(@NonNull final LayoutInflater inflater,
                              @Nullable final ViewGroup container,
                              @Nullable final Bundle savedInstanceState) {

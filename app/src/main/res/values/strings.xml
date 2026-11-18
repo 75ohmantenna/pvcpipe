@@ -871,6 +871,10 @@
     <string name="play">Play</string>
     <string name="replay">Replay</string>
     <string name="more_options">More options</string>
+    <string name="browse_hide_live_key" translatable="false">browse_hide_live</string>
+    <string name="browse_hide_live">Hide live streams</string>
+    <string name="browse_filtered_empty">No items match the display filter</string>
+    <string name="browse_load_more">Load more</string>
     <string name="duration">Duration</string>
     <string name="rewind">Rewind</string>
     <string name="forward">Forward</string>

@@ -188,6 +188,9 @@ public abstract class BaseListInfoFragment<I extends InfoItem, L extends ListInf
     @Override
     protected void loadMoreItems() {
         isLoading.set(true);
+        if (useComposeBrowseList()) {
+            showListFooter(true);
+        }
 
         if (currentWorker != null) {
             currentWorker.dispose();
@@ -231,6 +234,9 @@ public abstract class BaseListInfoFragment<I extends InfoItem, L extends ListInf
         if (!result.getErrors().isEmpty()) {
             dynamicallyShowErrorPanelOrSnackbar(new ErrorInfo(result.getErrors(), errorUserAction,
                     "Get next items of: " + url, serviceId, url));
+        } else if (useComposeBrowseList() && !hasMoreItems()
+                && infoListAdapter.getItemsList().isEmpty()) {
+            showEmptyState();
         }
     }
 
@@ -279,8 +285,8 @@ public abstract class BaseListInfoFragment<I extends InfoItem, L extends ListInf
     public void showEmptyState() {
         // show "no streams" for SoundCloud; otherwise "no videos"
         // showing "no live streams" is handled in KioskFragment
-        if (emptyStateView != null) {
-            if (currentInfo.getService() == SoundCloud) {
+        if (emptyStateView != null || useComposeBrowseList()) {
+            if (serviceId == SoundCloud.getServiceId()) {
                 setEmptyStateMessage(R.string.no_streams);
             } else {
                 setEmptyStateMessage(R.string.no_videos);
@@ -300,11 +306,16 @@ public abstract class BaseListInfoFragment<I extends InfoItem, L extends ListInf
     }
 
     private void dynamicallyShowErrorPanelOrSnackbar(final ErrorInfo errorInfo) {
-        if (infoListAdapter.getItemCount() == 0) {
+        final boolean noItems = useComposeBrowseList()
+                ? infoListAdapter.getItemsList().isEmpty() : infoListAdapter.getItemCount() == 0;
+        if (noItems) {
             // show error panel only if no items already visible
             showError(errorInfo);
         } else {
             isLoading.set(false);
+            if (useComposeBrowseList()) {
+                showListFooter(false);
+            }
             showSnackBarError(errorInfo);
         }
     }

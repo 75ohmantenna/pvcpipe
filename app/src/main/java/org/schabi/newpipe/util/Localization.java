@@ -28,6 +28,8 @@ import org.schabi.newpipe.extractor.localization.ContentCountry;
 import org.schabi.newpipe.extractor.localization.DateWrapper;
 import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.AudioTrackType;
+import org.schabi.newpipe.extractor.stream.StreamInfoItem;
+import org.schabi.newpipe.extractor.stream.StreamType;
 
 import java.text.NumberFormat;
 import java.time.OffsetDateTime;
@@ -182,6 +184,21 @@ public final class Localization {
     public static String shortCount(@NonNull final Context context, final long count) {
         return CompactDecimalFormat.getInstance(getAppLocale(),
                 CompactDecimalFormat.CompactStyle.SHORT).format(count);
+    }
+
+    public static String streamPreviewDetails(final Context context, final StreamInfoItem item) {
+        final String count;
+        if (item.getViewCount() < 0) {
+            count = "";
+        } else if (item.getStreamType() == StreamType.AUDIO_LIVE_STREAM) {
+            count = listeningCount(context, item.getViewCount());
+        } else if (item.getStreamType() == StreamType.LIVE_STREAM) {
+            count = shortWatchingCount(context, item.getViewCount());
+        } else {
+            count = shortViewCount(context, item.getViewCount());
+        }
+        return concatenateStrings(count, relativeTimeOrTextual(context, item.getUploadDate(),
+                item.getTextualUploadDate()));
     }
 
     public static String listeningCount(@NonNull final Context context, final long listeningCount) {
