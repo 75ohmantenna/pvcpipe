@@ -202,7 +202,11 @@ public final class RestoreTransaction {
         return recover(false);
     }
 
-    /** Resolves an earlier release's interrupted XML preference write before first migration. */
+    /**
+     * Resolves an earlier release's interrupted XML preference write before first migration.
+     * @return a handled failure to report after startup, or null if no failure occurred
+     * @throws IOException if recovery cannot establish a consistent database and preferences pair
+     */
     IOException recoverLegacyActivation() throws IOException {
         return recover(true);
     }

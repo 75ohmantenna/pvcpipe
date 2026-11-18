@@ -82,8 +82,7 @@ open class App :
         notificationsRequested = true
     }
 
-    protected fun isHelperProcess(): Boolean =
-        ProcessPhoenix.isPhoenixProcess(this) || isACRASenderServiceProcess()
+    protected fun isHelperProcess(): Boolean = ProcessPhoenix.isPhoenixProcess(this) || isACRASenderServiceProcess()
 
     override fun attachBaseContext(base: Context?) {
         super.attachBaseContext(base)

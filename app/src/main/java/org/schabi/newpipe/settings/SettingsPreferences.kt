@@ -119,8 +119,7 @@ object SettingsPreferences {
 
     @JvmStatic
     @Throws(IOException::class)
-    fun durableSnapshot(preferences: SharedPreferences): Map<String, *> =
-        (preferences as? SettingsPreferencesBridge)?.durableSnapshot() ?: preferences.all
+    fun durableSnapshot(preferences: SharedPreferences): Map<String, *> = (preferences as? SettingsPreferencesBridge)?.durableSnapshot() ?: preferences.all
 
     internal fun flushOnActivityStop(app: Application) {
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
@@ -151,8 +150,7 @@ object SettingsPreferences {
     @JvmStatic
     fun get(context: Context): SharedPreferences = bridge(context)
 
-    private fun bridge(context: Context): SettingsPreferencesBridge =
-        checkNotNull(installed[context.filesDir.absoluteFile]) { "Settings must be initialized before use" }.preferences
+    private fun bridge(context: Context): SettingsPreferencesBridge = checkNotNull(installed[context.filesDir.absoluteFile]) { "Settings must be initialized before use" }.preferences
 
     @JvmStatic
     @JvmOverloads
@@ -166,19 +164,17 @@ object SettingsPreferences {
 
     /** The legacy migration runs on detached state before a restore can activate it. */
     @JvmStatic
-    fun migrateImport(context: Context, values: Map<String, *>): Map<String, Any> =
-        migrate(context, LegacySettingsRegistry.create(context), values, firstRun = false)
+    fun migrateImport(context: Context, values: Map<String, *>): Map<String, Any> = migrate(context, LegacySettingsRegistry.create(context), values, firstRun = false)
 
     @JvmStatic
     fun seedDefaults(context: Context, inflate: Consumer<Context>) {
         bridge(context).seedDefaults { draft ->
             val inflationContext = object : ContextWrapper(context) {
-                override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
-                    if (name == "${context.packageName}_preferences") {
-                        draft
-                    } else {
-                        super.getSharedPreferences(name, mode)
-                    }
+                override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = if (name == "${context.packageName}_preferences") {
+                    draft
+                } else {
+                    super.getSharedPreferences(name, mode)
+                }
             }
             inflate.accept(inflationContext)
         }
@@ -202,8 +198,7 @@ object SettingsPreferences {
 
             override fun putString(key: String, value: String?) = prefs.edit().putString(key, value).apply()
 
-            override fun putStringSet(key: String, values: Set<String>?) =
-                prefs.edit().putStringSet(key, values).apply()
+            override fun putStringSet(key: String, values: Set<String>?) = prefs.edit().putStringSet(key, values).apply()
 
             override fun putInt(key: String, value: Int) = prefs.edit().putInt(key, value).apply()
 
@@ -228,7 +223,6 @@ object SettingsPreferences {
         return draft.getAll()
     }
 
-    private fun isSettingsKey(key: String): Boolean =
-        !BackupPreferencePrivacy.isLocalOnly(key) ||
-            key == DiagnosticPrivacy.CAPTURE_OPT_IN_KEY || key == "pvc_settings_debug_logcat_dumper_key"
+    private fun isSettingsKey(key: String): Boolean = !BackupPreferencePrivacy.isLocalOnly(key) ||
+        key == DiagnosticPrivacy.CAPTURE_OPT_IN_KEY || key == "pvc_settings_debug_logcat_dumper_key"
 }

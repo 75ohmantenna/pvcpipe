@@ -58,8 +58,7 @@ internal class SettingsPreferencesBridge(
 
     override fun getString(key: String, defValue: String?): String? = read(key, defValue)
 
-    override fun getStringSet(key: String, defValues: Set<String>?): Set<String>? =
-        read(key, defValues)?.toSet()
+    override fun getStringSet(key: String, defValues: Set<String>?): Set<String>? = read(key, defValues)?.toSet()
 
     override fun getBoolean(key: String, defValue: Boolean): Boolean = read(key, defValue)
 
@@ -83,27 +82,26 @@ internal class SettingsPreferencesBridge(
         synchronized(monitor) { listeners.remove(listener) }
     }
 
-    private fun update(edits: Map<String, Any?>, reset: Boolean, onlyMissing: Boolean = false): Change =
-        synchronized(monitor) {
-            val before = state
-            val after = if (reset) mutableMapOf() else before.toMutableMap()
-            edits.forEach { (key, value) ->
-                if (accept(key) && (!onlyMissing || key !in before)) {
-                    if (value == null) {
-                        after.remove(key)
-                    } else {
-                        after[key] = value
-                    }
+    private fun update(edits: Map<String, Any?>, reset: Boolean, onlyMissing: Boolean = false): Change = synchronized(monitor) {
+        val before = state
+        val after = if (reset) mutableMapOf() else before.toMutableMap()
+        edits.forEach { (key, value) ->
+            if (accept(key) && (!onlyMissing || key !in before)) {
+                if (value == null) {
+                    after.remove(key)
+                } else {
+                    after[key] = value
                 }
             }
-            val changed = edits.keys.filter { before[it] != after[it] }
-            // A full replacement also supersedes a pending generation from a failed commit.
-            if (reset || changed.isNotEmpty()) {
-                revision++
-                state = after
-            }
-            Change(changed, reset && before.isNotEmpty(), listeners.keys.toList())
         }
+        val changed = edits.keys.filter { before[it] != after[it] }
+        // A full replacement also supersedes a pending generation from a failed commit.
+        if (reset || changed.isNotEmpty()) {
+            revision++
+            state = after
+        }
+        Change(changed, reset && before.isNotEmpty(), listeners.keys.toList())
+    }
 
     private fun schedule() {
         val executor = worker ?: return

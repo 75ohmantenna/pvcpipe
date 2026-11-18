@@ -10,11 +10,11 @@ class DebugApp : App() {
 
         LeakCanary.config = LeakCanary.config.copy(
             dumpHeap = SettingsPreferences.get(this).getBoolean(
-                    getString(
-                        R.string.allow_heap_dumping_key
-                    ),
-                    false
-                )
+                getString(
+                    R.string.allow_heap_dumping_key
+                ),
+                false
+            )
         )
     }
 

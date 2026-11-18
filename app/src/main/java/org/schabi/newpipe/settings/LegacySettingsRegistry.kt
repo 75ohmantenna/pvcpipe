@@ -93,10 +93,14 @@ internal object LegacySettingsRegistry {
                 if (xml.eventType != XmlPullParser.START_TAG) continue
                 val type = when (xml.name.substringAfterLast('.')) {
                     "SwitchPreferenceCompat", "SwitchPreference", "CheckBoxPreference" -> SettingType.BOOLEAN
+
                     "MultiSelectListPreference" -> SettingType.STRING_SET
+
                     "ListPreference", "DurationListPreference", "EditTextPreference",
                     "EditColorPreference", "SponsorBlockApiUrlPreference" -> SettingType.STRING
+
                     "SeekBarPreference" -> SettingType.INT
+
                     else -> continue
                 }
                 val key = sequenceOf(APP, ANDROID).firstNotNullOfOrNull { namespace ->

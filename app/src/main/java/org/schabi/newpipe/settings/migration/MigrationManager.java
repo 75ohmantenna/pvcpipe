@@ -33,7 +33,13 @@ public final class MigrationManager {
 
     public static final int LEGACY_VERSION = SettingMigrations.VERSION;
 
-    /** Migrate a detached legacy settings generation before it is published. */
+    /**
+     * Migrates a detached legacy settings generation before publication.
+     * @param context used to resolve migrated setting keys and defaults
+     * @param preferences detached settings being migrated
+     * @param firstRun whether this is a fresh installation
+     * @throws IOException if a migration cannot write its changes
+     */
     public static void migrateForStore(@NonNull final Context context,
                                        @NonNull final SharedPreferences preferences,
                                        final boolean firstRun) throws IOException {
