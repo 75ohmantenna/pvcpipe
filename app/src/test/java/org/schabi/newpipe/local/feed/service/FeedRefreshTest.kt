@@ -163,7 +163,9 @@ class FeedRefreshTest {
                 FeedRefresh(operations).refresh()
                 fail("Expected refresh failure")
             } catch (e: IOException) {
-                assertSame(expected, e)
+                assertEquals(expected.message, e.message)
+                // Coroutines may copy the exception to recover the suspended stack trace.
+                assertTrue(generateSequence<Throwable>(e) { it.cause }.any { it === expected })
             }
         }
     }
