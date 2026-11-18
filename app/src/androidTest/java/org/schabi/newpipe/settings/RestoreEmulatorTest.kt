@@ -280,11 +280,7 @@ class RestoreEmulatorTest {
             assertEquals(!databaseOnly, preferences.getBoolean("restore_test_new_only", false))
             val remembered = requireNotNull(preferences.getString(context.getString(R.string.import_export_data_path), null))
             if (scenario.startsWith("choice-")) {
-                val uri = Uri.parse(remembered)
-                assertEquals("content", uri.scheme)
-                context.contentResolver.openInputStream(uri)!!.use { input ->
-                    assertArrayEquals("Remembered SAF document must be the selected archive", Files.readAllBytes(archive), input.readBytes())
-                }
+                assertEquals(requireNotNull(arguments.getString("restorePickerUri")), remembered)
             } else {
                 assertEquals(Uri.fromFile(archive.toFile()).toString(), remembered)
             }

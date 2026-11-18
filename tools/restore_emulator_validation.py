@@ -31,6 +31,7 @@ import sqlite3
 import subprocess
 import tempfile
 import time
+from urllib.parse import unquote, urlsplit
 import uuid
 import xml.etree.ElementTree as ET
 import zipfile
@@ -61,6 +62,7 @@ class Driver:
         self.active = []
         self.cli_count = 0
         self.journal_present = {}
+        self.picker_uris = {}
 
     def event(self, kind, **fields):
         self.events.write(json.dumps(dict(kind=kind, monotonic=time.monotonic(),
@@ -114,6 +116,8 @@ class Driver:
             command += ["-e", "restoreStep", step, "-e", "restoreOccurrence", str(occurrence)]
         if self.args.test_storage_budget:
             command += ["-e", "restoreTestStorageBudget", "true"]
+        if phase == "verify" and case in self.picker_uris:
+            command += ["-e", "restorePickerUri", self.picker_uris[case]]
         command += [(FIXTURE_PACKAGE if bare else TEST_PACKAGE) + "/" + runner]
         log = self.output / f"{case}-{phase}.txt"
         stream = log.open("wb")
@@ -224,7 +228,23 @@ class Driver:
         source = f"files/restore-emulator-{self.nonce}/{case}/source.zip"
         local = self.output / name
         local.write_bytes(self.private(source).stdout)
-        self.restore_archive_with_ui(case, local, case != "choice-db")
+        include_settings = case != "choice-db"
+        uri = self.restore_archive_with_ui(case, local, include_settings)
+        with tempfile.TemporaryDirectory(dir=self.output) as scratch:
+            database = self.copy_library(PACKAGE, Path(scratch), "restored")
+            with closing(sqlite3.connect(database)) as db:
+                rows = db.execute("SELECT search FROM search_history ORDER BY id").fetchall()
+                assert rows == [("restored",)], rows
+        nodes = self.preference_nodes(PACKAGE)
+        assert nodes["import_export_data_path"].text == uri
+        assert nodes["restore_test_version"].text == ("new" if include_settings else "old")
+        if include_settings:
+            assert nodes["restore_test_new_only"].get("value") == "true"
+            assert "restore_test_old_only" not in nodes
+        else:
+            assert nodes["restore_test_old_only"].get("value") == "true"
+            assert "restore_test_new_only" not in nodes
+        self.event("picker-activation", case=case, package=PACKAGE, uri=uri, rows=len(rows))
 
     def restore_archive_with_ui(self, case, local, include_settings, package=PACKAGE):
         name = local.name
@@ -240,6 +260,7 @@ class Driver:
         self.tap("desc=Open drawer")
         self.tap("text=/^Settings$/i")
         self.tap("text=/^Backup and restore$/i")
+        previous_grants = self.picker_grants(case, package, "before")
         self.tap("text=/^Import database$/i")
         self.layout(case, "picker")
         self.tap("desc=Show roots")
@@ -255,6 +276,14 @@ class Driver:
                 break
         self.tap("text=/^OK$/i")
         self.layout(case, "restore-choice")
+        uri = self.selected_picker_uri(case, package, name, previous_grants)
+        prior_preferences = self.preference_nodes(package)
+        previous = prior_preferences.get("import_export_data_path")
+        assert previous is None or previous.text != uri, (case, uri)
+        if case == "legacy-release":
+            fixture_note = prior_preferences.get("legacy_fixture_note")
+            self.event("legacy-release-before-restore", fixture_note_present=fixture_note is not None,
+                       fixture_note=fixture_note.text if fixture_note is not None else None)
         pids = self.shell("pidof", package).stdout.decode().split()
         assert len(pids) == 1, pids
         choice = "Restore with settings" if include_settings else "Restore without settings"
@@ -262,6 +291,35 @@ class Driver:
         self.await_exit(pids[0])
         self.await_production_restart(case, int(pids[0]), package)
         self.layout(case, "restarted")
+        self.assert_transaction_consumed(package)
+        self.picker_uris[case] = uri
+        return uri
+
+    def picker_grants(self, case, package, label):
+        grants = self.shell("dumpsys", "activity", "permissions").stdout.decode()
+        self.output.joinpath(f"{case}-picker-grants-{label}.txt").write_text(grants)
+        return set(re.findall(
+            r"UriPermission\{\S+ (content://\S+) \[user \d+\]\}\s+"
+            r"targetUserId=\d+ sourcePkg=\S+ targetPkg=" + re.escape(package) + r"\s",
+            grants,
+        ))
+
+    def selected_picker_uri(self, case, package, name, previous_grants):
+        granted = self.picker_grants(case, package, "selected") - previous_grants
+        documents = {uri for uri in granted if urlsplit(uri).path.startswith("/document/")}
+        named = {uri for uri in documents if unquote(urlsplit(uri).path).endswith("/" + name)}
+        candidates = named or documents
+        assert len(candidates) == 1, (case, name, sorted(documents))
+        uri = candidates.pop()
+        self.event("picker-document", case=case, package=package, uri=uri)
+        return uri
+
+    def assert_transaction_consumed(self, package):
+        for path in ("databases/newpipe.db.restore-transaction", "databases/newpipe.db.restore"):
+            # Use a successful shell query to distinguish absence from an access failure.
+            command = ("run-as", PACKAGE) if package == PACKAGE else ("su", "0")
+            location = path if package == PACKAGE else f"/data/user/0/{package}/{path}"
+            self.shell(*command, "test", "!", "-e", location)
 
     def start_main_activity(self, case, package):
         started = self.shell("am", "start", "-n", package + "/org.schabi.newpipe.MainActivity")
@@ -288,21 +346,31 @@ class Driver:
                  "files/legacy-restore-media/legacy-restore-pending.bin"]
         return {path: hashlib.sha256(self.private(path).stdout).hexdigest() for path in paths}
 
-    def verify_legacy_archive(self, archive, package=PACKAGE, uri_scheme="content"):
+    def copy_library(self, package, directory, label):
+        database = directory / f"{label}.db"
+        database.write_bytes(self.legacy_private(package, "databases/newpipe.db").stdout)
+        wal = self.legacy_private(package, "databases/newpipe.db-wal", check=False)
+        if wal.returncode == 0:
+            database.with_name(database.name + "-wal").write_bytes(wal.stdout)
+        return database
+
+    def preference_nodes(self, package):
+        preferences_xml = self.legacy_private(package, f"shared_prefs/{package}_preferences.xml")
+        return {node.get("name"): node for node in ET.fromstring(preferences_xml.stdout)}
+
+    def verify_legacy_archive(self, archive, package=PACKAGE, picker_uri=None):
         tables = ("subscriptions", "feed_group", "feed_group_subscription_join", "remote_playlists",
                   "streams", "playlists", "playlist_stream_join", "feed", "stream_history",
                   "stream_state", "search_history", "feed_last_updated")
         with tempfile.TemporaryDirectory(dir=self.output) as scratch:
             directory = Path(scratch)
             expected = directory / "archive.db"
-            actual = directory / "restored.db"
             with zipfile.ZipFile(archive) as source:
                 expected.write_bytes(source.read("newpipe.db"))
-            actual.write_bytes(self.legacy_private(package, "databases/newpipe.db").stdout)
-            wal = self.legacy_private(package, "databases/newpipe.db-wal", check=False)
-            if wal.returncode == 0:
-                actual.with_name("restored.db-wal").write_bytes(wal.stdout)
+            actual = self.copy_library(package, directory, "restored")
             with closing(sqlite3.connect(expected)) as old, closing(sqlite3.connect(actual)) as restored:
+                schema = restored.execute("PRAGMA user_version").fetchone()[0]
+                assert schema == old.execute("PRAGMA user_version").fetchone()[0] == 9
                 assert restored.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
                 assert restored.execute("PRAGMA foreign_key_check").fetchall() == []
                 counts = {}
@@ -311,11 +379,8 @@ class Driver:
                     after = Counter(restored.execute(f"SELECT * FROM {table}"))
                     assert before == after, (table, before, after)
                     counts[table] = sum(after.values())
-                self.event("legacy-library", package=package, table_rows=counts,
-                           schema=restored.execute("PRAGMA user_version").fetchone()[0])
-        preferences_xml = self.legacy_private(package, f"shared_prefs/{package}_preferences.xml")
-        prefs = ET.fromstring(preferences_xml.stdout)
-        nodes = {node.attrib.get("name"): node for node in prefs}
+                self.event("legacy-library", package=package, table_rows=counts, schema=schema)
+        nodes = self.preference_nodes(package)
         expected_prefs = {
             "last_used_preferences_version": ("int", "10"),
             "minimize_on_exit_key": ("string", "minimize_on_exit_popup_key"),
@@ -333,11 +398,11 @@ class Driver:
         assert [(child.tag, child.text) for child in suggestions] == [
             ("string", "show_local_search_suggestions")]
         remembered = nodes["import_export_data_path"]
-        assert remembered.tag == "string" and remembered.text.startswith(uri_scheme + "://")
-        if uri_scheme == "file":
+        if picker_uri is None:
             case = "legacy-final" if package == PACKAGE else "legacy-release"
             archive_path = f"files/restore-emulator-{self.nonce}/{case}/source.zip"
-            assert remembered.text == f"file:///data/user/0/{package}/{archive_path}", remembered.text
+            picker_uri = f"file:///data/user/0/{package}/{archive_path}"
+        assert remembered.tag == "string" and remembered.text == picker_uri, remembered.text
         self.event("legacy-preferences", package=package,
                    types={key: kind for key, (kind, _) in expected_prefs.items()}
                    | {"show_search_suggestions": "set"})
@@ -358,6 +423,7 @@ class Driver:
         self.event("legacy-archive", filename=archive.name, sha256=digest)
         self.retained_downloads("seed")
         before = self.download_hashes()
+        picker_uri = None
         if self.args.test_storage_budget:
             case = "legacy-final"
             checkpoint = self.stage_archive(case, "stage-legacy", contents)
@@ -366,12 +432,12 @@ class Driver:
         else:
             destination = self.output / f"pvcpipe-0.2.8-{self.nonce}.zip"
             destination.write_bytes(contents)
-            self.restore_archive_with_ui("legacy-final", destination, True)
+            picker_uri = self.restore_archive_with_ui("legacy-final", destination, True)
+        self.verify_legacy_archive(archive, picker_uri=picker_uri)
         after = self.download_hashes()
         assert before == after, (before, after)
         self.event("legacy-retained-downloads", sha256=before)
         self.retained_downloads("verify")
-        self.verify_legacy_archive(archive, uri_scheme="file" if self.args.test_storage_budget else "content")
         print("PASS legacy-final", flush=True)
 
     def stage_archive(self, case, phase, contents):
@@ -397,17 +463,17 @@ class Driver:
         expected = hashlib.sha256(self.args.release_apk.read_bytes()).hexdigest()
         assert hashlib.sha256(installed).hexdigest() == expected
         self.event("legacy-release-apk", package=RELEASE_PACKAGE, sha256=expected)
+        picker_uri = None
         if self.args.test_storage_budget:
             original_downloads = self.download_hashes()
             self.seed_release_from_staged_archive(archive.read_bytes())
             assert self.download_hashes() == original_downloads
-            self.verify_legacy_archive(archive, uri_scheme="file")
+            self.verify_legacy_archive(archive)
         else:
             destination = self.output / f"pvcpipe-release-0.2.8-{self.nonce}.zip"
             destination.write_bytes(archive.read_bytes())
-            self.restore_archive_with_ui("legacy-release", destination, True, RELEASE_PACKAGE)
-        self.verify_legacy_archive(archive, RELEASE_PACKAGE,
-                                   uri_scheme="file" if self.args.test_storage_budget else "content")
+            picker_uri = self.restore_archive_with_ui("legacy-release", destination, True, RELEASE_PACKAGE)
+        self.verify_legacy_archive(archive, RELEASE_PACKAGE, picker_uri=picker_uri)
         print("PASS legacy-release", flush=True)
 
     def seed_release_from_staged_archive(self, contents):
