@@ -2,6 +2,7 @@ package org.schabi.newpipe.local.subscription
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.fragment.app.Fragment
@@ -38,18 +39,23 @@ class SubscriptionsImportExportHelper(
         fragment.registerForActivityResult(StartActivityForResult(), this::requestImportResult)
 
     private fun requestExportResult(result: ActivityResult) {
-        val data = result.data?.data
-        if (data != null && result.resultCode == Activity.RESULT_OK) {
-            SubscriptionTransfer.enqueueExport(context, data)
+        val document = result.data ?: return
+        val uri = document.data ?: return
+        if (result.resultCode == Activity.RESULT_OK &&
+            persistSubscriptionGrant(context, uri, document.flags, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        ) {
+            SubscriptionTransfer.enqueueExport(context.applicationContext, uri)
         }
     }
 
     private fun requestImportResult(result: ActivityResult) {
-        val data = result.data?.dataString
+        val document = result.data ?: return
+        val data = document.dataString
         if (data != null && result.resultCode == Activity.RESULT_OK) {
             ImportConfirmationDialog.show(
                 fragment,
-                SubscriptionImportInput.PreviousExportMode(data)
+                SubscriptionImportInput.PreviousExportMode(data),
+                document.flags
             )
         }
     }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="subscription_import_unavailable">Subscription import is unavailable for this service.</string>
+    <string name="subscription_import_back">Go back</string>
+    <string name="subscription_document_reselect">Couldn’t keep access to this file. Choose the file again.</string>
+    <item name="subscription_import_content" type="id" />
+</resources>
