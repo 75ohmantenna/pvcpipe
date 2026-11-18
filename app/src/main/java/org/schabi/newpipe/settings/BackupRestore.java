@@ -4,29 +4,25 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
 
-import androidx.preference.PreferenceManager;
-
 import com.jakewharton.processphoenix.ProcessPhoenix;
 
 import org.schabi.newpipe.NewPipeDatabase;
 import org.schabi.newpipe.R;
-import org.schabi.newpipe.error.DiagnosticPrivacy;
 import org.schabi.newpipe.error.ErrorInfo;
 import org.schabi.newpipe.error.ErrorUtil;
 import org.schabi.newpipe.error.UserAction;
 import org.schabi.newpipe.settings.export.BackupFileLocator;
 import org.schabi.newpipe.settings.export.BackupDatabaseValidator;
 import org.schabi.newpipe.settings.export.BackupDatabaseSnapshot;
-import org.schabi.newpipe.player.notification.NotificationConstants;
 import org.schabi.newpipe.settings.export.ImportExportManager;
-import org.schabi.newpipe.settings.export.ImportedPreferenceTypes;
 import org.schabi.newpipe.settings.export.RestoreTransaction;
 import org.schabi.newpipe.streams.io.StoredFileHelper;
 import org.schabi.newpipe.util.DeviceUtils;
 
 import java.io.IOException;
-import java.util.Map;
 import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
 
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.core.Completable;
@@ -73,8 +69,9 @@ final class BackupRestore {
             checkpoint();
             copy.copy();
         }
-        void normalizeImportedPreferences(Map<String, Object> values);
-        void restart();
+        void normalizeImportedPreferences(Map<String, Object> values,
+                                          Set<String> explicitNumericTypes);
+        void restart() throws IOException;
         void reportRestoreFailure(Throwable error);
     }
 
@@ -97,7 +94,7 @@ final class BackupRestore {
     private BackupRestore(final Context context) {
         this(BackupOperations.INSTANCE, new ImportExportManager(new BackupFileLocator(context),
                         new BackupDatabaseValidator(context)),
-                PreferenceManager.getDefaultSharedPreferences(context),
+                SettingsPreferences.get(context),
                 context.getString(R.string.import_export_data_path),
                 new AndroidPlatform(context.getApplicationContext()),
                 AndroidSchedulers.mainThread());
@@ -158,7 +155,8 @@ final class BackupRestore {
                 final Map<String, Object> replacement = prepared.getPreferences() == null
                         ? new HashMap<>() : prepared.getPreferences();
                 if (prepared.getPreferences() != null) {
-                    platform.normalizeImportedPreferences(replacement);
+                    platform.normalizeImportedPreferences(replacement,
+                            prepared.getExplicitNumericTypes());
                 }
                 replacement.put(pathKey, inspection.uri.toString());
                 try {
@@ -172,7 +170,7 @@ final class BackupRestore {
                 .doOnSuccess(ignored -> {
                     try {
                         platform.restart();
-                    } catch (final RuntimeException failure) {
+                    } catch (final RuntimeException | IOException failure) {
                         throw new RestoreCommittedException(failure);
                     }
                 })
@@ -186,7 +184,7 @@ final class BackupRestore {
         }
     }
 
-    private static final class AndroidPlatform implements Platform {
+    static final class AndroidPlatform implements Platform {
         private final Context context;
 
         AndroidPlatform(final Context context) {
@@ -210,15 +208,10 @@ final class BackupRestore {
         }
 
         @Override
-        public void normalizeImportedPreferences(final Map<String, Object> values) {
-            ImportedPreferenceTypes.conformImport(values, numericPreferenceTypes(),
-                    context.getString(R.string.last_used_preferences_version),
-                    // settings migration 3 to 4 turned this switch into a set of choices
-                    Map.of(context.getString(R.string.show_search_suggestions_key), 4),
-                    PreferenceManager.getDefaultSharedPreferences(context).getAll());
+        public void normalizeImportedPreferences(final Map<String, Object> values,
+                                                 final Set<String> explicitNumericTypes) {
+            SettingsPreferences.conformImport(context, values, explicitNumericTypes);
 
-            DiagnosticPrivacy.preserveLocalConsent(values,
-                    PreferenceManager.getDefaultSharedPreferences(context).getAll());
             final String tunnelingKey = context.getString(R.string.disable_media_tunneling_key);
             final String automaticKey =
                     context.getString(R.string.disabled_media_tunneling_automatically_key);
@@ -235,36 +228,9 @@ final class BackupRestore {
             }
         }
 
-        /**
-         * Every preference the app reads with getInt, getLong or getFloat. A value of another
-         * type under one of these keys throws at the read, for some of them while the app
-         * starts. Add a key here when adding such a read.
-         *
-         * @return the type of each of those keys
-         */
-        private Map<String, Class<?>> numericPreferenceTypes() {
-            final Map<String, Class<?>> types = new HashMap<>();
-            for (final int key : new int[]{R.string.last_used_preferences_version,
-                    R.string.default_download_threads, R.string.popup_saved_x_key,
-                    R.string.popup_saved_y_key, R.string.last_resize_mode,
-                    R.string.disabled_media_tunneling_automatically_key,
-                    R.string.media_tunneling_device_blacklist_version}) {
-                types.put(context.getString(key), Integer.class);
-            }
-            for (final int key : NotificationConstants.SLOT_PREF_KEYS) {
-                types.put(context.getString(key), Integer.class);
-            }
-            types.put(context.getString(R.string.screen_brightness_timestamp_key), Long.class);
-            for (final int key : new int[]{R.string.playback_speed_key,
-                    R.string.playback_pitch_key, R.string.adjustment_step_key,
-                    R.string.screen_brightness_key, R.string.popup_saved_width_key}) {
-                types.put(context.getString(key), Float.class);
-            }
-            return types;
-        }
-
         @Override
-        public void restart() {
+        public void restart() throws IOException {
+            SettingsPreferences.flush(context);
             ProcessPhoenix.triggerRebirth(context);
         }
 

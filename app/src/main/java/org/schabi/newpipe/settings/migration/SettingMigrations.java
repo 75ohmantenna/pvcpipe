@@ -10,19 +10,15 @@ import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.core.util.Consumer;
-import androidx.preference.PreferenceManager;
 
-import org.schabi.newpipe.App;
 import org.schabi.newpipe.R;
-import org.schabi.newpipe.error.ErrorInfo;
-import org.schabi.newpipe.error.ErrorUtil;
-import org.schabi.newpipe.error.UserAction;
 import org.schabi.newpipe.pvc.feature.savesearchpresets.data.DBState;
 import org.schabi.newpipe.pvc.feature.savesearchpresets.data.EntryDatabase;
 import org.schabi.newpipe.pvc.feature.savesearchpresets.data.EntryDatabaseKt;
 import org.schabi.newpipe.settings.tabs.Tab;
 import org.schabi.newpipe.settings.tabs.TabsManager;
 
+import java.io.IOException;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -49,11 +45,11 @@ import java.util.stream.Collectors;
 public final class SettingMigrations {
 
     private static final String TAG = SettingMigrations.class.toString();
-    private static SharedPreferences sp;
 
     private static final Migration MIGRATION_0_1 = new Migration(0, 1) {
         @Override
-        public void migrate(@NonNull final Context context) {
+        public void migrate(@NonNull final Context context,
+                               @NonNull final SharedPreferences sp) {
             // We changed the content of the dialog which opens when sharing a link to NewPipe
             // by removing the "open detail page" option.
             // Therefore, show the dialog once again to ensure users need to choose again and are
@@ -67,7 +63,8 @@ public final class SettingMigrations {
 
     private static final Migration MIGRATION_1_2 = new Migration(1, 2) {
         @Override
-        protected void migrate(@NonNull final Context context) {
+        protected void migrate(@NonNull final Context context,
+                               @NonNull final SharedPreferences sp) {
             // The new application workflow introduced in #2907 allows minimizing videos
             // while playing to do other stuff within the app.
             // For an even better workflow, we minimize a stream when switching the app to play in
@@ -87,7 +84,8 @@ public final class SettingMigrations {
 
     private static final Migration MIGRATION_3_4 = new Migration(3, 4) {
         @Override
-        protected void migrate(@NonNull final Context context) {
+        protected void migrate(@NonNull final Context context,
+                               @NonNull final SharedPreferences sp) {
             // Pull request #3546 added support for choosing the type of search suggestions to
             // show, replacing the on-off switch used before, so migrate the previous user choice
 
@@ -116,7 +114,8 @@ public final class SettingMigrations {
 
     private static final Migration MIGRATION_4_5 = new Migration(4, 5) {
         @Override
-        protected void migrate(@NonNull final Context context) {
+        protected void migrate(@NonNull final Context context,
+                               @NonNull final SharedPreferences sp) {
             final boolean brightness = sp.getBoolean("brightness_gesture_control", true);
             final boolean volume = sp.getBoolean("volume_gesture_control", true);
 
@@ -135,7 +134,8 @@ public final class SettingMigrations {
 
     private static final Migration MIGRATION_5_6 = new Migration(5, 6) {
         @Override
-        protected void migrate(@NonNull final Context context) {
+        protected void migrate(@NonNull final Context context,
+                               @NonNull final SharedPreferences sp) {
             final boolean loadImages = sp.getBoolean("download_thumbnail_key", true);
 
             sp.edit()
@@ -149,10 +149,11 @@ public final class SettingMigrations {
 
     private static final Migration MIGRATION_6_7 = new Migration(6, 7) {
         @Override
-        protected void migrate(@NonNull final Context context) {
+        protected void migrate(@NonNull final Context context,
+                               @NonNull final SharedPreferences sp) {
             // The SoundCloud Top 50 Kiosk was removed in the extractor,
             // so we remove the corresponding tab if it exists.
-            final TabsManager tabsManager = TabsManager.getManager(context);
+            final TabsManager tabsManager = TabsManager.getManager(context, sp);
             final List<Tab> tabs = tabsManager.getTabs();
             final List<Tab> cleanedTabs = tabs.stream()
                     .filter(tab -> !(tab instanceof Tab.KioskTab kioskTab
@@ -174,13 +175,14 @@ public final class SettingMigrations {
 
     private static final Migration MIGRATION_7_8 = new Migration(7, 8) {
         @Override
-        protected void migrate(@NonNull final Context context) {
+        protected void migrate(@NonNull final Context context,
+                               @NonNull final SharedPreferences sp) {
             // YouTube removed the combined Trending kiosk. Remove dedicated tabs for it.
             // https://github.com/TeamNewPipe/NewPipe/discussions/12445
             // The default trending kiosk tab is not touched
             // because it uses the default kiosk provided by the extractor
             // and is thus updated automatically.
-            final TabsManager tabsManager = TabsManager.getManager(context);
+            final TabsManager tabsManager = TabsManager.getManager(context, sp);
             final List<Tab> tabs = tabsManager.getTabs();
             final List<Tab> cleanedTabs = withoutYoutubeTrending(tabs);
             if (tabs.size() != cleanedTabs.size()) {
@@ -214,9 +216,10 @@ public final class SettingMigrations {
 
     private static final Migration MIGRATION_8_9 = new Migration(8, 9) {
         @Override
-        protected void migrate(@NonNull final Context context) {
+        protected void migrate(@NonNull final Context context,
+                               @NonNull final SharedPreferences sp) {
             // Main page tabs of a removed service could only show an error, so they are dropped.
-            final TabsManager tabsManager = TabsManager.getManager(context);
+            final TabsManager tabsManager = TabsManager.getManager(context, sp);
             final List<Tab> tabs = tabsManager.getTabs();
             final List<Tab> cleanedTabs = withoutRemovedServices(tabs);
             if (cleanedTabs.isEmpty()) {
@@ -230,7 +233,7 @@ public final class SettingMigrations {
 
             // Search presets are only listed for the service being searched, so those of a
             // removed service could never be seen or deleted again.
-            final EntryDatabase presets = new EntryDatabase(context);
+            final EntryDatabase presets = new EntryDatabase(sp);
             final DBState savedPresets = presets.load();
             final DBState keptPresets =
                     EntryDatabaseKt.withoutServices(savedPresets, REMOVED_SERVICE_NAMES);
@@ -252,9 +255,10 @@ public final class SettingMigrations {
 
     private static final Migration MIGRATION_9_10 = new Migration(9, 10) {
         @Override
-        protected void migrate(@NonNull final Context context) {
+        protected void migrate(@NonNull final Context context,
+                               @NonNull final SharedPreferences sp) {
             // The retired feed remained selectable after migration 7 -> 8.
-            final TabsManager tabsManager = TabsManager.getManager(context);
+            final TabsManager tabsManager = TabsManager.getManager(context, sp);
             final List<Tab> tabs = tabsManager.getTabs();
             final List<Tab> cleanedTabs = withoutYoutubeTrending(tabs);
             if (cleanedTabs.isEmpty()) {
@@ -353,51 +357,36 @@ public final class SettingMigrations {
     /**
      * Version number for preferences. Must be incremented every time a migration is necessary.
      */
-    private static final int VERSION = 10;
+    static final int VERSION = 10;
 
-
-    static void runMigrationsIfNeeded(@NonNull final Context context) {
-        // setup migrations and check if there is something to do
-        sp = PreferenceManager.getDefaultSharedPreferences(context);
-        final String lastPrefVersionKey = context.getString(R.string.last_used_preferences_version);
-        final int lastPrefVersion = sp.getInt(lastPrefVersionKey, 0);
-
-        // no migration to run, already up to date
-        if (App.getInstance().isFirstRun()) {
-            sp.edit().putInt(lastPrefVersionKey, VERSION).apply();
-            return;
-        } else if (lastPrefVersion == VERSION) {
+    static void migrateForStore(@NonNull final Context context,
+                                @NonNull final SharedPreferences sp,
+                                final boolean firstRun) throws IOException {
+        final String versionKey = context.getString(R.string.last_used_preferences_version);
+        final int lastVersion = sp.getInt(versionKey, 0);
+        if (lastVersion >= VERSION) {
             return;
         }
-
-        // run migrations
-        int currentVersion = lastPrefVersion;
-        for (final Migration currentMigration : SETTING_MIGRATIONS) {
-            try {
-                if (currentMigration.shouldMigrate(currentVersion)) {
-                    if (DEBUG) {
-                        Log.d(TAG, "Migrating preferences from version "
-                                + currentVersion + " to " + currentMigration.newVersion);
-                    }
-                    currentMigration.migrate(context);
-                    currentVersion = currentMigration.newVersion;
-                }
-            } catch (final Exception e) {
-                // save the version with the last successful migration and report the error
-                sp.edit().putInt(lastPrefVersionKey, currentVersion).apply();
-                ErrorUtil.openActivity(context, new ErrorInfo(
-                        e,
-                        UserAction.PREFERENCES_MIGRATION,
-                        "Migrating preferences from version " + lastPrefVersion + " to "
-                                + VERSION + ". "
-                                + "Error at " + currentVersion  + " => " + ++currentVersion
-                ));
-                return;
+        int currentVersion = firstRun ? VERSION : lastVersion;
+        for (final Migration migration : SETTING_MIGRATIONS) {
+            if (!migration.shouldMigrate(currentVersion)) {
+                continue;
             }
+            if (DEBUG) {
+                Log.d(TAG, "Migrating preferences from version "
+                        + currentVersion + " to " + migration.newVersion);
+            }
+            try {
+                migration.migrate(context, sp);
+            } catch (final Exception e) {
+                throw new IOException("Unable to migrate settings from version " + currentVersion,
+                        e);
+            }
+            currentVersion = migration.newVersion;
         }
-
-        // store the current preferences version
-        sp.edit().putInt(lastPrefVersionKey, currentVersion).apply();
+        if (!sp.edit().putInt(versionKey, VERSION).commit()) {
+            throw new IOException("Unable to record migrated settings version");
+        }
     }
 
     private SettingMigrations() { }
@@ -423,7 +412,7 @@ public final class SettingMigrations {
             return oldVersion >= currentVersion;
         }
 
-        protected abstract void migrate(@NonNull Context context);
+        protected abstract void migrate(@NonNull Context context, @NonNull SharedPreferences sp);
 
     }
 

@@ -1,6 +1,7 @@
 package org.schabi.newpipe.settings.migration;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
@@ -9,6 +10,7 @@ import androidx.core.util.Consumer;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.error.ErrorUtil;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -29,15 +31,13 @@ public final class MigrationManager {
         // MigrationManager is a utility class that is completely static
     }
 
-    /**
-     * Run all migrations that are needed for the current version of NewPipe.
-     * This method should be called at the start of the application, before any other operations
-     * that depend on the settings.
-     *
-     * @param context Context that can be used to run migrations
-     */
-    public static void runMigrationsIfNeeded(@NonNull final Context context) {
-        SettingMigrations.runMigrationsIfNeeded(context);
+    public static final int LEGACY_VERSION = SettingMigrations.VERSION;
+
+    /** Migrate a detached legacy settings generation before it is published. */
+    public static void migrateForStore(@NonNull final Context context,
+                                       @NonNull final SharedPreferences preferences,
+                                       final boolean firstRun) throws IOException {
+        SettingMigrations.migrateForStore(context, preferences, firstRun);
     }
 
     /**

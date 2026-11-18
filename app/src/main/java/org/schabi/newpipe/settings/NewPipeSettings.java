@@ -8,9 +8,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.StringRes;
 import androidx.preference.PreferenceManager;
 
-import org.schabi.newpipe.App;
 import org.schabi.newpipe.R;
-import org.schabi.newpipe.settings.migration.MigrationManager;
 import org.schabi.newpipe.util.DeviceUtils;
 
 import java.util.Set;
@@ -42,10 +40,11 @@ public final class NewPipeSettings {
     private NewPipeSettings() { }
 
     public static void initSettings(final Context context) {
-        // first run migrations, then setDefaultValues, since the latter requires the correct types
-        MigrationManager.runMigrationsIfNeeded(context);
+        SettingsPreferences.seedDefaults(context, NewPipeSettings::inflateDefaults);
+        disableMediaTunnelingIfNecessary(context);
+    }
 
-        // readAgain is true so that if new settings are added their default value is set
+    private static void inflateDefaults(final Context context) {
         PreferenceManager.setDefaultValues(context, R.xml.main_settings, true);
         PreferenceManager.setDefaultValues(context, R.xml.video_audio_settings, true);
         PreferenceManager.setDefaultValues(context, R.xml.download_settings, true);
@@ -56,8 +55,6 @@ public final class NewPipeSettings {
         PreferenceManager.setDefaultValues(context, R.xml.debug_settings, true);
         PreferenceManager.setDefaultValues(context, R.xml.sponsor_block_category_settings, true);
         PreferenceManager.setDefaultValues(context, R.xml.backup_restore_settings, true);
-
-        disableMediaTunnelingIfNecessary(context);
     }
 
 
@@ -87,7 +84,7 @@ public final class NewPipeSettings {
     }
 
     private static void disableMediaTunnelingIfNecessary(@NonNull final Context context) {
-        final SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        final SharedPreferences prefs = SettingsPreferences.get(context);
         final String disabledTunnelingKey = context.getString(R.string.disable_media_tunneling_key);
         final String disabledTunnelingAutomaticallyKey =
                 context.getString(R.string.disabled_media_tunneling_automatically_key);
@@ -101,8 +98,7 @@ public final class NewPipeSettings {
                 prefs.getInt(disabledTunnelingAutomaticallyKey, -1) == 0
                         && !prefs.getBoolean(disabledTunnelingKey, false);
 
-        if (App.getInstance().isFirstRun()
-                || (wasDeviceBlacklistUpdated && !wasMediaTunnelingEnabledByUser)) {
+        if (wasDeviceBlacklistUpdated && !wasMediaTunnelingEnabledByUser) {
             setMediaTunneling(context);
         }
     }
@@ -114,7 +110,7 @@ public final class NewPipeSettings {
      * @param context
      */
     public static void setMediaTunneling(@NonNull final Context context) {
-        final SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        final SharedPreferences prefs = SettingsPreferences.get(context);
         if (!DeviceUtils.shouldSupportMediaTunneling()) {
             prefs.edit()
                     .putBoolean(context.getString(R.string.disable_media_tunneling_key), true)

@@ -233,17 +233,25 @@ snapshot leaves an existing destination untouched. A later output/provider failu
 can still leave a partial ZIP in the selected destination. This needs temporary space for one database copy;
 writes can wait for that local copy, not for a slow external destination.
 
-The ZIP contains three entries: `newpipe.db`, `preferences.json` and
-`newpipe.settings` (the legacy serialized form). Both settings encodings come from
-one map snapshot with detached sets. The export excludes downloaded media, the
-separate finished-downloads database and unfinished-download state.
+The ZIP contains `newpipe.db`, `preferences.json` and `newpipe.settings`
+(the legacy serialized form). Both settings encodings come from one snapshot
+of the active settings generation with detached sets. If the snapshot contains
+numeric settings, the ZIP also records their original Int, Long or Float types in
+`preferences.numeric-types`. New readers check that these widths fit the
+corresponding JSON values. Older readers can still read the original entries
+using their usual type inference. Exports omit reCAPTCHA cookies, the Odysee
+visitor token, player-service start token, download file grants and diagnostic
+log-capture consent. The export also excludes downloaded media, the separate
+finished-downloads database and unfinished-download state.
 
 **Inspection.** Before a restore the app copies the document to a private temporary
 directory, opens its ZIP central directory and discovers which form of settings
 it holds. Duplicate critical entries and directories in place of the database
 or settings entries are rejected. JSON settings are preferred when both formats
-are present. This copy is deleted after inspection: the result is advisory, does
-not validate the database or entry payloads, and is not a retained snapshot.
+are present. JSON settings restore also checks the size, checksum and contents
+of any numeric-width entry. This copy is deleted after inspection: the result
+is advisory, does not validate the database or entry payloads, and is not a
+retained snapshot.
 When settings are included in the restore, a change in the preferred settings
 format before preparation stops the restore and requires a new inspection.
 Database-only restores do not recheck the settings format.
@@ -276,7 +284,7 @@ backup contains settings, **Restore backup** then explains the two actions:
 
 - **Restore without settings** restores the database while keeping current
   settings.
-- **Restore with settings** restores the database and replaces current settings
+- **Restore with settings** restores the database and replaces portable settings
   with the backup's settings.
 - **Cancel**, Back and outside dismissal close the dialog without starting a
   restore. Closing the settings view before choosing also does not start one.
@@ -284,23 +292,31 @@ backup contains settings, **Restore backup** then explains the two actions:
 Legacy serialized settings retain their trust/security warning in this dialog.
 A backup without settings proceeds with database-only restore after the
 overwrite confirmation; it does not show a settings-choice dialog.
+Both choices use local reCAPTCHA cookies, Odysee visitor tokens, player-service
+credentials, download file grants and the current log-capture choice. Old
+archives can include local values, which the importer discards from either
+settings encoding. On upgrade the reCAPTCHA cookie and Odysee visitor token move
+out of the default settings file into separate private preference files. The
+clear-cookie action clears the local cookie. Turning off Odysee counts clears
+the local visitor token, including when a settings restore turns off counts.
 
-**Imported settings are not trusted.** Before they replace the live ones,
-`ImportedPreferenceTypes.conformImport` checks their types. A preference the
-app declares as numeric must hold that kind of number, or one that converts
-to it without changing its value. Other keys with a live value must match
-that value's type. A value that fails is replaced by the live value, or
-dropped so that the default applies. A key with neither a numeric declaration
-nor a live value is left unchanged: this is type normalization, not complete
-validation of every imported setting. Two tables in `BackupRestore` feed
-this check:
+**Settings types.** The settings registry declares numeric widths and records
+historical type changes. Add a declaration when adding a numeric setting or
+changing a setting's stored type. Import accepts a numeric value if conversion
+to its declared type preserves its value. For keys the app does not know, an
+explicitly recorded numeric type takes precedence. When there is no recorded
+type, import uses the existing live type if there is one. A value that fails
+this check is replaced by a compatible live value or omitted so that the
+default applies. Undeclared keys without a live value retain their decoded types.
+Older values are checked against the types their version used before the legacy
+migrations run through version 10.
 
-- The numeric preferences. Add a key there when adding a `getInt`,
-  `getLong` or `getFloat` read.
-- The preferences whose type a settings migration changed, with the version
-  of that change. A file from before the change keeps the old type, because
-  the migration runs at the next start and has to read it. Add a key there
-  when a migration changes a type.
+**Settings storage.** The main process migrates existing settings before
+initializing content providers. DataStore stages the typed settings, reads
+them back, writes the legacy preferences projection and publishes the active
+generation. Startup can finish an interrupted settings write. The legacy
+projection follows subsequent writes so the legacy settings reader can use
+values changed after the upgrade.
 
 **Restore.** Preparation leaves the running database and preferences unchanged:
 
@@ -311,17 +327,20 @@ this check:
    containing the database and a typed settings intent, then requests restart.
    Both choices stage the remembered backup document URI. Database-only restore
    stages a patch; it keeps the preferences present at activation, including edits
-   made after staging. Restore with settings stages a complete replacement.
+   made after staging. Restore with settings stages a replacement of portable
+   settings while keeping the local preferences described above.
 3. In the main process's `App.attachBaseContext`, before content providers or
    `Application.onCreate` can open the database,
    [`PendingDatabaseRestore`](../app/src/main/java/org/schabi/newpipe/settings/export/PendingDatabaseRestore.kt)
-   verifies and revalidates a fresh copy of the queued database. Phoenix and ACRA
-   helper processes skip activation.
+   recovers any interrupted legacy activation before migrating its settings.
+   It verifies and revalidates a fresh copy of the queued database. Phoenix and
+   ACRA helper processes skip activation.
 4. [`RestoreTransaction`](../app/src/main/java/org/schabi/newpipe/settings/export/RestoreTransaction.java)
-   saves the previous preferences and database family (main file, journal, WAL
-   and shared-memory sidecar) and publishes an activation record before changing
-   live data. It atomically replaces the main database before removing old
-   sidecars, commits preferences, then writes a completion record.
+   saves the previous settings and database family (main file, journal, WAL
+   and shared-memory sidecar) and verifies the staged settings generation.
+   It publishes an activation record before changing live data. It atomically
+   replaces the main database before removing old sidecars, commits the settings
+   generation and legacy projection, then writes a completion record.
 
 The records and snapshots use checksums, forced file writes and directory syncs.
 An interrupted activation without a completion record restores the saved pair

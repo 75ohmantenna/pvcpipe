@@ -90,7 +90,7 @@ internal class BackupTestEnvironment(val directory: Path) : BackupRestore.Platfo
         if (failCheckpoint) throw java.io.IOException("checkpoint failed")
     }
 
-    override fun normalizeImportedPreferences(values: MutableMap<String, Any>) {
+    override fun normalizeImportedPreferences(values: MutableMap<String, Any>, explicitNumericTypes: Set<String>) {
         cleanups++
         afterNormalization?.invoke()
         afterNormalization = null

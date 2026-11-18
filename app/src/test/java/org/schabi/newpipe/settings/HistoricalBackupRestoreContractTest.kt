@@ -46,6 +46,7 @@ class HistoricalBackupRestoreContractTest {
 
     @After
     fun resetBackupWorkflow() {
+        SettingsPreferences.closeForTest(RuntimeEnvironment.getApplication())
         ReflectionHelpers.setStaticField(BackupRestore::class.java, "applicationInstance", null)
     }
 
@@ -148,7 +149,9 @@ class HistoricalBackupRestoreContractTest {
 
         val context = RuntimeEnvironment.getApplication()
         val preferences = PreferenceManager.getDefaultSharedPreferences(context)
-        assertTrue(preferences.edit().clear().putString("local_fixture_note", "preserve").commit())
+        val versionKey = context.getString(R.string.last_used_preferences_version)
+        assertTrue(preferences.edit().clear().putString("local_fixture_note", "preserve").putInt(versionKey, 10).commit())
+        SettingsPreferences.initialize(context)
         val database = BackupFileLocator(context).db
         val backups = BackupRestore.forApplication(context)
         val uri = Uri.fromFile(source.toFile())
@@ -165,10 +168,24 @@ class HistoricalBackupRestoreContractTest {
             phoenix.verify { ProcessPhoenix.triggerRebirth(context) }
         }
         assertTrue(PendingDatabaseRestore.hasPending(database))
-        assertEquals(mapOf("local_fixture_note" to "preserve"), preferences.all)
+        assertEquals(mapOf("local_fixture_note" to "preserve", versionKey to 10), preferences.all)
+        SettingsPreferences.closeForTest(context)
+        SettingsPreferences.initialize(context)
         assertNull(PendingDatabaseRestore.install(ContextWrapper(context)))
         assertFalse(PendingDatabaseRestore.hasPending(database))
-        assertEquals(activatedSettings + (context.getString(R.string.import_export_data_path) to uri.toString()), preferences.all)
+        val expected = activatedSettings + (context.getString(R.string.import_export_data_path) to uri.toString()) + (versionKey to 10)
+        val restored = SettingsPreferences.get(context).all
+        assertEquals(restored, preferences.all)
+        if (choice == BackupRestore.RestoreChoice.DATABASE_ONLY) {
+            assertEquals(expected, restored)
+        } else {
+            assertEquals(expected, restored.filterKeys { it in expected })
+            assertFalse(restored.containsKey("local_fixture_note"))
+            assertEquals(
+                context.getString(R.string.always_ask_open_action_key),
+                restored[context.getString(R.string.preferred_open_action_key)]
+            )
+        }
         assertEquals(listOf("9"), rows(database, "PRAGMA user_version"))
         assertTrue(rows(database, "PRAGMA foreign_key_check").isEmpty())
         return database

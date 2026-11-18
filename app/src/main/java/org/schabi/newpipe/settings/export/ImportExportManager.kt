@@ -21,7 +21,7 @@ import java.util.zip.ZipException
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import kotlin.io.path.createParentDirectories
-import org.schabi.newpipe.error.DiagnosticPrivacy
+import org.schabi.newpipe.settings.SettingsPreferences
 import org.schabi.newpipe.streams.io.SharpInputStream
 import org.schabi.newpipe.streams.io.SharpOutputStream
 import org.schabi.newpipe.streams.io.StoredFileHelper
@@ -52,6 +52,8 @@ class ImportExportManager internal constructor(
 
     /** Advisory central-directory inspection; restore takes and validates a fresh snapshot. */
     data class Inspection(val readable: Boolean, val settingsEntry: String?)
+
+    private data class DecodedSettings(val values: MutableMap<String, Any>, val explicitNumericTypes: Set<String>)
 
     companion object {
         const val TAG = "ImportExportManager"
@@ -105,9 +107,8 @@ class ImportExportManager internal constructor(
             }
             // Both encodings describe the same settings snapshot, even if an editor commits
             // while the ZIP is being written. Copy sets as well as the map itself.
-            val entries = preferences.all.mapValuesTo(HashMap()) { (_, value) ->
-                if (value is Set<*>) HashSet(value) else value
-            }
+            val entries = BackupPreferencePrivacy.portable(SettingsPreferences.durableSnapshot(preferences))
+            val numericTypes = BackupNumericTypes.snapshot(entries)
             ZipOutputStream(SharpOutputStream(file.openAndTruncateStream()).buffered()).use { outZip ->
                 ZipHelper.addFileToZip(outZip, BackupFileLocator.FILE_NAME_DB, database)
                 ZipHelper.addFileToZip(outZip, BackupFileLocator.FILE_NAME_SERIALIZED_PREFS) { byteOutput ->
@@ -118,6 +119,11 @@ class ImportExportManager internal constructor(
                 }
                 ZipHelper.addFileToZip(outZip, BackupFileLocator.FILE_NAME_JSON_PREFS) { byteOutput ->
                     JsonWriter.indent("").on(byteOutput).`object`(entries).done()
+                }
+                if (numericTypes != null) {
+                    ZipHelper.addFileToZip(outZip, BackupNumericTypes.ENTRY) { byteOutput ->
+                        byteOutput.write(numericTypes)
+                    }
                 }
             }
         }
@@ -165,8 +171,19 @@ class ImportExportManager internal constructor(
                         }
                         val settings = working.path.resolve("settings")
                         extractVerified(zip, zip.getEntry(settingsEntry), settings, budget, copyPolicy.settingsLimit)
-                        Files.newInputStream(settings).use {
-                            if (settingsEntry == BackupFileLocator.FILE_NAME_JSON_PREFS) decodeJson(it) else decodeSerialized(it)
+                        val types = if (settingsEntry == BackupFileLocator.FILE_NAME_JSON_PREFS) {
+                            readNumericTypes(zip, working.path, budget)
+                        } else {
+                            emptyMap()
+                        }
+                        Files.newInputStream(settings).use { input ->
+                            val decoded = if (settingsEntry == BackupFileLocator.FILE_NAME_JSON_PREFS) {
+                                decodeJson(input, types)
+                            } else {
+                                decodeSerialized(input)
+                            }
+                            decoded.keys.removeAll(BackupPreferencePrivacy::isLocalOnly)
+                            DecodedSettings(decoded, types.keys.intersect(decoded.keys))
                         }
                     }
                     val database = zip.getEntry(BackupFileLocator.FILE_NAME_DB)
@@ -182,7 +199,12 @@ class ImportExportManager internal constructor(
                 decoded
             }
             // Finish preparation cleanup before publishing the database and settings intent.
-            val prepared = PreparedRestore(fileLocator.db, checkNotNull(temporary), preferences)
+            val prepared = PreparedRestore(
+                fileLocator.db,
+                checkNotNull(temporary),
+                preferences?.values,
+                preferences?.explicitNumericTypes.orEmpty()
+            )
             temporary = null
             return prepared
         } finally {
@@ -194,6 +216,17 @@ class ImportExportManager internal constructor(
         zip.getEntry(BackupFileLocator.FILE_NAME_JSON_PREFS) != null -> BackupFileLocator.FILE_NAME_JSON_PREFS
         zip.getEntry(BackupFileLocator.FILE_NAME_SERIALIZED_PREFS) != null -> BackupFileLocator.FILE_NAME_SERIALIZED_PREFS
         else -> null
+    }
+
+    private fun readNumericTypes(zip: ZipFile, directory: Path, budget: BackupCopyBudget): Map<String, String> {
+        val candidates = zip.entries().asSequence().filter { it.name.removeSuffix("/") == BackupNumericTypes.ENTRY }.toList()
+        if (candidates.isEmpty()) return emptyMap()
+        if (candidates.size != 1 || candidates.single().isDirectory) {
+            throw ZipException("Duplicate or invalid backup numeric types entry")
+        }
+        val types = directory.resolve("numeric-types")
+        extractVerified(zip, candidates.single(), types, budget, copyPolicy.settingsLimit)
+        return BackupNumericTypes.read(Files.readAllBytes(types))
     }
 
     private fun validateEntries(zip: ZipFile) {
@@ -242,7 +275,8 @@ class ImportExportManager internal constructor(
     class PreparedRestore internal constructor(
         private val database: Path,
         private val temporary: Path,
-        val preferences: MutableMap<String, Any>?
+        val preferences: MutableMap<String, Any>?,
+        val explicitNumericTypes: Set<String>
     ) : AutoCloseable {
         private var published = false
 
@@ -292,6 +326,7 @@ class ImportExportManager internal constructor(
         }
     }
 
+    /** Compatibility helper for callers reading only the original JSON entry. */
     @Throws(IOException::class, JsonParserException::class)
     fun loadJsonPrefs(zipFile: StoredFileHelper, preferences: SharedPreferences) {
         if (!ZipHelper.extractFileFromZip(zipFile, BackupFileLocator.FILE_NAME_JSON_PREFS) {
@@ -303,7 +338,7 @@ class ImportExportManager internal constructor(
     }
 
     private fun replaceImportedPreferences(preferences: SharedPreferences, entries: MutableMap<String, Any>) {
-        DiagnosticPrivacy.preserveLocalConsent(entries, preferences.all)
+        BackupPreferencePrivacy.preserveLocal(entries, SettingsPreferences.durableSnapshot(preferences))
         replacePreferences(preferences, entries)
     }
 
@@ -312,7 +347,10 @@ class ImportExportManager internal constructor(
         decodeEntries(entries, false)
     }
 
-    private fun decodeJson(input: InputStream): MutableMap<String, Any> = decodeEntries(JsonParser.`object`().from(input), true)
+    private fun decodeJson(input: InputStream, types: Map<String, String> = emptyMap()): MutableMap<String, Any> {
+        val entries = JsonParser.`object`().from(input)
+        return decodeEntries(entries, true).also { BackupNumericTypes.apply(types, entries, it) }
+    }
 
     private fun decodeEntries(entries: Map<*, *>, json: Boolean): MutableMap<String, Any> {
         val decoded = mutableMapOf<String, Any>()

@@ -7,7 +7,6 @@ import android.util.Log
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.getSystemService
-import androidx.preference.PreferenceManager
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
@@ -36,7 +35,10 @@ import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.services.youtube.extractors.YoutubeStreamExtractor
 import org.schabi.newpipe.ktx.hasAssignableCause
 import org.schabi.newpipe.pvc.bus.PvcSharedPrefsListenerToEventsBridge
+import org.schabi.newpipe.settings.CaptchaCookies
+import org.schabi.newpipe.settings.DeviceCredentials
 import org.schabi.newpipe.settings.NewPipeSettings
+import org.schabi.newpipe.settings.SettingsPreferences
 import org.schabi.newpipe.settings.export.PendingDatabaseRestore
 import org.schabi.newpipe.util.Localization
 import org.schabi.newpipe.util.StateSaver
@@ -71,8 +73,6 @@ open class App :
     // Held here because SharedPreferences only keeps weak references to its listeners.
     private lateinit var prefsChangeListener: PvcSharedPrefsListenerToEventsBridge
 
-    var isFirstRun = false
-        private set
     var notificationsRequested = false
         private set
 
@@ -82,11 +82,19 @@ open class App :
         notificationsRequested = true
     }
 
+    protected fun isHelperProcess(): Boolean =
+        ProcessPhoenix.isPhoenixProcess(this) || isACRASenderServiceProcess()
+
     override fun attachBaseContext(base: Context?) {
         super.attachBaseContext(base)
-        if (!ProcessPhoenix.isPhoenixProcess(this) && !isACRASenderServiceProcess()) {
+        if (!isHelperProcess()) {
             // Content providers (including WorkManager) initialize before Application.onCreate.
-            restoreStartupFailure = PendingDatabaseRestore.install(requireNotNull(base))
+            val context = requireNotNull(base)
+            val legacyRestoreFailure = PendingDatabaseRestore.recoverInterruptedLegacyActivation(context)
+            DeviceCredentials.migrate(context)
+            SettingsPreferences.initialize(context)
+            val restoreFailure = PendingDatabaseRestore.install(context)
+            restoreStartupFailure = legacyRestoreFailure ?: restoreFailure
         }
         initACRA()
     }
@@ -96,24 +104,16 @@ open class App :
 
         instance = this
 
-        if (ProcessPhoenix.isPhoenixProcess(this) || isACRASenderServiceProcess()) {
+        if (isHelperProcess()) {
             Log.i(TAG, "This is a helper process; skipping main application initialization")
             return
         }
 
-        // Helpers must not open cached preferences while the main process may recover them.
+        SettingsPreferences.flushOnActivityStop(this)
         extractorSettings = PvcExtractorSettings(this).apply { initExtractorConfig() }
         prefsChangeListener = PvcSharedPrefsListenerToEventsBridge(applicationContext)
-        PreferenceManager.getDefaultSharedPreferences(applicationContext)
+        SettingsPreferences.get(applicationContext)
             .registerOnSharedPreferenceChangeListener(prefsChangeListener)
-
-        // check if the last used preference version is set
-        // to determine whether this is the first app run
-        val lastUsedPrefVersion =
-            PreferenceManager
-                .getDefaultSharedPreferences(this)
-                .getInt(getString(R.string.last_used_preferences_version), -1)
-        isFirstRun = lastUsedPrefVersion == -1
 
         // Initialize settings first because other initializations can use its values
         NewPipeSettings.initSettings(this)
@@ -131,7 +131,7 @@ open class App :
         initNotificationChannels()
 
         // Initialize image loader
-        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        val prefs = SettingsPreferences.get(this)
         ImageStrategy.setPreferredImageQuality(
             PreferredImageQuality.fromPreferenceKey(
                 this,
@@ -169,9 +169,7 @@ open class App :
     }
 
     protected fun setCookiesToDownloader(downloader: DownloaderImpl) {
-        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
-        val key = getString(R.string.recaptcha_cookies_key)
-        downloader.setCookie(ReCaptchaActivity.RECAPTCHA_COOKIES_KEY, prefs.getString(key, null))
+        downloader.setCookie(ReCaptchaActivity.RECAPTCHA_COOKIES_KEY, CaptchaCookies.get(this))
         downloader.updateYoutubeRestrictedModeCookies(this)
     }
 

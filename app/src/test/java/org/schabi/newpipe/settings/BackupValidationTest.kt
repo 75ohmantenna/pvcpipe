@@ -73,7 +73,7 @@ class BackupValidationTest {
         val platform = object : BackupRestore.Platform {
             override fun document(uri: Uri) = StoredFileHelper(context, uri, "application/zip")
             override fun checkpoint() = Unit
-            override fun normalizeImportedPreferences(values: MutableMap<String, Any>) = Unit
+            override fun normalizeImportedPreferences(values: MutableMap<String, Any>, explicitNumericTypes: Set<String>) = Unit
             override fun restart() {
                 restarts++
             }

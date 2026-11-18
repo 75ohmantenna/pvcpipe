@@ -10,7 +10,7 @@ import android.content.SharedPreferences
 import androidx.preference.PreferenceManager
 import java.io.IOException
 import java.nio.file.Path
-import org.schabi.newpipe.error.DiagnosticPrivacy
+import org.schabi.newpipe.settings.SettingsPreferences
 
 /** Coordinates queued restore intents and pre-provider startup recovery. */
 object PendingDatabaseRestore {
@@ -28,24 +28,61 @@ object PendingDatabaseRestore {
     }
 
     @JvmStatic
-    fun preferenceStore(preferences: SharedPreferences): RestoreTransaction.Preferences = object : RestoreTransaction.Preferences {
+    fun preferenceStore(preferences: SharedPreferences): RestoreTransaction.Preferences = preferenceStore(preferences, null)
+
+    @JvmStatic
+    fun preferenceStore(context: Context): RestoreTransaction.Preferences = preferenceStore(SettingsPreferences.get(context), context)
+
+    private fun preferenceStore(
+        preferences: SharedPreferences,
+        context: Context?
+    ): RestoreTransaction.Preferences = object : RestoreTransaction.Preferences {
         override fun read(): Map<String, *> = preferences.all
 
-        override fun replace(values: Map<String, Any>) = ImportExportManager.replacePreferences(preferences, values)
+        override fun replace(values: Map<String, Any>) {
+            ImportExportManager.replacePreferences(preferences, values)
+            if (preferences.all != values) {
+                throw IOException("Committed settings did not match the restore snapshot")
+            }
+        }
 
-        override fun normalizeTarget(target: MutableMap<String, Any>, current: MutableMap<String, Any>) = DiagnosticPrivacy.preserveLocalConsent(target, current)
+        override fun normalizeTarget(
+            target: MutableMap<String, Any>,
+            current: MutableMap<String, Any>,
+            replaceAll: Boolean
+        ) {
+            BackupPreferencePrivacy.preserveLocal(target, current)
+            if (replaceAll && context != null) {
+                val migrated = SettingsPreferences.migrateImport(context, target)
+                target.clear()
+                target.putAll(migrated)
+                BackupPreferencePrivacy.preserveLocal(target, current)
+            }
+        }
+
+        override fun usesDataStore(): Boolean = context != null
     }
 
     @JvmStatic
     @Throws(IOException::class)
     fun install(database: Path, preferences: RestoreTransaction.Preferences, validator: RestoreTransaction.Validator): IOException? = RestoreTransaction(database, preferences, validator, RestoreTransaction.FileSystem()).recover()
 
+    /** Undo a pre-DataStore interrupted activation before reading the legacy projection. */
+    @JvmStatic
+    @Throws(IOException::class)
+    fun recoverInterruptedLegacyActivation(context: Context): IOException? = RestoreTransaction(
+        BackupFileLocator(context).db,
+        preferenceStore(PreferenceManager.getDefaultSharedPreferences(context)),
+        null,
+        RestoreTransaction.FileSystem()
+    ).recoverLegacyActivation()
+
     /** The base context is usable before Application.applicationContext has been assigned. */
     @JvmStatic
     @Throws(IOException::class)
     fun install(context: Context): IOException? = install(
         BackupFileLocator(context).db,
-        preferenceStore(PreferenceManager.getDefaultSharedPreferences(context)),
+        preferenceStore(context),
         BackupDatabaseValidator(context)::validate
     )
 }

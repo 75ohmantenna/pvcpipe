@@ -36,19 +36,21 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.schabi.newpipe.App
 import org.schabi.newpipe.NewPipeDatabase
+import org.schabi.newpipe.R
 import org.schabi.newpipe.settings.export.BackupDatabaseValidator
 import org.schabi.newpipe.settings.export.PendingDatabaseRestore
 import org.schabi.newpipe.settings.export.RestoreTransaction
 
 /** Production attach/recovery with host SQLite and Android preferences; no real providers/device. */
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, application = Application::class, sdk = [34])
+@Config(application = Application::class, sdk = [34])
 class RestoreStartupTest {
     @get:Rule val temporary = TemporaryFolder()
     private lateinit var context: Context
     private lateinit var database: Path
     private lateinit var preferences: android.content.SharedPreferences
     private lateinit var acra: MockedStatic<ACRA>
+    private lateinit var versionKey: String
 
     class Probe : App() {
         var creations = 0
@@ -66,16 +68,21 @@ class RestoreStartupTest {
         context = object : ContextWrapper(base) {
             override fun getApplicationContext(): Context? = null
             override fun getDatabasePath(name: String): File = temporary.root.toPath().resolve(name).toFile()
-            override fun getSharedPreferences(name: String, mode: Int) = base.getSharedPreferences("restore-${temporary.root.name}", mode)
+            override fun getFilesDir(): File = temporary.root
+            override fun getSharedPreferences(name: String, mode: Int) = base.getSharedPreferences("restore-${temporary.root.name}-$name", mode)
         }
+        versionKey = context.getString(R.string.last_used_preferences_version)
         database = context.getDatabasePath("newpipe.db").toPath()
         create(database, "old")
         preferences = PreferenceManager.getDefaultSharedPreferences(context)
-        assertTrue(preferences.edit().clear().putString("version", "old").putLong("long", Long.MAX_VALUE).commit())
+        assertTrue(preferences.edit().clear().putString("version", "old").putLong("long", Long.MAX_VALUE).putInt(versionKey, 10).commit())
     }
 
     @After
-    fun cleanup() = acra.close()
+    fun cleanup() {
+        SettingsPreferences.closeForTest(context)
+        acra.close()
+    }
 
     private fun create(path: Path, search: String) {
         val room = NewPipeDatabase.createDatabase(context, path.toString(), RoomDatabase.JournalMode.TRUNCATE)
@@ -90,7 +97,7 @@ class RestoreStartupTest {
         val candidate = temporary.root.toPath().resolve("candidate.db")
         create(candidate, "new")
         BackupDatabaseValidator(context).validate(candidate)
-        PendingDatabaseRestore.publish(database, candidate, mapOf("version" to "new"), true)
+        PendingDatabaseRestore.publish(database, candidate, mapOf("version" to "new", versionKey to 10), true)
     }
 
     private fun search(): String = SQLiteDatabase.openDatabase(database.toString(), null, SQLiteDatabase.OPEN_READONLY).use { db ->
@@ -110,7 +117,8 @@ class RestoreStartupTest {
         app.attach(context)
         assertEquals(0, app.creations)
         assertEquals("new", search())
-        assertEquals(mapOf("version" to "new"), preferences.all)
+        assertEquals(mapOf("version" to "new", versionKey to 10), preferences.all)
+        assertEquals(preferences.all, SettingsPreferences.get(context).all)
         assertFalse(PendingDatabaseRestore.hasPending(database))
     }
 
@@ -144,7 +152,8 @@ class RestoreStartupTest {
     private class Interrupted : Error()
 
     @Test
-    fun `new startup rolls back an interrupted Android preference commit`() {
+    fun `first initialization rolls back an earlier XML activation before migration`() {
+        assertTrue(preferences.edit().putString(CaptchaCookies.LEGACY_KEY, "local-cookie").commit())
         queue()
         val io = object : RestoreTransaction.FileSystem() {
             override fun checkpoint(step: RestoreTransaction.Step, path: Path) {
@@ -156,23 +165,104 @@ class RestoreStartupTest {
         }
         assertEquals("new", search())
         assertEquals("new", preferences.getString("version", null))
+        // An older writer could have replaced the legacy key before being interrupted.
+        assertTrue(preferences.edit().putString(CaptchaCookies.LEGACY_KEY, "imported-cookie").commit())
         Probe().attach(context)
         assertEquals("old", search())
         assertEquals("old", preferences.getString("version", null))
         assertEquals(Long.MAX_VALUE, preferences.getLong("long", 0))
+        assertEquals("local-cookie", CaptchaCookies.get(context))
+        assertFalse(preferences.contains(CaptchaCookies.LEGACY_KEY))
+        assertEquals(preferences.all, SettingsPreferences.get(context).all)
     }
 
     @Test
-    fun `completed record does not replay over later Android preference edits`() {
+    fun `startup rolls back an interrupted DataStore activation`() {
         queue()
+        SettingsPreferences.initialize(context)
+        val io = object : RestoreTransaction.FileSystem() {
+            override fun checkpoint(step: RestoreTransaction.Step, path: Path) {
+                if (step == RestoreTransaction.Step.AFTER_PREFERENCES) throw Interrupted()
+            }
+        }
+        assertThrows(Interrupted::class.java) {
+            RestoreTransaction(database, PendingDatabaseRestore.preferenceStore(context), BackupDatabaseValidator(context)::validate, io).recover()
+        }
+        assertEquals("new", search())
+        assertEquals("new", SettingsPreferences.get(context).getString("version", null))
+        assertNull(PendingDatabaseRestore.recoverInterruptedLegacyActivation(context))
+        SettingsPreferences.closeForTest(context)
+        Probe().attach(context)
+        assertEquals("old", search())
+        assertEquals("old", SettingsPreferences.get(context).getString("version", null))
+        assertEquals(Long.MAX_VALUE, SettingsPreferences.get(context).getLong("long", 0))
+        assertEquals(preferences.all, SettingsPreferences.get(context).all)
+    }
+
+    @Test
+    fun `rollback supersedes a durable staged generation even when visible settings match`() {
+        queue()
+        var stages = 0
+        var failAfterStage = false
+        SettingsPreferences.initialize(context, afterStage = {
+            if (failAfterStage) {
+                stages++
+                if (stages == 1) throw IOException("Projection interrupted after durable stage")
+            }
+        })
+        failAfterStage = true
+
+        assertNotNull(PendingDatabaseRestore.install(context))
+        assertEquals("old", search())
+        assertEquals("old", SettingsPreferences.get(context).getString("version", null))
+        assertFalse(PendingDatabaseRestore.hasPending(database))
+        assertEquals(2, stages)
+
+        SettingsPreferences.closeForTest(context)
+        Probe().attach(context)
+        assertEquals("old", search())
+        assertEquals("old", SettingsPreferences.get(context).getString("version", null))
+        assertEquals(Long.MAX_VALUE, SettingsPreferences.get(context).getLong("long", 0))
+        assertEquals(preferences.all, SettingsPreferences.get(context).all)
+    }
+
+    @Test
+    fun `startup resolves an interrupted settings handoff and restores the previous pair`() {
+        queue()
+        var interrupted = false
+        SettingsPreferences.initialize(context, afterStage = {
+            if (interrupted) throw Interrupted()
+        })
+        interrupted = true
+
+        assertThrows(Interrupted::class.java) { PendingDatabaseRestore.install(context) }
+        assertTrue(PendingDatabaseRestore.hasPending(database))
+        assertEquals("new", search())
+        assertEquals("old", preferences.getString("version", null))
+
+        SettingsPreferences.closeForTest(context, discardUnflushed = true)
+        Probe().attach(context)
+        assertFalse(PendingDatabaseRestore.hasPending(database))
+        assertEquals("old", search())
+        assertEquals("old", SettingsPreferences.get(context).getString("version", null))
+        assertEquals(Long.MAX_VALUE, SettingsPreferences.get(context).getLong("long", 0))
+        assertEquals(preferences.all, SettingsPreferences.get(context).all)
+    }
+
+    @Test
+    fun `completed record does not replay over later DataStore edits`() {
+        queue()
+        SettingsPreferences.initialize(context)
         val io = object : RestoreTransaction.FileSystem() {
             override fun checkpoint(step: RestoreTransaction.Step, path: Path) {
                 if (step == RestoreTransaction.Step.BEFORE_RETIRE) throw IOException("cleanup blocked")
             }
         }
-        assertNotNull(RestoreTransaction(database, PendingDatabaseRestore.preferenceStore(preferences), BackupDatabaseValidator(context)::validate, io).recover())
-        assertTrue(preferences.edit().putString("version", "later").commit())
+        assertNotNull(RestoreTransaction(database, PendingDatabaseRestore.preferenceStore(context), BackupDatabaseValidator(context)::validate, io).recover())
+        assertTrue(SettingsPreferences.get(context).edit().putString("version", "later").commit())
+        SettingsPreferences.closeForTest(context)
         Probe().attach(context)
+        assertEquals("later", SettingsPreferences.get(context).getString("version", null))
         assertEquals("later", preferences.getString("version", null))
         assertEquals("new", search())
     }
@@ -238,7 +328,7 @@ class RestoreStartupTest {
         app.attach(context)
         app.initializeHelper()
         assertThrows(UninitializedPropertyAccessException::class.java) { app.extractorSettings }
-        assertEquals(mapOf("version" to "old", "long" to Long.MAX_VALUE), preferences.all)
+        assertEquals(mapOf("version" to "old", "long" to Long.MAX_VALUE, versionKey to 10), preferences.all)
     }
 
     @Test

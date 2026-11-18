@@ -69,6 +69,7 @@ class Legacy028RestoreContractTest {
 
     @After
     fun resetBackupWorkflow() {
+        SettingsPreferences.closeForTest(RuntimeEnvironment.getApplication())
         ReflectionHelpers.setStaticField(BackupRestore::class.java, "applicationInstance", null)
     }
 
@@ -93,7 +94,6 @@ class Legacy028RestoreContractTest {
         val database = BackupFileLocator(context).db
         val preferences = PreferenceManager.getDefaultSharedPreferences(context)
         val locationKey = context.getString(R.string.import_export_data_path)
-        val backups = BackupRestore.forApplication(context)
         val downloads = context.getDatabasePath("downloads.db").toPath()
         val media = temporary.newFile("finished.mp4").toPath()
         val mediaBytes = byteArrayOf(0x12, 0x34, 0x56)
@@ -114,11 +114,15 @@ class Legacy028RestoreContractTest {
         Files.write(pending, pendingBytes)
 
         seedLiveLibrary(context, database)
-        val localSettings = mapOf("local_note" to "local before restore", "default_download_threads" to 13)
+        val localSettings = mapOf("local_note" to "local before restore", "default_download_threads" to 13, "last_used_preferences_version" to 10)
         assertTrue(
             preferences.edit().clear()
-                .putString("local_note", "local before restore").putInt("default_download_threads", 13).commit()
+                .putString("local_note", "local before restore")
+                .putInt("default_download_threads", 13)
+                .putInt("last_used_preferences_version", 10).commit()
         )
+        SettingsPreferences.initialize(context)
+        val backups = BackupRestore.forApplication(context)
 
         val uri = Uri.fromFile(source.toFile())
         val inspection = backups.inspect(uri).timeout(10, TimeUnit.SECONDS).blockingGet()
@@ -140,12 +144,13 @@ class Legacy028RestoreContractTest {
         val expectedSettings = if (choice == BackupRestore.RestoreChoice.DATABASE_ONLY) localSettings else fixtureSettings
         val activatedSettings = expectedSettings + (locationKey to uri.toString())
         assertEquals(activatedSettings, preferences.all)
+        assertEquals(activatedSettings, SettingsPreferences.get(context).all)
         assertDownloads(downloads, downloadBytes, pending, pendingBytes, media, mediaBytes)
 
         SQLiteDatabase.openDatabase(database.toString(), null, SQLiteDatabase.OPEN_READWRITE).use { db ->
             db.execSQL("INSERT INTO search_history(service_id,search) VALUES(0, 'after activation')")
         }
-        assertTrue(preferences.edit().putInt("default_download_threads", 19).putString("local_note", "after activation").commit())
+        assertTrue(SettingsPreferences.get(context).edit().putInt("default_download_threads", 19).putString("local_note", "after activation").commit())
         activate(context, database)
         assertEquals(
             activatedSettings + mapOf("default_download_threads" to 19, "local_note" to "after activation"),
@@ -219,6 +224,8 @@ class Legacy028RestoreContractTest {
 
     private fun activate(context: Context, database: Path) {
         // A new startup context runs the same install/recovery entry point as App.attachBaseContext.
+        SettingsPreferences.closeForTest(context)
+        SettingsPreferences.initialize(context)
         assertNull(PendingDatabaseRestore.install(ContextWrapper(context)))
         assertFalse(PendingDatabaseRestore.hasPending(database))
         assertFalse(Files.exists(RestoreTransaction.transactionPath(database)))
