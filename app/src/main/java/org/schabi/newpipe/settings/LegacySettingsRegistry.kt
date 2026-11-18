@@ -58,7 +58,10 @@ internal object LegacySettingsRegistry {
                 R.string.download_path_video_key,
                 R.string.import_export_data_path,
                 R.string.caption_user_set_key,
-                R.string.stream_info_selected_tab_key
+                R.string.stream_info_selected_tab_key,
+                R.string.subscriptions_filter_service_key,
+                R.string.subscriptions_sort_order_key,
+                R.string.subscriptions_manual_order_key
             )
             add(
                 SettingType.BOOLEAN,
@@ -66,7 +69,9 @@ internal object LegacySettingsRegistry {
                 R.string.playback_adjust_by_semitones_key,
                 R.string.feed_show_watched_items_key,
                 R.string.feed_show_partially_watched_items_key,
-                R.string.feed_show_future_items_key
+                R.string.feed_show_future_items_key,
+                R.string.library_history_sort_key,
+                R.string.browse_hide_live_key
             )
             add(SettingType.STRING_SET, R.string.sponsor_block_whitelist_key)
             add(SettingKey(EntryDbKeys.PREF_KEY_JSON_DB, SettingType.STRING))
