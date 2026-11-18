@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Verify a populated Phase 1 clone before or after a direct same-key update.
+"""Verify a populated Phase 1 clone and the Phase 2 forward updates.
 
 Run on a booted disposable clone named pvcpipe_phase2_upgrade_api34
 (emulator-5584) or pvcpipe_phase2_upgrade_api37 (emulator-5586). Pass the
-currently installed release/debug APK pair. Optionally pass an update pair
-to install with adb install -r and verify again after launching MainActivity.
+currently installed release/debug APK pair and the corresponding Phase 1
+event log. An update pair installs 0.3.0 over 0.2.8 or 0.3.1 over 0.3.0
+with adb install -r, then verifies the fixture again after launching MainActivity.
 """
 
 import argparse
@@ -48,6 +49,14 @@ DOWNLOADS = (
     "files/legacy-restore-media/legacy-restore-finished.bin",
     "files/legacy-restore-media/legacy-restore-pending.bin",
 )
+BASELINE = ("0.2.8", 1000208)
+CANDIDATE = ("0.3.0", 1000300)
+ROLLBACK = ("0.3.1", 1000301)
+UPDATES = {BASELINE: CANDIDATE, CANDIDATE: ROLLBACK}
+CERTIFICATES = {
+    RELEASE_PACKAGE: "14a4e83570c8d32855ad271c8eec1f5822ba225673c11111c4f653dc0bf996bb",
+    PACKAGE: "305d1c0bac2bfae4f1ff572c2a5653a3686dcf2615d72a0984110aaebb36b070",
+}
 ACTIVITY = "/org.schabi.newpipe.MainActivity"
 TARGETS = {34: "emulator-5584", 37: "emulator-5586"}
 
@@ -78,7 +87,7 @@ def apk_identity(build_tools, apk, package):
     certificates = execute(build_tools / "apksigner", "verify",
                            "--print-certs", apk).stdout.decode()
     digests = re.findall(r"certificate SHA-256 digest: ([a-f0-9]{64})", certificates)
-    require(len(digests) == 1, f"Expected a single signer for {apk}")
+    require(digests == [CERTIFICATES[package]], f"Unexpected signer for {apk}")
     return {
         "package": package,
         "version_code": int(matches[2]),
@@ -104,6 +113,19 @@ def typed_preference(node, kind):
     value = node.attrib["value"]
     require(value in ("true", "false"), f"Invalid boolean {value}")
     return value == "true"
+
+
+def phase1_fixture(args, fingerprint):
+    events = [json.loads(line) for line in args.phase1_events.read_text().splitlines()]
+    targets = [event for event in events if event["kind"] == "target"]
+    require(len(targets) == 1 and targets[0]["sdk"] == str(args.api)
+            and targets[0]["fingerprint"] == fingerprint, "Phase 1 target differs from clone")
+    releases = [event["sha256"] for event in events
+                if event["kind"] == "legacy-release-apk" and event["package"] == RELEASE_PACKAGE]
+    downloads = [event["sha256"] for event in events if event["kind"] == "legacy-retained-downloads"]
+    require(len(releases) == 1 and len(downloads) == 1 and downloads[0].keys() == set(DOWNLOADS),
+            "Phase 1 events lack the expected release or downloads evidence")
+    return {RELEASE_PACKAGE: releases[0], PACKAGE: targets[0]["apk_sha256"][PACKAGE]}, downloads[0]
 
 
 class Device:
@@ -165,6 +187,32 @@ class Device:
             time.sleep(1)
         raise RuntimeError(f"{component} never resumed in a running process: {result}")
 
+    def copy_database(self, package, name, destination):
+        remote = f"databases/{name}"
+        contents = self.private(package, remote).stdout
+        destination.write_bytes(contents)
+        wal = self.private(package, remote + "-wal", check=False)
+        if wal.returncode == 0:
+            destination.with_name(destination.name + "-wal").write_bytes(wal.stdout)
+        return sha256(contents)
+
+    def download_state(self, directory):
+        downloads = directory / "downloads.db"
+        digest = self.copy_database(PACKAGE, "downloads.db", downloads)
+        with closing(sqlite3.connect(downloads)) as db:
+            require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)],
+                    "Finished downloads database failed integrity check")
+            rows = db.execute("SELECT timestamp, path, bytes_downloaded FROM finished_missions").fetchall()
+        finished_path = f"{PACKAGE}/{DOWNLOADS[2]}"
+        expected = [
+            [(1700000000001, f"file:///{app_data}/{finished_path}", len(b"finished fixture"))]
+            for app_data in ("data/user/0", "data/data")
+        ]
+        require(rows in expected, "Finished downloads rows differ from the fixture")
+        hashes = {DOWNLOADS[0]: digest}
+        hashes.update({path: sha256(self.private(PACKAGE, path).stdout) for path in DOWNLOADS[1:]})
+        return hashes, [list(row) for row in rows]
+
     def state(self, package, archive):
         self.shell("am", "force-stop", package)
         with tempfile.TemporaryDirectory(prefix="pvcpipe-upgrade-") as temporary:
@@ -172,10 +220,7 @@ class Device:
             expected = directory / "expected.db"
             actual = directory / "actual.db"
             expected.write_bytes(archive.read("newpipe.db"))
-            actual.write_bytes(self.private(package, "databases/newpipe.db").stdout)
-            wal = self.private(package, "databases/newpipe.db-wal", check=False)
-            if wal.returncode == 0:
-                actual.with_name(actual.name + "-wal").write_bytes(wal.stdout)
+            self.copy_database(package, "newpipe.db", actual)
             with closing(sqlite3.connect(expected)) as old, closing(sqlite3.connect(actual)) as db:
                 schema = db.execute("PRAGMA user_version").fetchone()[0]
                 require(schema == old.execute("PRAGMA user_version").fetchone()[0] == 9,
@@ -190,6 +235,7 @@ class Device:
                     rows = Counter(db.execute(f"SELECT * FROM {table}"))
                     require(rows == wanted, f"{package} {table} rows differ from fixture")
                     counts[table] = sum(rows.values())
+            downloads = self.download_state(directory) if package == PACKAGE else None
         expected_prefs = json.loads(archive.read("preferences.json"))
         pref_xml = self.private(package, f"shared_prefs/{package}_preferences.xml").stdout
         nodes = {node.attrib["name"]: node for node in ElementTree.fromstring(pref_xml)}
@@ -199,9 +245,8 @@ class Device:
             require(value == expected_prefs[name], f"{package} preference {name} differs from fixture")
             prefs[name] = {"type": kind, "value": value}
         state = {"schema": schema, "table_rows": counts, "preferences": prefs}
-        if package == PACKAGE:
-            state["downloads"] = {path: sha256(self.private(package, path).stdout)
-                                  for path in DOWNLOADS}
+        if downloads is not None:
+            state["downloads"], state["finished_download_rows"] = downloads
         return state
 
 
@@ -212,8 +257,8 @@ def main():
     parser.add_argument("--installed", nargs=2, type=Path, metavar=("RELEASE", "DEBUG"),
                         required=True)
     parser.add_argument("--update", nargs=2, type=Path, metavar=("RELEASE", "DEBUG"))
-    parser.add_argument("--phase1-events", type=Path,
-                        help="Compare debug download hashes with the retained Phase 1 log")
+    parser.add_argument("--phase1-events", type=Path, required=True,
+                        help="Retained Phase 1 log for this API and emulator image")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
@@ -229,19 +274,28 @@ def main():
         "fingerprint": device.prop("ro.build.fingerprint"),
         "fixture_sha256": fixture_hash,
     }
+    phase1_apks, phase1_downloads = phase1_fixture(args, metadata["fingerprint"])
     (args.output / "target.json").write_text(json.dumps(metadata, indent=2) + "\n")
     packages = (RELEASE_PACKAGE, PACKAGE)
     installed = [apk_identity(args.build_tools, apk, package)
                  for package, apk in zip(packages, args.installed)]
     update = ([apk_identity(args.build_tools, apk, package)
                for package, apk in zip(packages, args.update)] if args.update else [])
-    for old, new in zip(installed, update):
-        require(old["signer_sha256"] == new["signer_sha256"],
-                f'{new["package"]} update signer differs')
-        require(new["version_code"] > old["version_code"],
-                f'{new["package"]} update must have a higher version code')
-        require(new["min_sdk"] == 34 and new["target_sdk"] == 37,
-                f'{new["package"]} update has unexpected SDK bounds')
+    source_versions = {(apk["version_name"], apk["version_code"]) for apk in installed}
+    require(len(source_versions) == 1, "Installed APK variants have different versions")
+    source_version = source_versions.pop()
+    require(source_version in (BASELINE, CANDIDATE, ROLLBACK), "Unexpected installed APK version")
+    if source_version == BASELINE:
+        require({apk["package"]: apk["apk_sha256"] for apk in installed} == phase1_apks,
+                "Baseline APK digests differ from the Phase 1 log")
+    if update:
+        expected = UPDATES.get(source_version)
+        require(expected and all((apk["version_name"], apk["version_code"]) == expected for apk in update),
+                "Update must follow the Phase 2 version sequence")
+    for apk in installed + update:
+        min_sdk = 26 if apk["version_name"] == BASELINE[0] else 34
+        require(apk["min_sdk"] == min_sdk and apk["target_sdk"] == 37,
+                f'{apk["package"]} {apk["version_name"]} APK has unexpected SDK bounds')
     for current in installed:
         device.assert_apk(current)
     with ZipFile(BACKUP) as archive:
@@ -251,12 +305,8 @@ def main():
             before[package] = device.state(package, archive)
             path = args.output / f"before-{package}.json"
             path.write_text(json.dumps({"apk": current, "state": before[package]}, indent=2) + "\n")
-        if args.phase1_events:
-            events = [json.loads(line) for line in args.phase1_events.read_text().splitlines()]
-            downloads = [event["sha256"] for event in events
-                         if event["kind"] == "legacy-retained-downloads"]
-            require(downloads == [before[PACKAGE]["downloads"]],
-                    "Debug download hashes differ from the retained Phase 1 log")
+        require(before[PACKAGE]["downloads"] == phase1_downloads,
+                "Debug download hashes differ from the retained Phase 1 log")
         for apk, new in zip(args.update or [], update):
             package = new["package"]
             install = device.install(apk, new)
