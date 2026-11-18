@@ -1901,6 +1901,14 @@
             <sha256 value="f6c28aa1df91ff3e91e6e81630936fedbe8cacb6a681f4e89b2d05be6c30dd24" origin="Maven Central published SHA-256"/>
          </artifact>
       </component>
+      <component group="com.google.devtools.ksp" name="symbol-processing-aa-embeddable" version="2.3.14">
+         <artifact name="symbol-processing-aa-embeddable-2.3.14.jar">
+            <sha256 value="cf70c1202981f60ea3ce395b22eb86e04df48582fe9facc6fb2b0446855c4015" origin="Maven Central published SHA-256"/>
+         </artifact>
+         <artifact name="symbol-processing-aa-embeddable-2.3.14.pom">
+            <sha256 value="9315c624c6e7cd70f1f0b94c6eb3ed7ae447d83cd24f5465fcc1dadad13e645a" origin="Maven Central published SHA-256"/>
+         </artifact>
+      </component>
       <component group="com.google.devtools.ksp" name="symbol-processing-api" version="2.0.10-1.0.24">
          <artifact name="symbol-processing-api-2.0.10-1.0.24.jar">
             <sha256 value="dd7dde070be54de66c7bdd4de04c43fb429e0c62bb132a6448cfa33653afb229" origin="Maven Central published SHA-256"/>
@@ -2089,6 +2097,11 @@
       <component group="com.google.guava" name="guava-parent" version="33.7.2-android">
          <artifact name="guava-parent-33.7.2-android.pom">
             <sha256 value="336126e77147a7bb849750b972f53870577b7427e0ff37d68aca1d1a728a6eb2" origin="Maven Central published SHA-256"/>
+         </artifact>
+      </component>
+      <component group="com.google.guava" name="guava-parent" version="33.7.2-jre">
+         <artifact name="guava-parent-33.7.2-jre.pom">
+            <sha256 value="a81570d53c8710355e0216a4405afa93834b17c4cdd0ed9aa8beede3a132bbbe" origin="Maven Central published SHA-256"/>
          </artifact>
       </component>
       <component group="com.google.guava" name="listenablefuture" version="1.0">
@@ -3376,6 +3389,9 @@
          </artifact>
       </component>
       <component group="org.bouncycastle" name="bc-jdk18on-bom" version="1.80.2">
+         <artifact name="bc-jdk18on-bom-1.80.2.module">
+            <sha256 value="dd652f7a3141dd8ad81406ae5efc9ebeb47c99c0ab136931d1cd087bccd80474" origin="Maven Central published SHA-256"/>
+         </artifact>
          <artifact name="bc-jdk18on-bom-1.80.2.pom">
             <sha256 value="5f59cc51b21d92ddc08cc93b488983ea43dd211fe8d950335ef31bcdd7b15b47" origin="Maven Central published SHA-256"/>
          </artifact>
@@ -4196,6 +4212,11 @@
             <sha256 value="f65860bce58a2bfadf05fdc516d38333421f0e387fef87e24449c0394c80d254" origin="Maven Central published SHA-256"/>
          </artifact>
       </component>
+      <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-bom" version="1.8.0">
+         <artifact name="kotlinx-coroutines-bom-1.8.0.pom">
+            <sha256 value="1239e9dbe1397cd5971342956b2511bc3ace7b641842e4372a088dcfa8b9ad55" origin="Maven Central published SHA-256"/>
+         </artifact>
+      </component>
       <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-bom" version="1.8.1">
          <artifact name="kotlinx-coroutines-bom-1.8.1.pom">
             <sha256 value="563e4aa29fa8fe09a6e1746d0a5b51308f7c7dedc468dc5a0ca810a485877030" origin="Maven Central published SHA-256"/>
@@ -4459,6 +4480,9 @@
          </artifact>
       </component>
       <component group="org.junit" name="junit-bom" version="5.10.2">
+         <artifact name="junit-bom-5.10.2.module">
+            <sha256 value="de23b114b3e4119a8fe6eb17bed5a3852816698bace67071579d6d927ebb080a" origin="Maven Central published SHA-256"/>
+         </artifact>
          <artifact name="junit-bom-5.10.2.pom">
             <sha256 value="169dd904a4b0f6520cffe658cc62292bfe9f3c14a989fa92120724cde43a9968" origin="Maven Central published SHA-256"/>
          </artifact>
@@ -4488,6 +4512,9 @@
          </artifact>
       </component>
       <component group="org.junit" name="junit-bom" version="5.13.4">
+         <artifact name="junit-bom-5.13.4.module">
+            <sha256 value="e959288fde1b1b050d9bc082fc786789128da5d2853091468fca504104bdf400" origin="Maven Central published SHA-256"/>
+         </artifact>
          <artifact name="junit-bom-5.13.4.pom">
             <sha256 value="d7a08a99b2502f0bb68cd4e1f984f0bf69324aaa208bd0f73366c03fc3548a42" origin="Maven Central published SHA-256"/>
          </artifact>

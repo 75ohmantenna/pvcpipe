@@ -18,7 +18,7 @@ verification file. The standalone wrapper uses the extractor file.
   `challengeFloatsAway`. The final settings route only the seven documented
   modules to JitPack, or the two needed by the standalone extractor.
   Both graphs resolved with Clojars removed. [JitPack review](2026-11-18-phase-2-jitpack.md)
-- The root and extractor verification files pin 1,188 and 177 individual
+- The root and extractor verification files pin 1,195 and 178 individual
   artifacts and metadata files, respectively. The source of every checksum
   is recorded in its XML entry. Matching publisher sidecars established
   most pins. The four Kotlin 1.9.20 JDK 7 and JDK 8 JARs and POMs verified
@@ -82,3 +82,29 @@ both digests.
 
 The probe restored the original cache artifact and checked its SHA-256.
 Strict offline resolution then passed for all 18 Checkstyle artifacts.
+
+## Virgin cache and assembly follow-up
+
+A Gradle bootstrap with empty dependency and Maven-local caches exposed
+metadata read while resolving the buildscript classpaths. The additional
+root pins cover the Coroutines 1.8.0 BOM POM, the Bouncy Castle 1.80.2
+and JUnit 5.10.2 and 5.13.4 BOM module descriptors, and the Guava
+33.7.2-jre parent POM. The Guava parent also applies to the standalone
+extractor. The actual KSP task exposed its separately resolved
+`symbol-processing-aa-embeddable:2.3.14` JAR and POM. The additional
+pins matched their separately obtained Maven Central SHA-256 values.
+The Coroutines BOM bytes fetched through the Plugin Portal matched
+Central's published checksum.
+
+With the new pins, another run starting with empty dependency and
+Maven-local caches passed plugin and classpath verification, configured
+the app and included extractor, and ran static tasks. Checkstyle found
+two overlong lines in `NativeBrowserCallerActivity.java`. After wrapping
+those lines, the repeat passed Checkstyle and reported Kotlin formatting
+violations. The static checks had reached source analysis successfully.
+
+A separate metadata-generation run completed `:app:assembleRelease`,
+`:app:assembleDebugAndroidTest`, and `:app:assembleDebug`, including
+release R8 and Android test compilation. Comparing the generated
+coordinate, filename, and SHA-256 tuples with the reviewed root XML
+produced an exact match across all 1,195 entries.
