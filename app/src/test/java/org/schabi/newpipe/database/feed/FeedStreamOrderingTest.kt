@@ -8,9 +8,12 @@ package org.schabi.newpipe.database.feed
 import android.app.Application
 import androidx.room.Room
 import java.time.OffsetDateTime
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,6 +24,7 @@ import org.schabi.newpipe.database.AppDatabase
 import org.schabi.newpipe.database.feed.model.FeedEntity
 import org.schabi.newpipe.database.feed.model.FeedGroupEntity
 import org.schabi.newpipe.database.feed.model.FeedGroupSubscriptionEntity
+import org.schabi.newpipe.database.feed.model.FeedLastUpdatedEntity
 import org.schabi.newpipe.database.history.model.StreamHistoryEntity
 import org.schabi.newpipe.database.stream.model.StreamEntity
 import org.schabi.newpipe.database.stream.model.StreamStateEntity
@@ -47,6 +51,39 @@ class FeedStreamOrderingTest {
 
     @After
     fun cleanup() = database.close()
+
+    @Test
+    fun oldestRefreshFlowsRepresentEmptyAndPopulatedGroups() = runBlocking {
+        val dao = database.feedDAO()
+        val groupDao = database.feedGroupDAO()
+        val emptyGroup = groupDao.insert(FeedGroupEntity(0, "Empty", FeedGroupIcon.ALL))
+        val populatedGroup = groupDao.insert(FeedGroupEntity(0, "Populated", FeedGroupIcon.ALL))
+        groupDao.updateSubscriptionsForGroup(populatedGroup, listOf(subscription))
+        assertNull(dao.observeOldestSubscriptionUpdateFromAll().first())
+        assertNull(dao.observeOldestSubscriptionUpdate(populatedGroup).first())
+
+        dao.setLastUpdatedForSubscription(FeedLastUpdatedEntity(subscription, date))
+
+        assertEquals(date, dao.observeOldestSubscriptionUpdateFromAll().first())
+        assertEquals(date, dao.observeOldestSubscriptionUpdate(populatedGroup).first())
+        assertNull(dao.observeOldestSubscriptionUpdate(emptyGroup).first())
+    }
+
+    @Test
+    fun feedFlowCanHideUpcomingStreamsAndRestoreThem() = runBlocking {
+        val now = OffsetDateTime.now()
+        stream(1, StreamType.VIDEO_STREAM, now.minusDays(1))
+        stream(2, StreamType.VIDEO_STREAM, now.plusDays(1))
+        stream(3, StreamType.LIVE_STREAM, null)
+        val dao = database.feedDAO()
+        val all = FeedGroupEntity.GROUP_ALL_ID
+
+        assertEquals(
+            listOf(3L, 1L),
+            dao.observeStreams(all, true, true, null, hideUpcoming = true).first().map { it.stream.uid }
+        )
+        assertEquals(listOf(3L, 2L, 1L), dao.observeStreams(all, true, true, null).first().map { it.stream.uid })
+    }
 
     @Test
     fun ongoingVideoAndAudioLeadUndatedUploadsAndEndedStreams() {

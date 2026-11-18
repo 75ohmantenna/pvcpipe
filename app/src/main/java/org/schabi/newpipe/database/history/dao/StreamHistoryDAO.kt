@@ -10,6 +10,7 @@ import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.RewriteQueriesToDropUnusedColumns
 import io.reactivex.rxjava3.core.Flowable
+import kotlinx.coroutines.flow.Flow
 import org.schabi.newpipe.database.BasicDAO
 import org.schabi.newpipe.database.history.model.StreamHistoryEntity
 import org.schabi.newpipe.database.history.model.StreamHistoryEntry
@@ -39,8 +40,15 @@ abstract class StreamHistoryDAO : BasicDAO<StreamHistoryEntity> {
 
     // Select the latest entry and watch count for each stream id on history table
     @RewriteQueriesToDropUnusedColumns
-    @Query(
-        """
+    @Query(STATISTICS)
+    abstract fun getStatistics(): Flowable<MutableList<StreamStatisticsEntry>>
+
+    @RewriteQueriesToDropUnusedColumns
+    @Query(STATISTICS)
+    abstract fun observeStatistics(): Flow<List<StreamStatisticsEntry>>
+}
+
+private const val STATISTICS = """
         SELECT * FROM streams
 
         INNER JOIN (
@@ -53,6 +61,3 @@ abstract class StreamHistoryDAO : BasicDAO<StreamHistoryEntity> {
         LEFT JOIN (SELECT stream_id AS stream_id_alias, progress_time FROM stream_state )
         ON uid = stream_id_alias
         """
-    )
-    abstract fun getStatistics(): Flowable<MutableList<StreamStatisticsEntry>>
-}

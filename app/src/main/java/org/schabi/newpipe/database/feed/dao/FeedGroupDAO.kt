@@ -8,14 +8,22 @@ import androidx.room.Transaction
 import androidx.room.Update
 import io.reactivex.rxjava3.core.Flowable
 import io.reactivex.rxjava3.core.Maybe
+import kotlinx.coroutines.flow.Flow
 import org.schabi.newpipe.database.feed.model.FeedGroupEntity
 import org.schabi.newpipe.database.feed.model.FeedGroupSubscriptionEntity
+import org.schabi.newpipe.local.subscription.FeedGroupIcon
 
 @Dao
 abstract class FeedGroupDAO {
 
     @Query("SELECT * FROM feed_group ORDER BY sort_order ASC")
     abstract fun getAll(): Flowable<List<FeedGroupEntity>>
+
+    @Query("SELECT * FROM feed_group ORDER BY sort_order ASC")
+    abstract fun observeAll(): Flow<List<FeedGroupEntity>>
+
+    @Query("SELECT * FROM feed_group_subscription_join")
+    abstract fun observeMemberships(): Flow<List<FeedGroupSubscriptionEntity>>
 
     @Query("SELECT * FROM feed_group WHERE uid = :groupId")
     abstract fun getGroup(groupId: Long): Maybe<FeedGroupEntity>
@@ -29,6 +37,9 @@ abstract class FeedGroupDAO {
 
     @Update(onConflict = OnConflictStrategy.IGNORE)
     abstract fun update(feedGroupEntity: FeedGroupEntity): Int
+
+    @Query("UPDATE feed_group SET name = :name, icon_id = :icon WHERE uid = :groupId")
+    abstract fun updatePresentation(groupId: Long, name: String, icon: FeedGroupIcon): Int
 
     @Query("DELETE FROM feed_group")
     abstract fun deleteAll(): Int

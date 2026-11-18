@@ -9,6 +9,7 @@ import androidx.room.Update
 import io.reactivex.rxjava3.core.Flowable
 import io.reactivex.rxjava3.core.Maybe
 import java.time.OffsetDateTime
+import kotlinx.coroutines.flow.Flow
 import org.schabi.newpipe.database.feed.model.FeedEntity
 import org.schabi.newpipe.database.feed.model.FeedGroupEntity
 import org.schabi.newpipe.database.feed.model.FeedLastUpdatedEntity
@@ -39,68 +40,23 @@ abstract class FeedDAO {
      * @see StreamStateEntity.PLAYBACK_FINISHED_END_MILLISECONDS
      * @see StreamStateEntity.PLAYBACK_SAVE_THRESHOLD_START_MILLISECONDS
      */
-    @Query(
-        """
-        SELECT DISTINCT s.*, sst.progress_time
-        FROM streams s
-
-        LEFT JOIN stream_state sst
-        ON s.uid = sst.stream_id
-        
-        LEFT JOIN stream_history sh
-        ON s.uid = sh.stream_id
-        
-        INNER JOIN feed f
-        ON s.uid = f.stream_id
-
-        LEFT JOIN feed_group_subscription_join fgs
-        ON (
-            :groupId <> ${FeedGroupEntity.GROUP_ALL_ID}
-            AND fgs.subscription_id = f.subscription_id
-        )
-
-        WHERE (
-            :groupId = ${FeedGroupEntity.GROUP_ALL_ID}
-            OR fgs.group_id = :groupId
-        )
-        -- Kick's extractor persists clips in this canonical URL form (service ID 8).
-        -- Filter cached clips before the limit, without affecting channel browsing or history.
-        AND NOT (s.service_id = 8 AND s.url GLOB 'https://kick.com/*/clips/clip_*')
-        AND (
-            :includePlayed
-            OR sh.stream_id IS NULL
-            OR sst.stream_id IS NULL
-            OR sst.progress_time < s.duration * 1000 - ${StreamStateEntity.PLAYBACK_FINISHED_END_MILLISECONDS}
-            OR sst.progress_time < s.duration * 1000 * 3 / 4
-            OR s.stream_type = 'LIVE_STREAM'
-            OR s.stream_type = 'AUDIO_LIVE_STREAM'
-        )
-        AND (
-            :includePartiallyPlayed
-            OR sh.stream_id IS NULL
-            OR sst.stream_id IS NULL
-            OR (sst.progress_time <= ${StreamStateEntity.PLAYBACK_SAVE_THRESHOLD_START_MILLISECONDS}
-            AND sst.progress_time <= s.duration * 1000 / 4)
-            OR (sst.progress_time >= s.duration * 1000 - ${StreamStateEntity.PLAYBACK_FINISHED_END_MILLISECONDS}
-            AND sst.progress_time >= s.duration * 1000 * 3 / 4)
-        )
-        AND (
-            :uploadDateBefore IS NULL
-            OR s.upload_date IS NULL
-            OR s.upload_date < :uploadDateBefore
-        )
-
-        ORDER BY (s.stream_type IN ('LIVE_STREAM', 'AUDIO_LIVE_STREAM')) DESC,
-            s.upload_date IS NULL DESC, s.upload_date DESC, s.uploader ASC
-        LIMIT 500
-        """
-    )
+    @Query(QUERY_GET_STREAMS)
     abstract fun getStreams(
         groupId: Long,
         includePlayed: Boolean,
         includePartiallyPlayed: Boolean,
-        uploadDateBefore: OffsetDateTime?
+        uploadDateBefore: OffsetDateTime?,
+        hideUpcoming: Boolean = false
     ): Maybe<List<StreamWithState>>
+
+    @Query(QUERY_GET_STREAMS)
+    abstract fun observeStreams(
+        groupId: Long,
+        includePlayed: Boolean,
+        includePartiallyPlayed: Boolean,
+        uploadDateBefore: OffsetDateTime?,
+        hideUpcoming: Boolean = false
+    ): Flow<List<StreamWithState>>
 
     /**
      * Remove links to streams that are older than the given date
@@ -123,7 +79,7 @@ abstract class FeedDAO {
               FROM streams s
               INNER JOIN feed f
               ON s.uid = f.stream_id
-        
+
               WHERE s.upload_date < :offsetDateTime
               AND   s.upload_date <> max_upload_date))
         """
@@ -133,7 +89,7 @@ abstract class FeedDAO {
     @Query(
         """
         DELETE FROM feed
-        
+
         WHERE feed.subscription_id = :subscriptionId
 
         AND feed.stream_id IN (
@@ -169,78 +125,151 @@ abstract class FeedDAO {
         }
     }
 
+    @Query(QUERY_OLDEST_SUBSCRIPTION_UPDATE)
+    abstract fun oldestSubscriptionUpdate(groupId: Long): Flowable<List<OffsetDateTime?>>
+
+    @Query(QUERY_OLDEST_SUBSCRIPTION_UPDATE)
+    abstract fun observeOldestSubscriptionUpdate(groupId: Long): Flow<OffsetDateTime?>
+
+    @Query(QUERY_OLDEST_SUBSCRIPTION_UPDATE_FROM_ALL)
+    abstract fun oldestSubscriptionUpdateFromAll(): Flowable<List<OffsetDateTime?>>
+
+    @Query(QUERY_OLDEST_SUBSCRIPTION_UPDATE_FROM_ALL)
+    abstract fun observeOldestSubscriptionUpdateFromAll(): Flow<OffsetDateTime?>
+
+    @Query(QUERY_NOT_LOADED_COUNT)
+    abstract fun notLoadedCount(): Flowable<Long>
+
+    @Query(QUERY_NOT_LOADED_COUNT)
+    abstract fun observeNotLoadedCount(): Flow<Long>
+
+    @Query(QUERY_NOT_LOADED_COUNT_FOR_GROUP)
+    abstract fun notLoadedCountForGroup(groupId: Long): Flowable<Long>
+
+    @Query(QUERY_NOT_LOADED_COUNT_FOR_GROUP)
+    abstract fun observeNotLoadedCountForGroup(groupId: Long): Flow<Long>
+
     @Query(
         """
+        SELECT s.* FROM subscriptions s
+
+        LEFT JOIN feed_last_updated lu
+        ON s.uid = lu.subscription_id
+
+        WHERE lu.last_updated IS NULL OR lu.last_updated < :outdatedThreshold
+        """
+    )
+    abstract suspend fun getAllOutdated(outdatedThreshold: OffsetDateTime): List<SubscriptionEntity>
+
+    @Query(
+        """
+        SELECT s.* FROM subscriptions s
+
+        INNER JOIN feed_group_subscription_join fgs
+        ON s.uid = fgs.subscription_id AND fgs.group_id = :groupId
+
+        LEFT JOIN feed_last_updated lu
+        ON s.uid = lu.subscription_id
+
+        WHERE lu.last_updated IS NULL OR lu.last_updated < :outdatedThreshold
+        """
+    )
+    abstract suspend fun getAllOutdatedForGroup(groupId: Long, outdatedThreshold: OffsetDateTime): List<SubscriptionEntity>
+
+    @Query(
+        """
+        SELECT s.* FROM subscriptions s
+
+        LEFT JOIN feed_last_updated lu
+        ON s.uid = lu.subscription_id
+
+        WHERE
+            (lu.last_updated IS NULL OR lu.last_updated < :outdatedThreshold)
+            AND s.notification_mode = :notificationMode
+        """
+    )
+    abstract suspend fun getOutdatedWithNotificationMode(
+        outdatedThreshold: OffsetDateTime,
+        @NotificationMode notificationMode: Int
+    ): List<SubscriptionEntity>
+    private companion object {
+        const val QUERY_NOT_LOADED_COUNT_FOR_GROUP = """
+        SELECT COUNT(*) FROM subscriptions s
+
+        INNER JOIN feed_group_subscription_join fgs
+        ON s.uid = fgs.subscription_id AND fgs.group_id = :groupId
+
+        LEFT JOIN feed_last_updated lu
+        ON s.uid = lu.subscription_id
+
+        WHERE lu.last_updated IS NULL
+        """
+        const val QUERY_NOT_LOADED_COUNT = "SELECT COUNT(*) FROM feed_last_updated WHERE last_updated IS NULL"
+        const val QUERY_OLDEST_SUBSCRIPTION_UPDATE_FROM_ALL = "SELECT MIN(last_updated) FROM feed_last_updated"
+        const val QUERY_OLDEST_SUBSCRIPTION_UPDATE = """
         SELECT MIN(lu.last_updated) FROM feed_last_updated lu
 
         INNER JOIN feed_group_subscription_join fgs
         ON fgs.subscription_id = lu.subscription_id AND fgs.group_id = :groupId
         """
-    )
-    abstract fun oldestSubscriptionUpdate(groupId: Long): Flowable<List<OffsetDateTime?>>
+        const val QUERY_GET_STREAMS = """
+        SELECT DISTINCT s.*, sst.progress_time
+        FROM streams s
 
-    @Query("SELECT MIN(last_updated) FROM feed_last_updated")
-    abstract fun oldestSubscriptionUpdateFromAll(): Flowable<List<OffsetDateTime?>>
+        LEFT JOIN stream_state sst
+        ON s.uid = sst.stream_id
 
-    @Query("SELECT COUNT(*) FROM feed_last_updated WHERE last_updated IS NULL")
-    abstract fun notLoadedCount(): Flowable<Long>
+        LEFT JOIN stream_history sh
+        ON s.uid = sh.stream_id
 
-    @Query(
+        INNER JOIN feed f
+        ON s.uid = f.stream_id
+
+        LEFT JOIN feed_group_subscription_join fgs
+        ON (
+            :groupId <> ${FeedGroupEntity.GROUP_ALL_ID}
+            AND fgs.subscription_id = f.subscription_id
+        )
+
+        WHERE (
+            :groupId = ${FeedGroupEntity.GROUP_ALL_ID}
+            OR fgs.group_id = :groupId
+        )
+        -- Kick's extractor persists clips in this canonical URL form (service ID 8).
+        -- Filter cached clips before the limit, without affecting channel browsing or history.
+        AND NOT (s.service_id = 8 AND s.url GLOB 'https://kick.com/*/clips/clip_*')
+        AND (
+            :includePlayed
+            OR sh.stream_id IS NULL
+            OR sst.stream_id IS NULL
+            OR sst.progress_time < s.duration * 1000 - ${StreamStateEntity.PLAYBACK_FINISHED_END_MILLISECONDS}
+            OR sst.progress_time < s.duration * 1000 * 3 / 4
+            OR s.stream_type = 'LIVE_STREAM'
+            OR s.stream_type = 'AUDIO_LIVE_STREAM'
+        )
+        AND (
+            :includePartiallyPlayed
+            OR sh.stream_id IS NULL
+            OR sst.stream_id IS NULL
+            OR (sst.progress_time <= ${StreamStateEntity.PLAYBACK_SAVE_THRESHOLD_START_MILLISECONDS}
+            AND sst.progress_time <= s.duration * 1000 / 4)
+            OR (sst.progress_time >= s.duration * 1000 - ${StreamStateEntity.PLAYBACK_FINISHED_END_MILLISECONDS}
+            AND sst.progress_time >= s.duration * 1000 * 3 / 4)
+        )
+        AND (
+            NOT :hideUpcoming
+            OR s.upload_date IS NULL
+            OR s.upload_date < CAST(strftime('%s', 'now') AS INTEGER) * 1000
+        )
+        AND (
+            :uploadDateBefore IS NULL
+            OR s.upload_date IS NULL
+            OR s.upload_date < :uploadDateBefore
+        )
+
+        ORDER BY (s.stream_type IN ('LIVE_STREAM', 'AUDIO_LIVE_STREAM')) DESC,
+            s.upload_date IS NULL DESC, s.upload_date DESC, s.uploader ASC
+        LIMIT 500
         """
-        SELECT COUNT(*) FROM subscriptions s
-        
-        INNER JOIN feed_group_subscription_join fgs
-        ON s.uid = fgs.subscription_id AND fgs.group_id = :groupId
-
-        LEFT JOIN feed_last_updated lu
-        ON s.uid = lu.subscription_id 
-
-        WHERE lu.last_updated IS NULL
-        """
-    )
-    abstract fun notLoadedCountForGroup(groupId: Long): Flowable<Long>
-
-    @Query(
-        """
-        SELECT s.* FROM subscriptions s
-
-        LEFT JOIN feed_last_updated lu
-        ON s.uid = lu.subscription_id 
-
-        WHERE lu.last_updated IS NULL OR lu.last_updated < :outdatedThreshold
-        """
-    )
-    abstract fun getAllOutdated(outdatedThreshold: OffsetDateTime): Flowable<List<SubscriptionEntity>>
-
-    @Query(
-        """
-        SELECT s.* FROM subscriptions s
-
-        INNER JOIN feed_group_subscription_join fgs
-        ON s.uid = fgs.subscription_id AND fgs.group_id = :groupId
-
-        LEFT JOIN feed_last_updated lu
-        ON s.uid = lu.subscription_id
-
-        WHERE lu.last_updated IS NULL OR lu.last_updated < :outdatedThreshold
-        """
-    )
-    abstract fun getAllOutdatedForGroup(groupId: Long, outdatedThreshold: OffsetDateTime): Flowable<List<SubscriptionEntity>>
-
-    @Query(
-        """
-        SELECT s.* FROM subscriptions s
-
-        LEFT JOIN feed_last_updated lu
-        ON s.uid = lu.subscription_id
-
-        WHERE 
-            (lu.last_updated IS NULL OR lu.last_updated < :outdatedThreshold)
-            AND s.notification_mode = :notificationMode
-        """
-    )
-    abstract fun getOutdatedWithNotificationMode(
-        outdatedThreshold: OffsetDateTime,
-        @NotificationMode notificationMode: Int
-    ): Flowable<List<SubscriptionEntity>>
+    }
 }

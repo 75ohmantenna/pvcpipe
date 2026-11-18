@@ -10,6 +10,7 @@ import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.Transaction
 import io.reactivex.rxjava3.core.Flowable
+import kotlinx.coroutines.flow.Flow
 import org.schabi.newpipe.database.BasicDAO
 import org.schabi.newpipe.database.playlist.model.PlaylistRemoteEntity
 
@@ -31,8 +32,14 @@ interface PlaylistRemoteDAO : BasicDAO<PlaylistRemoteEntity> {
     @Query("SELECT * FROM remote_playlists WHERE url = :url AND service_id = :serviceId")
     fun getPlaylist(serviceId: Long, url: String?): Flowable<MutableList<PlaylistRemoteEntity>>
 
-    @get:Query("SELECT * FROM remote_playlists ORDER BY display_index")
+    @get:Query(ORDERED_REMOTE_PLAYLISTS)
     val playlists: Flowable<MutableList<PlaylistRemoteEntity>>
+
+    @Query(ORDERED_REMOTE_PLAYLISTS)
+    fun observePlaylists(): Flow<List<PlaylistRemoteEntity>>
+
+    @Query(ORDERED_REMOTE_PLAYLISTS)
+    fun getPlaylistsSync(): List<PlaylistRemoteEntity>
 
     @Query("SELECT uid FROM remote_playlists WHERE url = :url AND service_id = :serviceId")
     fun getPlaylistIdInternal(serviceId: Long, url: String?): Long?
@@ -74,3 +81,5 @@ interface PlaylistRemoteDAO : BasicDAO<PlaylistRemoteEntity> {
     @Query("UPDATE remote_playlists SET display_index = :displayIndex WHERE uid = :playlistId")
     fun updateDisplayIndex(playlistId: Long, displayIndex: Long): Int
 }
+
+private const val ORDERED_REMOTE_PLAYLISTS = "SELECT * FROM remote_playlists ORDER BY display_index"

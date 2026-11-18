@@ -11,6 +11,7 @@ import androidx.room.Query
 import androidx.room.RewriteQueriesToDropUnusedColumns
 import androidx.room.Transaction
 import io.reactivex.rxjava3.core.Flowable
+import kotlinx.coroutines.flow.Flow
 import org.schabi.newpipe.database.BasicDAO
 import org.schabi.newpipe.database.playlist.PlaylistDuplicatesEntry
 import org.schabi.newpipe.database.playlist.PlaylistMetadataEntry
@@ -56,36 +57,17 @@ interface PlaylistStreamDAO : BasicDAO<PlaylistStreamEntity> {
     // get ids of streams of the given playlist then merge with the stream metadata
     @RewriteQueriesToDropUnusedColumns
     @Transaction
-    @Query(
-        """
-        SELECT * FROM streams
-
-        INNER JOIN (SELECT stream_id, join_index FROM playlist_stream_join WHERE playlist_id = :playlistId)
-        ON uid = stream_id
-
-        LEFT JOIN (SELECT stream_id AS stream_id_alias, progress_time FROM stream_state )
-        ON uid = stream_id_alias
-
-        ORDER BY join_index ASC
-        """
-    )
+    @Query(ORDERED_STREAMS)
     fun getOrderedStreamsOf(playlistId: Long): Flowable<MutableList<PlaylistStreamEntry>>
 
     @RewriteQueriesToDropUnusedColumns
     @Transaction
-    @Query(
-        """
-        SELECT * FROM streams
+    @Query(ORDERED_STREAMS)
+    fun observeOrderedStreams(playlistId: Long): Flow<List<PlaylistStreamEntry>>
 
-        INNER JOIN (SELECT stream_id, join_index FROM playlist_stream_join WHERE playlist_id = :playlistId)
-        ON uid = stream_id
-
-        LEFT JOIN (SELECT stream_id AS stream_id_alias, progress_time FROM stream_state )
-        ON uid = stream_id_alias
-
-        ORDER BY join_index ASC
-        """
-    )
+    @RewriteQueriesToDropUnusedColumns
+    @Transaction
+    @Query(ORDERED_STREAMS)
     fun getOrderedStreamsOfSync(playlistId: Long): MutableList<PlaylistStreamEntry>
 
     // If a playlist has no streams, there won’t be any rows in the **playlist_stream_join** table
@@ -94,21 +76,15 @@ interface PlaylistStreamDAO : BasicDAO<PlaylistStreamEntity> {
     // only playlists that contain videos are grouped and displayed. Look at #9642 #13055
 
     @Transaction
-    @Query(
-        """
-        SELECT uid, name, is_thumbnail_permanent, thumbnail_stream_id, display_index,
-        (SELECT thumbnail_url FROM streams WHERE streams.uid = thumbnail_stream_id) AS thumbnail_url,
-
-        COALESCE(COUNT(playlist_id), 0) AS streamCount FROM playlists
-
-        LEFT JOIN playlist_stream_join
-        ON playlists.uid = playlist_id
-
-        GROUP BY uid
-        ORDER BY display_index
-        """
-    )
+    @Query(PLAYLIST_METADATA)
     fun getPlaylistMetadata(): Flowable<MutableList<PlaylistMetadataEntry>>
+
+    @Transaction
+    @Query(PLAYLIST_METADATA)
+    fun observePlaylistMetadata(): Flow<List<PlaylistMetadataEntry>>
+
+    @Query(PLAYLIST_METADATA)
+    fun getPlaylistMetadataSync(): List<PlaylistMetadataEntry>
 
     // If a playlist has no streams, there won’t be any rows in the **playlist_stream_join** table
     // that have a foreign key to that playlist. Thus, the **playlist_id** will not have a
@@ -136,3 +112,28 @@ interface PlaylistStreamDAO : BasicDAO<PlaylistStreamEntity> {
     )
     fun getPlaylistDuplicatesMetadata(streamUrl: String): Flowable<MutableList<PlaylistDuplicatesEntry>>
 }
+
+private const val ORDERED_STREAMS = """
+        SELECT * FROM streams
+
+        INNER JOIN (SELECT stream_id, join_index FROM playlist_stream_join WHERE playlist_id = :playlistId)
+        ON uid = stream_id
+
+        LEFT JOIN (SELECT stream_id AS stream_id_alias, progress_time FROM stream_state )
+        ON uid = stream_id_alias
+
+        ORDER BY join_index ASC
+        """
+
+private const val PLAYLIST_METADATA = """
+        SELECT uid, name, is_thumbnail_permanent, thumbnail_stream_id, display_index,
+        (SELECT thumbnail_url FROM streams WHERE streams.uid = thumbnail_stream_id) AS thumbnail_url,
+
+        COALESCE(COUNT(playlist_id), 0) AS streamCount FROM playlists
+
+        LEFT JOIN playlist_stream_join
+        ON playlists.uid = playlist_id
+
+        GROUP BY uid
+        ORDER BY display_index
+        """

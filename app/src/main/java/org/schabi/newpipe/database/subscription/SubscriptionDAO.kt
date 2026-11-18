@@ -9,6 +9,7 @@ import androidx.room.RewriteQueriesToDropUnusedColumns
 import androidx.room.Transaction
 import io.reactivex.rxjava3.core.Flowable
 import io.reactivex.rxjava3.core.Maybe
+import kotlinx.coroutines.flow.Flow
 import org.schabi.newpipe.database.BasicDAO
 
 @Dao
@@ -21,6 +22,9 @@ abstract class SubscriptionDAO : BasicDAO<SubscriptionEntity> {
 
     @Query("SELECT * FROM subscriptions ORDER BY name COLLATE NOCASE ASC")
     abstract override fun getAll(): Flowable<List<SubscriptionEntity>>
+
+    @Query("SELECT * FROM subscriptions ORDER BY name COLLATE NOCASE ASC, uid ASC")
+    abstract fun observeAll(): Flow<List<SubscriptionEntity>>
 
     @Query(
         """
@@ -77,6 +81,9 @@ abstract class SubscriptionDAO : BasicDAO<SubscriptionEntity> {
 
     @Query("SELECT * FROM subscriptions WHERE uid = :subscriptionId")
     abstract fun getSubscription(subscriptionId: Long): SubscriptionEntity
+
+    @Query("SELECT EXISTS(SELECT 1 FROM subscriptions WHERE uid = :uid AND service_id = :serviceId AND url IS :url)")
+    abstract fun exists(uid: Long, serviceId: Int, url: String?): Boolean
 
     @Query("DELETE FROM subscriptions")
     abstract override fun deleteAll(): Int
