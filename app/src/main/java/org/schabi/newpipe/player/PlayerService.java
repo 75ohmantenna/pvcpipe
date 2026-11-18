@@ -25,12 +25,12 @@ import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.os.BadParcelableException;
 import android.os.Binder;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.Process;
+import android.service.media.MediaBrowserService;
 import android.util.Log;
 import android.view.KeyEvent;
 
@@ -43,6 +43,7 @@ import androidx.media3.session.CommandButton;
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession;
 import androidx.media3.session.MediaLibraryService;
 import androidx.media3.session.MediaSession;
+import androidx.media3.session.MediaSessionService;
 import androidx.media3.session.SessionCommand;
 import androidx.media3.session.SessionCommands;
 import androidx.media3.session.SessionError;
@@ -55,7 +56,6 @@ import com.google.common.util.concurrent.SettableFuture;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.ktx.BundleKt;
 import org.schabi.newpipe.player.mediabrowser.MediaBrowserImpl;
-import org.schabi.newpipe.player.mediabrowser.LegacyBrowserBridge;
 import org.schabi.newpipe.player.mediabrowser.MediaBrowserPlaybackPreparer;
 import org.schabi.newpipe.player.mediabrowser.SessionLibraryCallback;
 import org.schabi.newpipe.player.mediasession.PvcSessionPlayer;
@@ -108,7 +108,6 @@ public final class PlayerService extends MediaLibraryService {
     private List<CommandButton> customButtons = List.of();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private static final String BROWSER_REQUEST = "browser_request";
-    @Nullable private LegacyBrowserBridge legacyBrowser;
     @Nullable private String browserRequest;
     @Nullable private SettableFuture<Void> browserPreparation;
     @Nullable private Disposable browserResolution;
@@ -139,9 +138,6 @@ public final class PlayerService extends MediaLibraryService {
         mediaBrowserImpl = new MediaBrowserImpl(this, parent -> mainHandler.post(() -> {
             if (libraryCallback != null) {
                 libraryCallback.notifyChildrenChanged(mediaSession, parent);
-                if (legacyBrowser != null) {
-                    legacyBrowser.notifyCatalogChanged(parent);
-                }
             }
         }));
         sessionPlayer = new PvcSessionPlayer(Looper.getMainLooper(), this::prepareBrowserMediaId);
@@ -150,11 +146,6 @@ public final class PlayerService extends MediaLibraryService {
         mediaSession = new MediaLibrarySession.Builder(this, sessionPlayer, libraryCallback)
                 .build();
         addSession(mediaSession);
-        if (Build.VERSION.SDK_INT < 28) {
-            legacyBrowser = new LegacyBrowserBridge(this, mediaBrowserImpl,
-                    mediaSession.getPlatformToken());
-            legacyBrowser.onCreate();
-        }
         notificationProvider = new NotificationUtil(this);
         setMediaNotificationProvider(notificationProvider);
     }
@@ -306,9 +297,6 @@ public final class PlayerService extends MediaLibraryService {
         cleanup();
         cancelBrowserPreparation();
         libraryCallback.dispose();
-        if (legacyBrowser != null) {
-            legacyBrowser.onDestroy();
-        }
         sessionPlayer.release();
 
         mediaSession.release();
@@ -376,14 +364,10 @@ public final class PlayerService extends MediaLibraryService {
             // after unbind() has been called: https://stackoverflow.com/a/8794930 .
             return mBinder;
 
-        } else if (legacyBrowser != null
-                && "android.media.browse.MediaBrowserService".equals(intent.getAction())) {
-            return legacyBrowser.bindBrowser(intent);
-        } else if ("android.media.browse.MediaBrowserService".equals(intent.getAction())
+        } else if (MediaBrowserService.SERVICE_INTERFACE.equals(intent.getAction())
                 || MediaLibraryService.SERVICE_INTERFACE.equals(intent.getAction())
-                || "androidx.media3.session.MediaSessionService".equals(intent.getAction())) {
-            // MediaBrowserService also uses its own binder, so for actions related to the media
-            // browser service, pass the onBind to the superclass.
+                || MediaSessionService.SERVICE_INTERFACE.equals(intent.getAction())) {
+            // Media3 routes native and compat browsers to the shared library session.
             return super.onBind(intent);
 
         } else {

@@ -102,13 +102,12 @@ preparation is asynchronous, canceled by replacement or shutdown, and checked
 again when its authenticated service-start intent arrives. Arbitrary URI/search
 playback and automatic post-reboot playback resumption remain unsupported.
 
-On API 26/27, `LegacyBrowserBridge` serves native and compat browser transport
-through the same catalog and `PackageValidator`, using the existing Media3
-platform session token. This bypasses the upstream library bridge's loss of
-native caller identity. Its compatibility types come from the pinned Media3
-session artifact. Modern browsers retain `SessionLibraryCallback`; legacy
-subscriptions get their initial children from the compat service without an
-extra children-changed notification.
+Native Android and compat browsers bind through Media3's browser service.
+The supported Android versions supply framework caller identity for native
+browser requests. Native, compat and Media3 clients share the catalog and
+session. The compat service delivers the initial children for legacy
+subscriptions, while `SessionLibraryCallback` delivers the initial
+children-changed notification for Media3 subscriptions.
 
 A stale authenticated browser start still satisfies Android's foreground-start
 deadline when needed, then restores the prior notification policy. It neither

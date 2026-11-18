@@ -19,5 +19,9 @@
             android:name="org.schabi.newpipe.error.ReportingGrantReceiverActivity"
             android:exported="true"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <activity
+            android:name="org.schabi.newpipe.player.mediasession.NativeBrowserCallerActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
     </application>
 </manifest>

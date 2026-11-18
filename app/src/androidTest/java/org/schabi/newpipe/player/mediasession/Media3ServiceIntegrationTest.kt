@@ -109,51 +109,6 @@ class Media3ServiceIntegrationTest {
     }
 
     @Test
-    fun frameworkLegacyBrowserRetainsRootAndBrowsableChildren() {
-        val ready = CountDownLatch(1)
-        val loaded = CountDownLatch(1)
-        val children = AtomicReference<List<android.media.browse.MediaBrowser.MediaItem>>()
-        lateinit var legacy: android.media.browse.MediaBrowser
-        onMain {
-            legacy = android.media.browse.MediaBrowser(
-                context,
-                ComponentName(context, PlayerService::class.java),
-                object : android.media.browse.MediaBrowser.ConnectionCallback() {
-                    override fun onConnected() {
-                        ready.countDown()
-                    }
-                },
-                null
-            )
-            legacy.connect()
-        }
-        try {
-            assertTrue("Legacy browser connects", ready.await(20, TimeUnit.SECONDS))
-            onMain {
-                assertEquals("//${BuildConfig.APPLICATION_ID}", legacy.root)
-                assertTrue(legacy.extras!!.getBoolean("android.media.browse.SEARCH_SUPPORTED"))
-                legacy.subscribe(
-                    legacy.root,
-                    object : android.media.browse.MediaBrowser.SubscriptionCallback() {
-                        override fun onChildrenLoaded(
-                            parentId: String,
-                            items: MutableList<android.media.browse.MediaBrowser.MediaItem>
-                        ) {
-                            children.set(items)
-                            loaded.countDown()
-                        }
-                    }
-                )
-            }
-            assertTrue("Legacy children load", loaded.await(20, TimeUnit.SECONDS))
-            assertEquals(2, children.get().size)
-            assertTrue(children.get().all { it.isBrowsable && !it.isPlayable })
-        } finally {
-            onMain { legacy.disconnect() }
-        }
-    }
-
-    @Test
     @android.annotation.SuppressLint("RestrictedApi")
     fun compatLegacyBrowserRetainsRootAndBrowsableChildren() {
         val ready = CountDownLatch(1)
@@ -201,26 +156,6 @@ class Media3ServiceIntegrationTest {
             assertTrue(children.get().all { it.isBrowsable && !it.isPlayable })
         } finally {
             onMain { legacy.disconnect() }
-        }
-    }
-
-    @Test
-    @androidx.test.filters.SdkSuppress(maxSdkVersion = 27)
-    fun legacyBridgeRetainsCallerAndRootValidation() {
-        onMain {
-            val bridge = PlayerService::class.java.getDeclaredField("legacyBrowser")
-                .apply { isAccessible = true }.get(service) as org.schabi.newpipe.player.mediabrowser.LegacyBrowserBridge
-            val uid = android.os.Process.myUid()
-            assertTrue(bridge.onGetRoot(context.packageName, uid, null) != null)
-            assertNull(bridge.onGetRoot(context.packageName, uid + 1, null))
-            assertNull(bridge.onGetRoot(null, uid, null))
-            assertNull(
-                bridge.onGetRoot(
-                    context.packageName,
-                    uid,
-                    android.os.Bundle().apply { putBoolean(android.service.media.MediaBrowserService.BrowserRoot.EXTRA_RECENT, true) }
-                )
-            )
         }
     }
 
