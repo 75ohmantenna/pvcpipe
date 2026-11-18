@@ -174,18 +174,52 @@ class Device:
         return result.strip()
 
     def launch(self, package):
+        previous = self.shell("pidof", package, check=False).stdout.strip()
         self.shell("am", "force-stop", package)
+        require(not self.shell("pidof", package, check=False).stdout.strip(),
+                f"{package} still running after force-stop")
         component = package + ACTIVITY
+        not_before = float(self.shell("date", "+%s").stdout)
         result = self.shell("am", "start", "-W", "-n", component, timeout=110).stdout.decode()
-        require("Status: ok" in result, result)
-        deadline = time.monotonic() + 45
+        return self.await_launch(package, result, not_before, previous.decode())
+
+    def await_launch(self, package, result, not_before, previous=""):
+        component = package + ACTIVITY
+        status = re.search(r"^Status: (ok|timeout)$", result, re.MULTILINE)
+        require(status, result)
+        deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
-            resumed = self.shell("dumpsys", "activity", "activities").stdout.decode().splitlines()
+            activities = self.shell("dumpsys", "activity", "activities").stdout.decode().splitlines()
+            resumed = next((line for line in activities
+                            if "ResumedActivity" in line and component in line), None)
             process = self.shell("pidof", package, check=False).stdout.decode().strip()
-            if process and any("ResumedActivity" in line and component in line for line in resumed):
-                return {"activity": component, "pid": process, "start_output": result.strip()}
+            if process.isdigit() and process != previous and resumed:
+                # A loaded emulator can draw after ActivityManager's start -W deadline.
+                record = re.search(r"ActivityRecord\{(\w+)", resumed)
+                if record:
+                    evidence = self.launch_events(package, component, record[1], process, not_before)
+                    if evidence:
+                        return {"activity": component, "pid": process,
+                                "start_output": result.strip(), **evidence}
             time.sleep(1)
         raise RuntimeError(f"{component} never resumed in a running process: {result}")
+
+    def launch_events(self, package, component, record, process, not_before):
+        events = self.adb("logcat", "-b", "events", "-d", "-v", "epoch",
+                          "-s", "am_proc_start:I", "wm_activity_launch_time:I").stdout.decode()
+        # API 34 dumps the ActivityRecord identity in hex. EventLog uses decimal.
+        event_record = str(int(record, 16)) if self.api == 34 else record
+        header = r"^\s*(\d+\.\d+)\s+\d+\s+\d+\s+I "
+        started = re.findall(header + r"am_proc_start\s*:\s*\[\d+," + process
+                             + r",\d+," + re.escape(package) + r",[^,]+,\{"
+                             + re.escape(component) + r"\}\]", events, re.MULTILINE)
+        drawn = re.findall(header + r"wm_activity_launch_time\s*:\s*\[\d+,"
+                           + re.escape(event_record) + "," + re.escape(component) + r",(\d+)\]",
+                           events, re.MULTILINE)
+        if started and drawn and not_before <= float(started[-1]) <= float(drawn[-1][0]):
+            return {"launch_not_before_epoch": not_before, "process_started_epoch": float(started[-1]),
+                    "first_draw_epoch": float(drawn[-1][0]), "first_draw_ms": int(drawn[-1][1])}
+        return None
 
     def copy_database(self, package, name, destination):
         remote = f"databases/{name}"
