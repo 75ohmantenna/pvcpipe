@@ -102,7 +102,7 @@ defaults from `gradle.properties`, with user-home properties taking precedence.
 | --- | --- |
 | `:buildSrc:test`, `:ciStaticChecks` | Version-code regressions, app Java and Kotlin style, feature-module ktlint, app catalog ordering, and extractor main-source Checkstyle within its configured exclusions. |
 | `:ciJvmTests` | Domain, data and UI module tests, `:app:testDebugUnitTest` including the frozen restore and download fixtures, `:pvcpipe-extractor:extractor:forkCiTest` using recorded mocks, and the included build's `:timeago-generator:build` compiling its Java sources and assembling its JAR. The `timeago-parser` sources are compiled as part of `:extractor`. |
-| `:ciScreenshots` | Roborazzi compares the app and UI module screenshots against their reviewed baselines. |
+| `:ciScreenshots` | Make runs the app and UI modules’ `*ScreenshotTest` classes in Roborazzi verification mode. Each capture must match its reviewed baseline, and the aggregate checks that every baseline has a capture. |
 | `:ciLint` | Debug Android lint for the app, data, design, and UI modules. |
 | `:ciAssembleDebug` | `:app:assembleDebug` for the debug APK. |
 | `:ciAssembleRelease` | `:app:assembleRelease` for the shrunk release APK. |

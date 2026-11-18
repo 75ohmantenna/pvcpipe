@@ -10,7 +10,8 @@ ci ci-bootstrap:
 	python3 tools/sanitize_recorded_mocks.py pvcpipe-extractor/extractor/src/test/resources/mocks
 	$(CI_GRADLE) :buildSrc:test :ciStaticChecks
 	$(CI_GRADLE) :ciJvmTests
-	$(CI_GRADLE) :ciScreenshots
+	$(CI_GRADLE) :app:verifyRoborazziDebug --tests '*ScreenshotTest' \
+		:ui:verifyRoborazziDebug --tests '*ScreenshotTest' :ciScreenshots
 	$(CI_GRADLE) :ciLint
 	$(CI_GRADLE) :ciAssembleDebug
 	$(CI_GRADLE) :ciAssembleRelease

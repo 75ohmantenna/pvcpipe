@@ -85,8 +85,36 @@ tasks.register("ciAssembleRelease") {
     dependsOn(":app:assembleRelease")
 }
 
-tasks.register("ciScreenshots") {
+val screenshotProjects = listOf(project(":app"), project(":ui"))
+val screenshotReports = screenshotProjects.map {
+    it.layout.buildDirectory.file("test-results/roborazzi/debug/results-summary.json")
+}
+val screenshotValidator = layout.projectDirectory.file("tools/verify_screenshot_inventory.py")
+
+configure(screenshotProjects) {
+    tasks.matching {
+        it.name.startsWith("restoreOutputDirRoborazzi") || it.name.startsWith("finalizeTestRoborazzi")
+    }.configureEach {
+        // Goldens live in source control and must never be restored from build outputs.
+        enabled = false
+    }
+    val screenshotProjectPath = layout.projectDirectory.asFile.absolutePath
+    tasks.withType<Test>().configureEach {
+        // Roborazzi 1.79.0 serializes absolute golden paths in its report.
+        inputs.property("roborazziProjectPath", screenshotProjectPath)
+    }
+}
+
+tasks.register<Exec>("ciScreenshots") {
     group = "verification"
-    description = "Compares host screenshot tests against checked-in goldens."
-    dependsOn(":app:verifyRoborazziDebug", ":ui:verifyRoborazziDebug")
+    description = "Compares host screenshots and checks the complete golden inventory."
+    dependsOn(screenshotProjects.map { "${it.path}:verifyRoborazziDebug" })
+    inputs.file(screenshotValidator)
+    inputs.files(screenshotReports)
+    val goldenDirectories = screenshotProjects.map { it.layout.projectDirectory.dir("src/test/screenshots") }
+    inputs.files(goldenDirectories)
+    commandLine("python3", screenshotValidator.asFile)
+    args(goldenDirectories.zip(screenshotReports).flatMap { (goldens, report) ->
+        listOf(goldens.asFile, report.get().asFile)
+    })
 }
