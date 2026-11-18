@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="library_compose" type="id" />
+    <string name="library_local_playlist">Local playlist</string>
+    <string name="library_back_to_playlists">Back to playlists</string>
+    <string name="library_select_playlist">Select a local playlist</string>
+    <string name="library_filter">Filter this list</string>
+    <string name="library_clear_filter">Clear filter</string>
+    <string name="library_no_matches">No matches</string>
+    <string name="library_empty_playlist">This playlist is empty</string>
+    <string name="library_empty_history">No watch history yet</string>
+    <string name="library_edit_failed">Could not apply the change. Try again.</string>
+    <string name="library_playlist_unavailable">This playlist is no longer available</string>
+    <string name="library_move_up">Move up</string>
+    <string name="library_move_down">Move down</string>
+    <string name="library_stream_actions">Stream actions</string>
+    <string name="library_enqueue_video">Enqueue all in video player</string>
+    <string name="library_enqueue_audio">Enqueue all in background</string>
+    <string name="library_enqueue_popup">Enqueue all in popup</string>
+    <string name="library_unbookmark_prompt">Remove this playlist from your bookmarks?</string>
+    <string name="library_history_sort_key" translatable="false">library_history_most_played</string>
+    <string name="library_clear_history">Clear watch history</string>
+    <plurals name="library_watch_count">
+        <item quantity="one">%d play</item>
+        <item quantity="other">%d plays</item>
+    </plurals>
+</resources>

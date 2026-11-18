@@ -73,7 +73,6 @@ import org.schabi.newpipe.settings.SettingsPreferences
 import org.schabi.newpipe.settings.tabs.Tab
 import org.schabi.newpipe.settings.tabs.TabsJsonHelper
 import org.schabi.newpipe.testUtil.RoomTestExecutors
-import org.schabi.newpipe.util.NavigationHelper
 import org.schabi.newpipe.util.debounce.DebounceSaver
 import org.schabi.newpipe.util.image.ImageStrategy
 import org.schabi.newpipe.util.image.PreferredImageQuality
@@ -175,7 +174,10 @@ class BookmarkEmulatorTest {
             val manager = activity!!.supportFragmentManager
             manager.executePendingTransactions()
             manager.registerFragmentLifecycleCallbacks(lifecycle, true)
-            NavigationHelper.openBookmarksFragment(manager)
+            manager.beginTransaction()
+                .replace(R.id.fragment_holder, BookmarkFragment())
+                .addToBackStack(null)
+                .commit()
             manager.executePendingTransactions()
             assertSame(fragment, manager.findFragmentById(R.id.fragment_holder))
         }
@@ -315,7 +317,10 @@ class BookmarkEmulatorTest {
         }
         onMain {
             val manager = activity!!.supportFragmentManager
-            NavigationHelper.openBookmarksFragment(manager)
+            manager.beginTransaction()
+                .replace(R.id.fragment_holder, BookmarkFragment())
+                .addToBackStack(null)
+                .commit()
             manager.executePendingTransactions()
             fragment = manager.findFragmentById(R.id.fragment_holder) as BookmarkFragment
         }
