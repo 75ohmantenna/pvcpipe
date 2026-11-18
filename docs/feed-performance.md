@@ -1,6 +1,6 @@
 # Cached feed performance
 
-This Phase 1 benchmark exercises a process-cold launch into the cached
+This benchmark established in Phase 1 exercises a process-cold launch into the cached
 subscription feed and a single 850 ms upward swipe through its list. It uses the
 shipping activity, Room query and feed renderer from an isolated debug build.
 The benchmark seed derives from the [synthetic 0.2.8 backup](../app/src/test/resources/legacy/0.2.8/README.md).
@@ -39,6 +39,14 @@ and preferences. It grants notification permission to keep the prompt out of
 the launch path. The output directory must be new. Record any local app changes
 alongside the SHA if the APK came from a dirty worktree.
 
+Use the default `--renderer views` for the 0.2.8 baseline and `--renderer compose`
+for the migrated feed. Compose mode clears the isolated `phase1perf` app's data
+once on the verified disposable, offline AVD before writing the same database
+and preferences fixture. This ensures the first warmup imports the seeded legacy
+settings even when repeating the run. The Compose list exports the accessibility
+resource ID `pvcpipe_feed_list` so the dump can confirm that the selected renderer
+shows the fixture rows. Use a separate output directory for each run.
+
 ## Read the results
 
 The default is two excluded warmups followed by 20 samples. Each iteration
@@ -57,6 +65,8 @@ no valid frames or may have filled the 120-frame ring. The summary pools
 measured frame records and reports nearest-rank p50, p90, p95 and p99 for both
 timing distributions, along with range, sample counts and frames per swipe.
 The raw records and per-iteration values remain available to inspect variation.
+Check the list bounds and row advance alongside the timing distributions when
+row height or viewport size differs between renderers.
 
 Separate startup and scroll Perfetto traces capture CPU scheduling and the
 system FrameTimeline. Open the traces locally and inspect the PVCPipe process

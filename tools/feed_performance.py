@@ -22,6 +22,7 @@ PACKAGE = "org.seventyfiveohmantenna.pvcpipe.verification.phase1perf.debug"
 COMPONENT = PACKAGE + "/org.schabi.newpipe.MainActivity"
 DATABASE = "databases/newpipe.db"
 PREFS = f"shared_prefs/{PACKAGE}_preferences.xml"
+FEED_RESOURCE_IDS = {"views": PACKAGE + ":id/items_list", "compose": "pvcpipe_feed_list"}
 ARCHIVE = (Path(__file__).resolve().parents[1] /
            "app/src/test/resources/legacy/0.2.8/backup.zip")
 ROW_COUNT = 300
@@ -131,6 +132,32 @@ def render_frames(raw):
     return list(frames.values())
 
 
+def feed_viewport(root, renderer, label):
+    scrollables = [node for node in root.iter("node")
+                   if node.get("package") == PACKAGE
+                   and node.get("resource-id") == FEED_RESOURCE_IDS[renderer]
+                   and node.get("scrollable") == "true"]
+    if not scrollables:
+        return None
+    require(len(scrollables) == 1, f"{label}: multiple matching feed lists")
+    feed = scrollables[0]
+    bounds = tuple(map(int, re.findall(r"-?\d+", feed.get("bounds", ""))))
+    require(len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1],
+            f"{label}: invalid list bounds")
+
+    rows = []
+    for node in feed.iter("node"):
+        title = re.fullmatch(TITLE_PREFIX + r"(\d{3})", node.get("text", ""))
+        if title:
+            rows.append(int(title.group(1)))
+    if not rows:
+        return None
+    require(1 <= rows[0] <= rows[-1] <= ROW_COUNT
+            and rows == list(range(rows[0], rows[-1] + 1)),
+            f"{label}: unexpected visible fixture rows {rows}")
+    return rows[0], bounds
+
+
 class Benchmark:
     def __init__(self, args):
         self.args = args
@@ -198,6 +225,10 @@ class Benchmark:
 </map>
 """
         self.force_stop()
+        if self.args.renderer == "compose":
+            # Reimport the same legacy settings seed even after previous Compose runs.
+            cleared = self.shell("pm", "clear", PACKAGE)
+            require(cleared.strip() == b"Success", "Could not reset the isolated benchmark app")
         # Only this isolated package is touched. Remove its stale journals before installing the seed.
         self.shell("run-as", PACKAGE, "mkdir", "-p", "databases", "shared_prefs")
         self.shell("run-as", PACKAGE, "rm", "-f", DATABASE + "-wal", DATABASE + "-shm",
@@ -237,23 +268,10 @@ class Benchmark:
             self.save(f"{label}.xml", xml)
             root = ET.fromstring(xml)
             require(root.get("rotation") == "0", f"{label}: run with the AVD in portrait")
-            recycler = next((node for node in root.iter("node")
-                             if node.get("resource-id") == PACKAGE + ":id/items_list"
-                             and node.get("scrollable") == "true"), None)
-            if recycler is None:
-                continue
-            numbers = []
-            for node in recycler.iter("node"):
-                title = re.fullmatch(TITLE_PREFIX + r"(\d{3})", node.get("text", ""))
-                if title:
-                    numbers.append(int(title.group(1)))
-            if not numbers:
-                continue
-            bounds = tuple(map(int, re.findall(r"\d+", recycler.get("bounds", ""))))
-            require(len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1],
-                    f"{label}: invalid list bounds")
-            return min(numbers), bounds
-        raise RuntimeError(f"{label}: no populated feed in three hierarchy dumps")
+            viewport = feed_viewport(root, self.args.renderer, label)
+            if viewport is not None:
+                return viewport
+        raise RuntimeError(f"{label}: no populated {self.args.renderer} feed in three hierarchy dumps")
 
     def top_of_feed(self, label):
         first, bounds = self.feed_ui(f"{label}-before")
@@ -300,6 +318,7 @@ class Benchmark:
         self.save_json("rig.json", {"serial": self.args.serial, "avd": self.args.avd_name,
                                    "rig": self.args.rig, "apk_sha256": apk_hash,
                                    "build_sha": self.args.build_sha, "variant": "debug",
+                                   "renderer": self.args.renderer,
                                    "seed_archive_sha256": digest(ARCHIVE.read_bytes()),
                                    "requested_samples": self.args.samples, "warmups": WARMUPS})
         for name, command in {
@@ -370,6 +389,8 @@ def main():
     parser.add_argument("--rig", required=True, help="Host and AVD hardware/configuration")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--samples", default=20, type=int, help="Use fewer only for smoke checks")
+    parser.add_argument("--renderer", choices=FEED_RESOURCE_IDS, default="views",
+                        help="Require the selected renderer in the UI. Compose resets isolated app data.")
     args = parser.parse_args()
     if args.samples < 1 or not re.fullmatch(r"[0-9a-f]{40}", args.build_sha):
         parser.error("Provide a positive sample count and a full build commit SHA")
