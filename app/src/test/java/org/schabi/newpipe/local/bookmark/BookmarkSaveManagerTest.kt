@@ -171,6 +171,19 @@ class BookmarkSaveManagerTest {
     }
 
     @Test
+    fun `move across local and remote positions preserves a newly bookmarked playlist`() {
+        val requested = writer.move(remote(), local()).test()
+        database.playlistDAO().insert(PlaylistEntity(3, "added while editing", false, -1, -1))
+        scheduler.triggerActions()
+
+        requested.assertComplete().assertNoErrors()
+        assertEquals(0L, localRow(3)!!.displayIndex)
+        assertEquals(1L, remoteRow()!!.displayIndex)
+        assertEquals(2L, localRow(1)!!.displayIndex)
+        assertEquals(3L, localRow(2)!!.displayIndex)
+    }
+
+    @Test
     fun `local failure rolls back earlier remote order update and deletion`() {
         database.openHelper.writableDatabase.execSQL(
             "CREATE TRIGGER fail_local BEFORE UPDATE OF display_index ON playlists " +

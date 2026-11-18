@@ -89,6 +89,42 @@ open class LocalPlaylistManager internal constructor(
         }.subscribeOn(writes).cache()
     }
 
+    /** Apply an edit to the exact positions that were shown, keeping concurrent appends. */
+    fun editOccurrence(
+        playlistId: Long,
+        expected: List<PlaylistStreamEntry>,
+        position: Int,
+        destination: Int?
+    ): Completable {
+        val occurrences = expected.map { it.joinIndex to it.streamId }
+        require(position in occurrences.indices)
+        require(destination == null || destination in occurrences.indices)
+        return Completable.fromRunnable {
+            database.runInTransaction {
+                requirePlaylist(playlistId)
+                val current = playlistStreamTable.getOrderedStreamsOfSync(playlistId)
+                check(current.take(occurrences.size).map { it.joinIndex to it.streamId } == occurrences) {
+                    "Playlist changed before the edit was applied"
+                }
+                val ids = current.mapTo(ArrayList(current.size)) { it.streamId }
+                val stream = ids.removeAt(position)
+                if (destination != null) ids.add(destination, stream)
+                replaceContents(playlistId, ids)
+                refreshAutomaticThumbnailSync(playlistId)
+            }
+        }.subscribeOn(writes).cache()
+    }
+
+    fun useAutomaticThumbnail(playlistId: Long): Completable = Completable.fromRunnable {
+        database.runInTransaction {
+            val playlist = playlistTable.getPlaylistSync(playlistId) ?: return@runInTransaction
+            playlist.isThumbnailPermanent = false
+            playlist.thumbnailStreamId = playlistStreamTable.getOrderedStreamsOfSync(playlistId)
+                .firstOrNull()?.streamId ?: PlaylistEntity.DEFAULT_THUMBNAIL_ID
+            playlistTable.update(playlist)
+        }
+    }.subscribeOn(writes).cache()
+
     private fun requirePlaylist(playlistId: Long) {
         if (playlistTable.getPlaylistSync(playlistId) == null) {
             throw IllegalArgumentException("Playlist does not exist: $playlistId")

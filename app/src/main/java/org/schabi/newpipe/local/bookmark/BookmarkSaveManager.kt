@@ -22,6 +22,34 @@ open class BookmarkSaveManager internal constructor(
 
     private data class Key(val id: Long, val type: LocalItemType)
 
+    fun move(item: PlaylistLocalItem, target: PlaylistLocalItem): Completable {
+        val sourceKey = Key(item.uid, item.localItemType)
+        val targetKey = Key(target.uid, target.localItemType)
+        return Completable.fromRunnable {
+            database.runInTransaction {
+                val order = MergedPlaylistManager.merge(
+                    database.playlistStreamDAO().getPlaylistMetadataSync(),
+                    database.playlistRemoteDAO().getPlaylistsSync()
+                ).map { Key(it.uid, it.localItemType) }.toMutableList()
+                val from = order.indexOf(sourceKey)
+                val to = order.indexOf(targetKey)
+                check(from >= 0 && to >= 0) { "Bookmark was removed before the edit was applied" }
+                order.add(to, order.removeAt(from))
+                updateOrder(order)
+            }
+        }.subscribeOn(writes).cache()
+    }
+
+    private fun updateOrder(order: List<Key>) {
+        order.forEachIndexed { index, item ->
+            if (item.type == LocalItemType.PLAYLIST_LOCAL_ITEM) {
+                database.playlistDAO().updateDisplayIndex(item.id, index.toLong())
+            } else {
+                database.playlistRemoteDAO().updateDisplayIndex(item.id, index.toLong())
+            }
+        }
+    }
+
     @JvmSuppressWildcards
     open fun save(items: List<PlaylistLocalItem>, deleted: List<Pair<Long, LocalItemType>>): Completable {
         val order = items.map { Key(it.uid, it.localItemType) }
@@ -42,13 +70,7 @@ open class BookmarkSaveManager internal constructor(
                 }
                 // Update only order: stale UI metadata must not overwrite a rename/thumbnail,
                 // and an item deleted by an earlier request must not be recreated by upsert.
-                order.forEachIndexed { index, item ->
-                    if (item.type == LocalItemType.PLAYLIST_LOCAL_ITEM) {
-                        database.playlistDAO().updateDisplayIndex(item.id, index.toLong())
-                    } else {
-                        database.playlistRemoteDAO().updateDisplayIndex(item.id, index.toLong())
-                    }
-                }
+                updateOrder(order)
             }
         }.subscribeOn(writes).cache()
     }
