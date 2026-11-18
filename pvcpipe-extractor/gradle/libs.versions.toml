@@ -4,7 +4,7 @@
 #
 
 [versions]
-checkstyle = "14.3.0"
+checkstyle = "14.4.0"
 evermind-hlsdownloader = "1.0.0"
 gson = "2.14.0"
 jsr305 = "3.0.2"
