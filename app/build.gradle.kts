@@ -169,6 +169,7 @@ configure<ApplicationExtension> {
     }
 
     packaging {
+            assets.directories += "$projectDir/src/test/resources/legacy"
         jniLibs {
             // PvcFromHlsRemuxer executes libffmpeg.so from nativeLibraryDir rather than a
             // writable app-data directory. Legacy packaging requests an extracted library;
