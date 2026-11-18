@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
 import org.schabi.newpipe.R
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class)
+@Config(application = Application::class, sdk = [34])
 class SettingsPreferencesTest {
     private val context = ApplicationProvider.getApplicationContext<Application>()
     private val legacy = PreferenceManager.getDefaultSharedPreferences(context)
