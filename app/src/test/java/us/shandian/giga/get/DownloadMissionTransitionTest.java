@@ -13,7 +13,6 @@ import org.schabi.newpipe.streams.io.StoredFileHelper;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.ObjectInputStream;
@@ -25,6 +24,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -519,19 +519,30 @@ public class DownloadMissionTransitionTest {
          * and reattached like the loader's storage adapter. Android AtomicFile is NOT exercised.
          */
         private static boolean serialize(final File file, final Object mission) throws IOException {
-            try (ObjectOutputStream output = new ObjectOutputStream(new FileOutputStream(file)) {
-                {
-                    enableReplaceObject(true);
-                }
+            final var checkpoint = file.toPath();
+            final var staged = Files.createTempFile(checkpoint.getParent(), "checkpoint-", ".tmp");
+            try {
+                try (ObjectOutputStream output = new ObjectOutputStream(
+                        Files.newOutputStream(staged)) {
+                    {
+                        enableReplaceObject(true);
+                    }
 
-                @Override
-                protected Object replaceObject(final Object object) {
-                    return object instanceof StoredFileHelper ? null : object;
+                    @Override
+                    protected Object replaceObject(final Object object) {
+                        return object instanceof StoredFileHelper ? null : object;
+                    }
+                }) {
+                    output.writeObject(mission);
                 }
-            }) {
-                output.writeObject(mission);
+                // Like Android's AtomicFile, keep a complete checkpoint visible to readers
+                // while a progress save is still serializing its replacement.
+                Files.move(staged, checkpoint, StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING);
+                return true;
+            } finally {
+                Files.deleteIfExists(staged);
             }
-            return true;
         }
 
         @Override
