@@ -313,6 +313,26 @@ For offline Rumble verification, run
 Report Android decoding, completed downloads, live HTTP and physical-receiver
 results with the build and environment used for each check.
 
+### Frozen upgrade fixtures
+
+The host contract opens the frozen archives with the production backup reader,
+Room migrations and native SQLite under Robolectric. Re-run the current-format
+contract with the following command.
+
+```sh
+./gradlew --no-daemon :app:testDebugUnitTest --tests '*Legacy028RestoreContractTest'
+```
+
+The [0.2.8 fixture](../app/src/test/resources/legacy/0.2.8/README.md) records
+the producing commit, settings types and exact ordered rows.
+[Schema 1](../app/src/test/resources/legacy/v0.11.6/README.md) and
+[schema 3](../app/src/test/resources/legacy/v0.19.0/README.md) have separate
+writer provenance. Run `HistoricalBackupRestoreContractTest` for those archives.
+[0.2.8 download checkpoints](../app/src/test/resources/legacy/0.2.8/downloads/README.md)
+exercise partial progress and deletion recovery outside the library archive.
+The [cached feed benchmark](feed-performance.md) records process-cold startup
+and scroll timing on a dedicated AVD.
+
 ## Controlled validation tools
 
 Host drivers under `tools/` document their required fixtures, APKs and arguments;
@@ -329,9 +349,35 @@ only the offline deletion-driver orchestration unit tests run in the gate.
 
 Restore validation also needs a separate AndroidTest APK built with
 `./gradlew --no-daemon -Ppvcpipe.restoreFixture=true :app:assembleDebugAndroidTest`.
-Copy the normal test APK before building it: both variants use the same output
-path. The fixture uses the guarded `RestoreFixtureRunner` and a separate
-`org.seventyfiveohmantenna.pvcpipe.debug.restorefixture` installed test package.
+Copy the normal test APK before building the fixture. Both variants use the
+same output path. The fixture uses the guarded `RestoreFixtureRunner` and its
+own installed test package and document provider authority.
+
+For a disposable upgrade target, add
+`--legacy-backup app/src/test/resources/legacy/0.2.8/backup.zip` to the restore
+driver invocation. This exercises the system picker and compares the imported
+library, settings and retained downloads. On the baseline build, the Android
+storage-budget failure can stop the import during inspection. Use the
+[Phase 1 record](verification/2026-11-18-phase-1.md) for the affected images,
+the independent activation checks and the populated direct-update targets.
+
+To replay the activation checks on a fresh, explicitly selected disposable
+AVD, add the following arguments to the restore driver along with its serial,
+AVD name, matching installed APKs, new output directory and
+`--allow-disposable`.
+
+```sh
+--test-storage-budget \
+--cases staged-db reject legacy-reject activation-replace activation-wal \
+        activation-preferences rollback-main rollback-wal committed-later \
+--legacy-backup app/src/test/resources/legacy/0.2.8/backup.zip
+```
+
+This measures space using `File.usableSpace` in test staging. The restarted
+application performs activation. On a userdebug AVD the optional `--release-apk`
+also verifies a matching installed release and activates a copy of the synthetic
+transaction under that release's application ID. Run the stock inspector
+separately with `--cases staged-db` and default storage policy.
 
 Some suites require host nonce files and explicit disposable arguments. Running
 all instrumentation without their preparation can skip or fail them. Preserve
