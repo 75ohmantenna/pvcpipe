@@ -31,6 +31,7 @@ import org.junit.runner.RunWith
 import org.schabi.newpipe.BuildConfig
 import org.schabi.newpipe.player.PlayerService
 import org.schabi.newpipe.player.notification.NotificationUtil
+import org.schabi.newpipe.testUtil.IsolatedSettingsContext
 
 /** Real Media3 binder/browser integration. Requires a disposable app installation. */
 @RunWith(AndroidJUnit4::class)
@@ -370,15 +371,12 @@ class Media3ServiceIntegrationTest {
     @Test
     fun independentLocalFilePlayerPreparesSeeksAndPublishesPausedState() {
         val file = waveFile()
-        val preferenceName = "media3-local-${java.util.UUID.randomUUID()}"
-        val preferences = context.getSharedPreferences(preferenceName, Context.MODE_PRIVATE)
+        val isolated = IsolatedSettingsContext(context)
+        val preferences = isolated.openSettings()
         preferences.edit().putString(
             context.getString(org.schabi.newpipe.R.string.autoplay_key),
             context.getString(org.schabi.newpipe.R.string.autoplay_never_key)
         ).commit()
-        val isolated = object : android.content.ContextWrapper(context) {
-            override fun getSharedPreferences(name: String, mode: Int) = preferences
-        }
         val paused = java.util.concurrent.atomic.AtomicInteger()
         lateinit var local: org.schabi.newpipe.player.LocalPlayer
         onMain {
@@ -424,7 +422,7 @@ class Media3ServiceIntegrationTest {
             }
         } finally {
             onMain { local.destroy() }
-            context.deleteSharedPreferences(preferenceName)
+            isolated.close()
             file.delete()
         }
     }

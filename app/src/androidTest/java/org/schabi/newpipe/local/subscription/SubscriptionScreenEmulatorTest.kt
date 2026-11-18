@@ -21,7 +21,6 @@ import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.TextView
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.fragment.app.Fragment
-import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.platform.app.InstrumentationRegistry
@@ -45,6 +44,7 @@ import org.schabi.newpipe.R
 import org.schabi.newpipe.database.subscription.SubscriptionEntity
 import org.schabi.newpipe.local.subscription.item.ChannelItem
 import org.schabi.newpipe.local.subscription.item.Header
+import org.schabi.newpipe.settings.SettingsPreferences
 import org.schabi.newpipe.settings.tabs.Tab
 import org.schabi.newpipe.settings.tabs.TabsJsonHelper
 
@@ -55,7 +55,7 @@ class SubscriptionScreenEmulatorTest {
     private val context get() = instrumentation.targetContext
     private val database get() = NewPipeDatabase.getInstance(context)
     private val dao get() = database.subscriptionDAO()
-    private val preferences get() = PreferenceManager.getDefaultSharedPreferences(context)
+    private val preferences get() = SettingsPreferences.get(context)
     private lateinit var nonce: String
     private lateinit var evidence: File
     private lateinit var case: String

@@ -12,7 +12,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Process
 import android.os.SystemClock
-import androidx.preference.PreferenceManager
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.test.platform.app.InstrumentationRegistry
@@ -55,7 +54,7 @@ class RestoreEmulatorTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val arguments = InstrumentationRegistry.getArguments()
-    private val preferences get() = PreferenceManager.getDefaultSharedPreferences(context)
+    private val preferences get() = SettingsPreferences.get(context)
     private val database get() = context.getDatabasePath("newpipe.db").toPath()
     private lateinit var directory: Path
     private lateinit var scenario: String
@@ -80,6 +79,9 @@ class RestoreEmulatorTest {
         check(scenario.matches(Regex("[a-z0-9-]{1,64}")))
         phase = requireNotNull(arguments.getString("restorePhase"))
         directory = context.filesDir.toPath().resolve("restore-emulator-$nonce").resolve(scenario)
+        if (context.applicationContext.javaClass == Application::class.java) {
+            SettingsPreferences.initialize(context)
+        }
         when (phase) {
             "prepare" -> prepare()
 
@@ -184,9 +186,7 @@ class RestoreEmulatorTest {
 
     private fun stageWithoutRestart() {
         // Keep the production preference normalization/document handling, replacing only restart.
-        val constructor = Class.forName("org.schabi.newpipe.settings.BackupRestore\$AndroidPlatform")
-            .getDeclaredConstructor(Context::class.java).apply { isAccessible = true }
-        val delegate = constructor.newInstance(context) as BackupRestore.Platform
+        val delegate = BackupRestore.AndroidPlatform(context)
         val source = Uri.fromFile(archive.toFile())
         val remembered = if (phase == "stage-release") {
             val releaseRoot = File(context.dataDir.parentFile, "org.seventyfiveohmantenna.pvcpipe")
@@ -199,7 +199,7 @@ class RestoreEmulatorTest {
         val platform = object : BackupRestore.Platform {
             override fun document(uri: Uri): StoredFileHelper = delegate.document(source)
             override fun checkpoint() = Unit
-            override fun normalizeImportedPreferences(values: MutableMap<String, Any>) = delegate.normalizeImportedPreferences(values)
+            override fun normalizeImportedPreferences(values: MutableMap<String, Any>, explicitNumericTypes: Set<String>) = delegate.normalizeImportedPreferences(values, explicitNumericTypes)
             override fun restart() {
                 restarts++
             }
@@ -237,7 +237,7 @@ class RestoreEmulatorTest {
                 if (step == wanted && ++seen == occurrence) gate()
             }
         }
-        RestoreTransaction(database, PendingDatabaseRestore.preferenceStore(preferences), BackupDatabaseValidator(context)::validate, io).recover()
+        RestoreTransaction(database, PendingDatabaseRestore.preferenceStore(context), BackupDatabaseValidator(context)::validate, io).recover()
         error("Recovery checkpoint was not reached")
     }
 

@@ -7,7 +7,6 @@ package us.shandian.giga.service
 
 import android.net.Uri
 import android.os.Build
-import androidx.preference.PreferenceManager
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import org.junit.Assert.assertArrayEquals
@@ -17,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.schabi.newpipe.App
+import org.schabi.newpipe.settings.SettingsPreferences
 import org.schabi.newpipe.settings.export.PendingDatabaseRestore
 import org.schabi.newpipe.streams.io.StoredFileHelper
 import us.shandian.giga.get.DownloadMission
@@ -48,7 +48,7 @@ class LegacyRestoreDownloadsTest {
         check(File(context.filesDir, "restore-emulator-allow").readText() == nonce)
         assertTrue(context.applicationContext is App)
 
-        val preferences = PreferenceManager.getDefaultSharedPreferences(context)
+        val preferences = SettingsPreferences.get(context)
         when (arguments.getString("restorePhase")) {
             "seed" -> {
                 assertFalse(preferences.contains("legacy_fixture_note"))

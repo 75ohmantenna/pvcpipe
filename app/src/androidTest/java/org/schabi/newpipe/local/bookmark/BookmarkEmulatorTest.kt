@@ -27,7 +27,6 @@ import android.widget.TextView
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.Lifecycle
-import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -70,6 +69,7 @@ import org.schabi.newpipe.extractor.stream.StreamType
 import org.schabi.newpipe.local.LocalItemListAdapter
 import org.schabi.newpipe.local.feed.FeedDatabaseManager
 import org.schabi.newpipe.local.playlist.LocalPlaylistManager
+import org.schabi.newpipe.settings.SettingsPreferences
 import org.schabi.newpipe.settings.tabs.Tab
 import org.schabi.newpipe.settings.tabs.TabsJsonHelper
 import org.schabi.newpipe.testUtil.RoomTestExecutors
@@ -141,7 +141,7 @@ class BookmarkEmulatorTest {
         red = image("red.png", Color.RED)
         blue = image("blue.png", Color.BLUE)
 
-        preferences = PreferenceManager.getDefaultSharedPreferences(context)
+        preferences = SettingsPreferences.get(context)
         val updates = mapOf(
             context.getString(R.string.saved_tabs_key) to TabsJsonHelper.getJsonToSave(listOf(Tab.Type.BOOKMARKS.tab)),
             context.getString(R.string.list_view_mode_key) to context.getString(R.string.list_view_mode_list_key),

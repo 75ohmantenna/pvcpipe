@@ -108,9 +108,12 @@ class HistoricalBackupRestoreDeviceTest {
         val isolated = object : ContextWrapper(context) {
             override fun getDatabasePath(name: String): File = temporary.root.resolve(name)
 
+            override fun getFilesDir(): File = temporary.root.resolve("files").apply { mkdirs() }
+
             override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = context.getSharedPreferences(preferenceName, mode)
         }
         val preferences = isolated.getSharedPreferences(preferenceName, Context.MODE_PRIVATE)
+        val versionKey = isolated.getString(R.string.last_used_preferences_version)
         try {
             val locator = BackupFileLocator(isolated)
             val validator = BackupDatabaseValidator(isolated)
@@ -124,7 +127,8 @@ class HistoricalBackupRestoreDeviceTest {
             } finally {
                 local.close()
             }
-            assertTrue(preferences.edit().putString(LOCAL_NOTE, "keep").commit())
+            assertTrue(preferences.edit().putString(LOCAL_NOTE, "keep").putInt(versionKey, 10).commit())
+            SettingsPreferences.initialize(isolated)
 
             // Reuse Android document handling and normalization. The test invokes activation on
             // its isolated context in place of relaunching the application.
@@ -157,14 +161,26 @@ class HistoricalBackupRestoreDeviceTest {
 
             assertEquals(1, restarts)
             assertTrue(PendingDatabaseRestore.hasPending(database))
-            assertEquals(mapOf(LOCAL_NOTE to "keep"), preferences.all)
+            assertEquals(mapOf(LOCAL_NOTE to "keep", versionKey to 10), preferences.all)
             openDatabase(database.toFile()).use { db ->
                 assertEquals(listOf("local search"), db.rows("SELECT search FROM search_history"))
             }
 
             assertNull(PendingDatabaseRestore.install(isolated))
             assertFalse(PendingDatabaseRestore.hasPending(database))
-            assertEquals(expectedPreferences + (pathKey to uri.toString()), preferences.all)
+            val expected = expectedPreferences + (pathKey to uri.toString()) + (versionKey to 10)
+            val restored = SettingsPreferences.get(isolated).all
+            assertEquals(restored, preferences.all)
+            if (choice == BackupRestore.RestoreChoice.DATABASE_ONLY) {
+                assertEquals(expected, restored)
+            } else {
+                assertEquals(expected, restored.filterKeys { it in expected })
+                assertFalse(restored.containsKey(LOCAL_NOTE))
+                assertEquals(
+                    isolated.getString(R.string.always_ask_open_action_key),
+                    restored[isolated.getString(R.string.preferred_open_action_key)]
+                )
+            }
             openDatabase(database.toFile()).use { db ->
                 assertEquals(Migrations.DB_VER_9, db.version)
                 assertTrue(db.rows("PRAGMA foreign_key_check").isEmpty())

@@ -51,6 +51,7 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
@@ -110,7 +111,8 @@ public class BackupRestoreDialogTest {
             @Override
             public void checkpoint() { }
             @Override
-            public void normalizeImportedPreferences(final Map<String, Object> values) { }
+            public void normalizeImportedPreferences(final Map<String, Object> values,
+                                                     final Set<String> explicitNumericTypes) { }
             @Override
             public void restart() {
                 restarts++;

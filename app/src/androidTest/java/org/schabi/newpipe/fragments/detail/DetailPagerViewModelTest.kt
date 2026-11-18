@@ -11,7 +11,6 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
-import androidx.preference.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -20,12 +19,13 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.schabi.newpipe.R
+import org.schabi.newpipe.settings.SettingsPreferences
 
 /** Runs the view model against the real default preferences and real lifecycles. */
 class DetailPagerViewModelTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val application: Application = ApplicationProvider.getApplicationContext()
-    private val preferences = PreferenceManager.getDefaultSharedPreferences(application)
+    private val preferences = SettingsPreferences.get(application)
     private val key = application.getString(R.string.pvc_settings_scroll_only_below_player_key)
     private val stores = ArrayList<ViewModelStore>()
 

@@ -58,8 +58,9 @@ public class SeekDurationOptionsTest {
     public void setup() {
         final Context context = RuntimeEnvironment.getApplication();
         final PreferenceManager manager = new PreferenceManager(context);
-        manager.setSharedPreferencesName("seek-options-test");
-        preferences = manager.getSharedPreferences();
+        SettingsPreferences.initialize(context);
+        manager.setPreferenceDataStore(SettingsPreferences.preferenceDataStore(context));
+        preferences = SettingsPreferences.get(context);
         assertTrue(preferences.edit().clear().commit());
         durations = new ListPreference(context, null, 0, 0);
         durations.setKey(SEEK_KEY);
@@ -82,7 +83,7 @@ public class SeekDurationOptionsTest {
         fragment = spy(new VideoAudioSettingsFragment());
         doReturn(resources).when(fragment).getResources();
         doReturn(context).when(fragment).getContext();
-        doReturn(manager).when(fragment).getPreferenceManager();
+        fragment.defaultPreferences = preferences;
         doReturn(durations).when(fragment).findPreference(SEEK_KEY);
         ShadowToast.reset();
     }

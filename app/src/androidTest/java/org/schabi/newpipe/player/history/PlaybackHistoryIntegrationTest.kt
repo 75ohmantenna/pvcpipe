@@ -6,7 +6,6 @@
 package org.schabi.newpipe.player.history
 
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.SharedPreferences
 import androidx.media3.common.Player.DISCONTINUITY_REASON_AUTO_TRANSITION
 import androidx.media3.common.Player.DISCONTINUITY_REASON_SEEK
@@ -15,7 +14,6 @@ import androidx.media3.common.Player.REPEAT_MODE_ONE
 import androidx.test.core.app.ApplicationProvider
 import io.reactivex.rxjava3.plugins.RxJavaPlugins
 import io.reactivex.rxjava3.schedulers.TestScheduler
-import java.util.UUID
 import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -32,6 +30,7 @@ import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamType
 import org.schabi.newpipe.player.playqueue.PlayQueueItem
 import org.schabi.newpipe.player.playqueue.SinglePlayQueue
+import org.schabi.newpipe.testUtil.IsolatedSettingsContext
 import org.schabi.newpipe.testUtil.TestDatabase
 import org.schabi.newpipe.testUtil.TrampolineSchedulerRule
 import org.schabi.newpipe.util.InfoCache
@@ -43,8 +42,7 @@ class PlaybackHistoryIntegrationTest {
     val trampolineScheduler = TrampolineSchedulerRule()
 
     private lateinit var application: Context
-    private lateinit var context: Context
-    private lateinit var preferenceName: String
+    private lateinit var context: IsolatedSettingsContext
     private lateinit var preferences: SharedPreferences
     private var previousDatabase: Any? = null
     private lateinit var database: AppDatabase
@@ -55,12 +53,9 @@ class PlaybackHistoryIntegrationTest {
     @Before
     fun setUp() {
         application = ApplicationProvider.getApplicationContext()
-        preferenceName = "playback-history-test-${UUID.randomUUID()}"
-        preferences = application.getSharedPreferences(preferenceName, Context.MODE_PRIVATE)
         watchHistoryKey = application.getString(R.string.enable_watch_history_key)
-        context = object : ContextWrapper(application) {
-            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = preferences
-        }
+        context = IsolatedSettingsContext(application)
+        preferences = context.openSettings()
         previousDatabase = databaseField().get(null)
         database = TestDatabase.createReplacingNewPipeDatabase()
         history = PlaybackHistory(context)
@@ -73,7 +68,7 @@ class PlaybackHistoryIntegrationTest {
         }
         databaseField().set(null, previousDatabase)
         database.close()
-        application.deleteSharedPreferences(preferenceName)
+        if (::context.isInitialized) context.close()
     }
 
     private fun databaseField() = org.schabi.newpipe.NewPipeDatabase::class.java

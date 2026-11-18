@@ -32,7 +32,6 @@ import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.Log;
 
-import androidx.preference.PreferenceManager;
 
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.common.MediaItem;
@@ -73,6 +72,7 @@ import org.schabi.newpipe.player.playqueue.PlayQueueItem;
 import org.schabi.newpipe.player.playqueue.SinglePlayQueue;
 import org.schabi.newpipe.player.resolver.PlaybackSources;
 import org.schabi.newpipe.player.ui.PlayerUiList;
+import org.schabi.newpipe.settings.SettingsPreferences;
 import org.schabi.newpipe.util.NavigationHelper;
 import org.schabi.newpipe.util.image.ImageStrategy;
 
@@ -122,7 +122,7 @@ public class PlayerRecoveryTest {
     private boolean historyEnabled;
     private Function<Callable<Scheduler>, Scheduler> previousMainInitializer;
     private MockedStatic<AndroidSchedulers> androidSchedulers;
-    private MockedStatic<PreferenceManager> preferenceManager;
+    private MockedStatic<SettingsPreferences> preferenceManager;
     private MockedStatic<Uri> uris;
     private MockedStatic<TextUtils> text;
     private MockedStatic<Log> logs;
@@ -154,8 +154,8 @@ public class PlayerRecoveryTest {
         final Context context = mock(Context.class);
         when(context.getString(R.string.enable_watch_history_key)).thenReturn("watch_history");
         when(preferences.getBoolean("watch_history", true)).thenReturn(false);
-        preferenceManager = mockStatic(PreferenceManager.class);
-        preferenceManager.when(() -> PreferenceManager.getDefaultSharedPreferences(context))
+        preferenceManager = mockStatic(SettingsPreferences.class);
+        preferenceManager.when(() -> SettingsPreferences.get(context))
                 .thenReturn(preferences);
 
         player = mock(Player.class, CALLS_REAL_METHODS);

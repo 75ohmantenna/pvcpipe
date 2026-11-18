@@ -1,8 +1,6 @@
 package org.schabi.newpipe.player.resolver
 
 import android.content.Context
-import android.content.ContextWrapper
-import android.content.SharedPreferences
 import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -53,6 +51,7 @@ import org.schabi.newpipe.player.helper.LoadController
 import org.schabi.newpipe.player.helper.PlayerDataSource
 import org.schabi.newpipe.player.helper.PlayerHelper
 import org.schabi.newpipe.player.mediaitem.MediaItemTag
+import org.schabi.newpipe.testUtil.IsolatedSettingsContext
 
 /** Actual HLS and subtitle loading with generated local media; no site or receiver dependency. */
 @RunWith(AndroidJUnit4::class)
@@ -68,19 +67,15 @@ class Media3SourceEngineIntegrationTest {
     private lateinit var player: ExoPlayer
     private val engineError = AtomicReference<Throwable>()
     private val loadErrors = CopyOnWriteArrayList<IOException>()
-    private lateinit var isolatedContext: Context
-    private lateinit var preferenceName: String
+    private lateinit var isolatedContext: IsolatedSettingsContext
     private var videoSurface: PlaceholderSurface? = null
     private val cues = CopyOnWriteArrayList<String>()
 
     @Before
     fun setUp() {
         directory = File(context.cacheDir, "media3-source-${UUID.randomUUID()}").apply { mkdirs() }
-        preferenceName = "media3-source-${UUID.randomUUID()}"
-        val preferences = context.getSharedPreferences(preferenceName, Context.MODE_PRIVATE)
-        isolatedContext = object : ContextWrapper(context) {
-            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = preferences
-        }
+        isolatedContext = IsolatedSettingsContext(context)
+        isolatedContext.openSettings()
         previousCache = cacheField.get(null)
         @Suppress("DEPRECATION")
         cache = SimpleCache(File(directory, "cache"), LeastRecentlyUsedCacheEvictor(4L * 1024 * 1024))
@@ -117,7 +112,7 @@ class Media3SourceEngineIntegrationTest {
     fun tearDown() {
         if (::player.isInitialized) onMain { player.release() }
         videoSurface?.release()
-        if (::preferenceName.isInitialized) context.deleteSharedPreferences(preferenceName)
+        if (::isolatedContext.isInitialized) isolatedContext.close()
         cacheField.set(null, previousCache)
         if (::cache.isInitialized) cache.release()
         if (::directory.isInitialized) directory.deleteRecursively()

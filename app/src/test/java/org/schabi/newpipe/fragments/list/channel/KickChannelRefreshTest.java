@@ -2,8 +2,6 @@ package org.schabi.newpipe.fragments.list.channel;
 
 import static org.junit.Assert.assertEquals;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
@@ -14,7 +12,6 @@ import static org.mockito.Mockito.when;
 
 import android.app.Application;
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.os.Bundle;
 
 import androidx.fragment.app.Fragment;
@@ -26,6 +23,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.MockedStatic;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.util.ReflectionHelpers;
 import org.schabi.newpipe.databinding.FragmentChannelBinding;
@@ -35,6 +33,7 @@ import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs;
 import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler;
 import org.schabi.newpipe.extractor.services.kick.KickClipFilters;
 import org.schabi.newpipe.fragments.detail.TabAdapter;
+import org.schabi.newpipe.settings.SettingsPreferences;
 import org.schabi.newpipe.util.ExtractorHelper;
 
 import java.lang.reflect.Constructor;
@@ -97,11 +96,10 @@ public class KickChannelRefreshTest {
             final FragmentManager manager = mock(FragmentManager.class);
             doReturn(manager).when(fragment).getChildFragmentManager();
             final Context context = mock(Context.class);
-            when(context.getPackageName()).thenReturn("org.schabi.newpipe.test");
             when(context.getString(anyInt())).thenAnswer(call -> "resource-" + call.getArgument(0));
-            final SharedPreferences preferences = mock(SharedPreferences.class);
-            when(preferences.getStringSet(anyString(), isNull())).thenReturn(null);
-            when(context.getSharedPreferences(anyString(), anyInt())).thenReturn(preferences);
+            SettingsPreferences.initialize(RuntimeEnvironment.getApplication());
+            when(context.getFilesDir())
+                    .thenReturn(RuntimeEnvironment.getApplication().getFilesDir());
             doReturn(context).when(fragment).getContext();
             doNothing().when(fragment).showLoading();
             when(manager.getFragments()).thenReturn(children);

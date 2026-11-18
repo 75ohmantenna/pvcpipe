@@ -6,8 +6,6 @@
 package org.schabi.newpipe.player
 
 import android.content.Context
-import android.content.ContextWrapper
-import android.content.SharedPreferences
 import android.net.Uri
 import android.os.SystemClock
 import androidx.media3.common.Player as EnginePlayer
@@ -53,6 +51,7 @@ import org.schabi.newpipe.player.playqueue.PlayQueue
 import org.schabi.newpipe.player.playqueue.PlayQueueItem
 import org.schabi.newpipe.player.playqueue.SinglePlayQueue
 import org.schabi.newpipe.player.ui.PlayerUiList
+import org.schabi.newpipe.testUtil.IsolatedSettingsContext
 
 /**
  * Real Player, MediaSourceManager, source resolution, ExoPlayer preparation and audio rendering.
@@ -66,7 +65,7 @@ import org.schabi.newpipe.player.ui.PlayerUiList
 class PlayerRecoveryEngineIntegrationTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private lateinit var application: Context
-    private lateinit var preferenceName: String
+    private lateinit var settingsContext: IsolatedSettingsContext
     private lateinit var directory: File
     private lateinit var media: File
     private lateinit var database: AppDatabase
@@ -83,19 +82,17 @@ class PlayerRecoveryEngineIntegrationTest {
     fun setUp() {
         application = ApplicationProvider.getApplicationContext()
         val id = UUID.randomUUID().toString()
-        preferenceName = "player-recovery-engine-$id"
-        directory = File(application.cacheDir, preferenceName).apply { mkdirs() }
+        directory = File(application.cacheDir, "player-recovery-engine-$id").apply { mkdirs() }
         media = File(directory, "playable.wav")
         writeWave(media)
-        val preferences = application.getSharedPreferences(preferenceName, Context.MODE_PRIVATE)
-        preferences.edit()
-            .putBoolean(application.getString(R.string.enable_watch_history_key), false)
-            .commit()
-        val context = object : ContextWrapper(application) {
-            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = preferences
+        settingsContext = object : IsolatedSettingsContext(application) {
             override fun getApplicationContext(): Context = this
             override fun getCacheDir(): File = directory
         }
+        val context = settingsContext
+        context.openSettings().edit()
+            .putBoolean(application.getString(R.string.enable_watch_history_key), false)
+            .commit()
         database = Room.inMemoryDatabaseBuilder(application, AppDatabase::class.java)
             .allowMainThreadQueries()
             .build()
@@ -150,9 +147,7 @@ class PlayerRecoveryEngineIntegrationTest {
                 try {
                     if (::database.isInitialized) database.close()
                 } finally {
-                    if (::application.isInitialized && ::preferenceName.isInitialized) {
-                        application.deleteSharedPreferences(preferenceName)
-                    }
+                    if (::settingsContext.isInitialized) settingsContext.close()
                     if (::directory.isInitialized) directory.deleteRecursively()
                 }
             }

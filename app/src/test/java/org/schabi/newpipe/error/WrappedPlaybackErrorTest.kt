@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.media3.common.PlaybackException
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.upstream.Loader
-import androidx.preference.PreferenceManager
 import java.io.IOException
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -25,6 +24,7 @@ import org.schabi.newpipe.extractor.exceptions.HttpResponseException
 import org.schabi.newpipe.extractor.exceptions.ParsingException
 import org.schabi.newpipe.extractor.exceptions.PrivateContentException
 import org.schabi.newpipe.player.mediasource.FailedMediaSource
+import org.schabi.newpipe.settings.SettingsPreferences
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [34])
@@ -35,12 +35,13 @@ class WrappedPlaybackErrorTest {
     fun disableCaptureWithoutStartingApplicationServices() {
         previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         val context = RuntimeEnvironment.getApplication()
+        SettingsPreferences.initialize(context)
         // App.attachBaseContext installs a process-wide crash handler. This mapping fixture
         // needs only a context for the disabled capture preference, not production startup.
         val app = App()
         ReflectionHelpers.setField(app, "mBase", context)
         ReflectionHelpers.setStaticField(App::class.java, "instance", app)
-        PreferenceManager.getDefaultSharedPreferences(context).edit()
+        SettingsPreferences.get(context).edit()
             .putBoolean(context.getString(R.string.diagnostic_log_capture_opt_in_key), false).commit()
     }
 

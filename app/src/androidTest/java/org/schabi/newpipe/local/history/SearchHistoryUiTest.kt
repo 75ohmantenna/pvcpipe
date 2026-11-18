@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.widget.TextView
-import androidx.preference.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -27,6 +26,7 @@ import org.schabi.newpipe.NewPipeDatabase
 import org.schabi.newpipe.R
 import org.schabi.newpipe.database.AppDatabase
 import org.schabi.newpipe.fragments.list.search.SearchFragment
+import org.schabi.newpipe.settings.SettingsPreferences
 import org.schabi.newpipe.testUtil.TestDatabase
 import org.schabi.newpipe.util.NavigationHelper
 
@@ -45,7 +45,7 @@ class SearchHistoryUiTest {
     @Before
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        preferences = PreferenceManager.getDefaultSharedPreferences(context)
+        preferences = SettingsPreferences.get(context)
         searchHistoryKey = context.getString(R.string.enable_search_history_key)
         disableErrorsKey = context.getString(R.string.disable_error_reports_key)
         previousSearchHistory = if (preferences.contains(searchHistoryKey)) {

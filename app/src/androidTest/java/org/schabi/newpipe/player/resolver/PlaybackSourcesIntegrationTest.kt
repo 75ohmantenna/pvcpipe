@@ -5,8 +5,6 @@
 
 package org.schabi.newpipe.player.resolver
 
-import android.content.Context
-import android.content.ContextWrapper
 import android.content.SharedPreferences
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
@@ -16,7 +14,6 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.test.core.app.ApplicationProvider
-import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -37,24 +34,20 @@ import org.schabi.newpipe.player.helper.PlayerDataSource
 import org.schabi.newpipe.player.mediaitem.MediaItemTag
 import org.schabi.newpipe.player.mediasource.LoadedMediaSource
 import org.schabi.newpipe.player.playqueue.PlayQueueItem
+import org.schabi.newpipe.testUtil.IsolatedSettingsContext
 
 /** Constructs real ExoPlayer sources without preparing them or opening network connections. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PlaybackSourcesIntegrationTest {
     private val transfers = AtomicInteger()
-    private lateinit var application: Context
-    private lateinit var preferenceName: String
+    private lateinit var context: IsolatedSettingsContext
     private lateinit var preferences: SharedPreferences
     private lateinit var sources: PlaybackSources
 
     @Before
     fun setUp() {
-        application = ApplicationProvider.getApplicationContext()
-        preferenceName = "playback-sources-test-${UUID.randomUUID()}"
-        preferences = application.getSharedPreferences(preferenceName, Context.MODE_PRIVATE)
-        val context = object : ContextWrapper(application) {
-            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = preferences
-        }
+        context = IsolatedSettingsContext(ApplicationProvider.getApplicationContext())
+        preferences = context.openSettings()
         val listener = object : TransferListener {
             override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
                 transfers.incrementAndGet()
@@ -81,7 +74,7 @@ class PlaybackSourcesIntegrationTest {
 
     @After
     fun tearDown() {
-        application.deleteSharedPreferences(preferenceName)
+        if (::context.isInitialized) context.close()
         assertEquals("Source construction must not open a transfer", 0, transfers.get())
     }
 

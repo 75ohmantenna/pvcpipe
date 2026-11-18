@@ -6,7 +6,6 @@
 package org.schabi.newpipe.player.history
 
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.net.Uri
 import androidx.media3.common.MediaItem
@@ -59,6 +58,7 @@ import org.schabi.newpipe.player.mediasource.LoadedMediaSource
 import org.schabi.newpipe.player.playqueue.PlayQueueItem
 import org.schabi.newpipe.player.playqueue.SinglePlayQueue
 import org.schabi.newpipe.player.ui.PlayerUiList
+import org.schabi.newpipe.testUtil.IsolatedSettingsContext
 
 /**
  * Real prepared local PCM, Player listeners and the production history adapter against a uniquely
@@ -87,12 +87,11 @@ class PreparedPlayerSqliteHistoryTest {
     private lateinit var isolatedCache: SimpleCache
     private lateinit var directory: File
     private lateinit var application: Context
-    private lateinit var context: Context
+    private lateinit var context: IsolatedSettingsContext
     private lateinit var preferences: SharedPreferences
     private lateinit var database: AppDatabase
     private var previousDatabase: Any? = null
     private var databaseInstalled = false
-    private lateinit var preferenceName: String
     private lateinit var databaseName: String
     private lateinit var media: File
     private lateinit var player: Player
@@ -109,18 +108,15 @@ class PreparedPlayerSqliteHistoryTest {
         previousCache = cacheField.get(null)
         application = ApplicationProvider.getApplicationContext()
         val id = UUID.randomUUID().toString()
-        preferenceName = "prepared-history-$id"
         databaseName = "prepared-history-$id.db"
-        preferences = application.getSharedPreferences(preferenceName, Context.MODE_PRIVATE)
         directory = File(application.cacheDir, "prepared-history-$id").apply {
             assertTrue("Create isolated cache directory", mkdir())
         }
         isolatedCache = createCache(File(directory, "media-cache"))
         cacheField.set(null, isolatedCache)
         cacheInstalled = true
-        context = object : ContextWrapper(application) {
-            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = preferences
-        }
+        context = IsolatedSettingsContext(application)
+        preferences = context.openSettings()
         setRecording(true)
         database = openDatabase()
         singleton.set(null, database)
@@ -199,7 +195,7 @@ class PreparedPlayerSqliteHistoryTest {
             if (::application.isInitialized && ::databaseName.isInitialized) application.deleteDatabase(databaseName)
         }
         attempt {
-            if (::application.isInitialized && ::preferenceName.isInitialized) application.deleteSharedPreferences(preferenceName)
+            if (::context.isInitialized) context.close()
         }
         attempt {
             if (::directory.isInitialized) {

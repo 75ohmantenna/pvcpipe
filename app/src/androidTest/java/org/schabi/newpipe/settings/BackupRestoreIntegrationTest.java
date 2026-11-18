@@ -26,6 +26,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -69,7 +70,8 @@ public class BackupRestoreIntegrationTest {
             @Override
             public void checkpoint() { }
             @Override
-            public void normalizeImportedPreferences(final Map<String, Object> values) { }
+            public void normalizeImportedPreferences(final Map<String, Object> values,
+                                                     final Set<String> explicitNumericTypes) { }
             @Override
             public void restart() {
                 restarts++;

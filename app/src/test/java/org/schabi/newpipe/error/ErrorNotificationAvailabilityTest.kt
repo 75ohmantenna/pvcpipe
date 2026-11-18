@@ -5,7 +5,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Looper
 import androidx.core.app.NotificationManagerCompat
-import androidx.preference.PreferenceManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -23,6 +22,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowToast
 import org.schabi.newpipe.R
+import org.schabi.newpipe.settings.SettingsPreferences
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [34])
@@ -54,8 +54,9 @@ class ErrorNotificationAvailabilityTest {
 
     private fun check(enabled: Boolean, importance: Int?, expectedNotification: Boolean, hide: Boolean = false) {
         val context = RuntimeEnvironment.getApplication()
+        SettingsPreferences.initialize(context)
         ShadowToast.reset()
-        PreferenceManager.getDefaultSharedPreferences(context).edit()
+        SettingsPreferences.get(context).edit()
             .putBoolean(context.getString(R.string.disable_error_reports_key), hide).commit()
         val manager = mock(NotificationManagerCompat::class.java)
         val channelId = context.getString(R.string.error_report_channel_id)

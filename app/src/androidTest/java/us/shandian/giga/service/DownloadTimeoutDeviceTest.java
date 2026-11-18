@@ -25,7 +25,6 @@ import android.os.Bundle;
 import android.os.IBinder;
 import android.os.SystemClock;
 
-import androidx.preference.PreferenceManager;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.platform.app.InstrumentationRegistry;
 
@@ -34,6 +33,7 @@ import org.schabi.newpipe.R;
 import org.schabi.newpipe.about.AboutActivity;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamType;
+import org.schabi.newpipe.settings.SettingsPreferences;
 import org.schabi.newpipe.streams.io.StoredFileHelper;
 
 import java.io.BufferedReader;
@@ -87,7 +87,7 @@ public class DownloadTimeoutDeviceTest {
         assertTrue(directory.mkdir());
         final File output = new File(directory, "bytes.bin");
         assertTrue(output.createNewFile());
-        assertTrue(PreferenceManager.getDefaultSharedPreferences(context).edit()
+        assertTrue(SettingsPreferences.get(context).edit()
                 .putBoolean(context.getString(R.string.downloads_cross_network), false)
                 .putString(context.getString(R.string.downloads_maximum_retry), "0").commit());
         final byte[] data = new byte[2 * 1024 * 1024 + 137];

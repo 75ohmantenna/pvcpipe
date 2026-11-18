@@ -14,7 +14,6 @@ import static org.mockito.Mockito.when;
 
 import android.content.SharedPreferences;
 
-import androidx.preference.PreferenceManager;
 
 import androidx.media3.common.MediaItem;
 
@@ -27,6 +26,7 @@ import org.schabi.newpipe.local.history.HistoryRecordManager;
 import org.schabi.newpipe.player.history.PlaybackHistory;
 import org.schabi.newpipe.player.mediaitem.MediaItemTag;
 import org.schabi.newpipe.player.playqueue.PlayQueueItem;
+import org.schabi.newpipe.settings.SettingsPreferences;
 
 import java.util.List;
 import java.util.Optional;
@@ -603,8 +603,8 @@ public class CastClockAttributionTest extends CastPlaybackTestFixture {
     }
 
     private final class HistoryCapture implements AutoCloseable {
-        private final MockedStatic<PreferenceManager> preferences =
-                mockStatic(PreferenceManager.class);
+        private final MockedStatic<SettingsPreferences> preferences =
+                mockStatic(SettingsPreferences.class);
         private final MockedConstruction<HistoryRecordManager> records =
                 mockConstruction(HistoryRecordManager.class, (manager, context) -> {
                     when(manager.saveStreamState(any(StreamInfo.class), anyLong()))
@@ -623,7 +623,7 @@ public class CastClockAttributionTest extends CastPlaybackTestFixture {
                     .thenReturn("history");
             when(prefs.getBoolean("history", true)).thenReturn(enabled);
             final android.content.Context context = player.getContext();
-            preferences.when(() -> PreferenceManager.getDefaultSharedPreferences(context))
+            preferences.when(() -> SettingsPreferences.get(context))
                     .thenReturn(prefs);
             setPlayer("playbackHistory", new PlaybackHistory(player.getContext()));
             record = records.constructed().get(0);

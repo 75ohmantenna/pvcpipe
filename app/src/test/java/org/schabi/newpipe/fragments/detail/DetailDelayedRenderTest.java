@@ -25,6 +25,7 @@ import org.robolectric.util.ReflectionHelpers;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.databinding.FragmentVideoDetailBinding;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
+import org.schabi.newpipe.settings.SettingsPreferences;
 import org.schabi.newpipe.util.ExtractorHelper;
 
 import java.time.Duration;
@@ -148,11 +149,9 @@ public class DetailDelayedRenderTest {
         Probe() {
             final AppCompatActivity activity = mock(AppCompatActivity.class);
             when(activity.getApplicationContext()).thenReturn(RuntimeEnvironment.getApplication());
-            when(activity.getPackageName()).thenReturn("org.schabi.newpipe.test");
-            when(activity.getSharedPreferences(org.mockito.ArgumentMatchers.anyString(),
-                    org.mockito.ArgumentMatchers.anyInt())).thenAnswer(call ->
-                    RuntimeEnvironment.getApplication().getSharedPreferences(
-                            call.getArgument(0), call.getArgument(1)));
+            SettingsPreferences.initialize(RuntimeEnvironment.getApplication());
+            when(activity.getFilesDir())
+                    .thenReturn(RuntimeEnvironment.getApplication().getFilesDir());
             ReflectionHelpers.setField(fragment, "activity", activity);
             ReflectionHelpers.setField(fragment, "content", mock(DetailContentCoordinator.class));
             org.mockito.Mockito.doNothing().when(fragment).showLoading();

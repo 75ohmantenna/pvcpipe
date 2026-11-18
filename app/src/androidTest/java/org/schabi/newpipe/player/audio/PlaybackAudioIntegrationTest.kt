@@ -7,7 +7,6 @@ package org.schabi.newpipe.player.audio
 
 import android.animation.ValueAnimator
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
 import android.content.SharedPreferences
 import android.media.AudioManager
@@ -20,7 +19,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
-import java.util.UUID
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,15 +26,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.schabi.newpipe.R
+import org.schabi.newpipe.testUtil.IsolatedSettingsContext
 
 /** Uses real ExoPlayer, preferences and Android animations without loading media. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PlaybackAudioIntegrationTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private lateinit var application: Context
-    private lateinit var context: Context
+    private lateinit var context: IsolatedSettingsContext
     private lateinit var preferences: SharedPreferences
-    private lateinit var preferenceName: String
     private lateinit var player: ExoPlayer
     private lateinit var environment: AndroidPlaybackAudioEnvironment
     private lateinit var audio: PlaybackAudio
@@ -47,15 +45,13 @@ class PlaybackAudioIntegrationTest {
     @Before
     fun setUp() {
         application = ApplicationProvider.getApplicationContext()
-        preferenceName = "playback-audio-test-${UUID.randomUUID()}"
-        preferences = application.getSharedPreferences(preferenceName, Context.MODE_PRIVATE)
-        context = object : ContextWrapper(application) {
-            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = preferences
+        context = object : IsolatedSettingsContext(application) {
             override fun sendBroadcast(intent: Intent) {
                 // Capture real Android intents without disturbing installed audio-effect apps.
                 broadcasts.add(Intent(intent))
             }
         }
+        preferences = context.openSettings()
         onMain {
             player = ExoPlayer.Builder(context).setUsePlatformDiagnostics(false).build()
             player.volume = 0.65f
@@ -71,7 +67,7 @@ class PlaybackAudioIntegrationTest {
             if (!disposed) audio.dispose()
             player.release()
         }
-        application.deleteSharedPreferences(preferenceName)
+        if (::context.isInitialized) context.close()
     }
 
     @Test

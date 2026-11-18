@@ -23,7 +23,6 @@ import android.os.IBinder;
 import android.os.Process;
 import android.os.SystemClock;
 
-import androidx.preference.PreferenceManager;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.json.JSONArray;
@@ -32,6 +31,7 @@ import org.junit.Test;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamType;
+import org.schabi.newpipe.settings.SettingsPreferences;
 import org.schabi.newpipe.streams.io.StoredFileHelper;
 
 import java.io.BufferedInputStream;
@@ -83,7 +83,7 @@ public class DownloadColdRestartIntegrationTest {
                 directory.isDirectory() || directory.mkdirs());
         output = new File(directory, name + ".bin");
         // These are normal user preferences, not replacements for manager/network behavior.
-        assertTrue(PreferenceManager.getDefaultSharedPreferences(context).edit()
+        assertTrue(SettingsPreferences.get(context).edit()
                 .putBoolean(context.getString(R.string.downloads_cross_network), false)
                 .putString(context.getString(R.string.downloads_maximum_retry), "0")
                 .commit());

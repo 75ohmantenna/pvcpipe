@@ -8,6 +8,7 @@ import static org.junit.Assert.assertTrue;
 import android.app.Application;
 import android.content.Context;
 
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -16,6 +17,7 @@ import org.robolectric.annotation.Config;
 import org.schabi.newpipe.extractor.MediaFormat;
 import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.DeliveryMethod;
+import org.schabi.newpipe.settings.SettingsPreferences;
 import org.schabi.newpipe.util.ListHelper;
 
 import java.util.List;
@@ -24,6 +26,11 @@ import java.util.List;
 @Config(application = Application.class, sdk = 34)
 public class DownloadAudioStreamsTest {
     private final Context context = RuntimeEnvironment.getApplication();
+
+    @Before
+    public void setupSettings() {
+        SettingsPreferences.initialize(context);
+    }
 
     @Test
     public void acceptsOnlySupportedUrlAudioHls() {

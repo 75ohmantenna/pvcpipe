@@ -9,7 +9,6 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
-import androidx.preference.PreferenceManager
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,6 +28,7 @@ import org.schabi.newpipe.databinding.PlayerBinding
 import org.schabi.newpipe.player.Player
 import org.schabi.newpipe.player.audio.PlaybackAudio
 import org.schabi.newpipe.player.ui.MainPlayerUi
+import org.schabi.newpipe.settings.SettingsPreferences
 
 /** Real helper, touch routing and views, with controlled audio and detector callbacks. */
 @RunWith(RobolectricTestRunner::class)
@@ -44,6 +44,7 @@ class InternalVolumeGestureUiTest {
     @Before
     fun setup() {
         context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.LightTheme)
+        SettingsPreferences.initialize(context)
         binding = PlayerBinding.inflate(LayoutInflater.from(context))
         parent = TouchParent(context)
         parent.addView(binding.root)
@@ -63,7 +64,7 @@ class InternalVolumeGestureUiTest {
         `when`(ui.binding).thenReturn(binding)
         `when`(ui.isFullscreen).thenReturn(true)
         `when`(ui.gestureDetector).thenReturn(Mockito.mock(GestureDetector::class.java))
-        PreferenceManager.getDefaultSharedPreferences(context).edit()
+        SettingsPreferences.get(context).edit()
             .putBoolean(context.getString(R.string.pvc_settings_internal_volume_key), true).commit()
         listener = MainPlayerGestureListener(ui)
     }

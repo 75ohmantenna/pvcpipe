@@ -1,7 +1,6 @@
 package org.schabi.newpipe.fragments.list.search
 
 import android.content.Context
-import androidx.preference.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.FileInputStream
@@ -18,6 +17,7 @@ import org.schabi.newpipe.extractor.ListExtractor
 import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.info_list.InfoListAdapter
+import org.schabi.newpipe.settings.SettingsPreferences
 
 /** Synthetic pagination only; run in a disposable installation. No network requests. */
 class SearchPaginationDiagnosticsTest {
@@ -25,7 +25,7 @@ class SearchPaginationDiagnosticsTest {
     fun cookiesStayOutOfPaginationReportsAndAppLogs() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val preferences = PreferenceManager.getDefaultSharedPreferences(context)
+        val preferences = SettingsPreferences.get(context)
         val captureKey = context.getString(R.string.diagnostic_log_capture_opt_in_key)
         val original = if (preferences.contains(captureKey)) preferences.getBoolean(captureKey, true) else null
         val marker = "PVC_SYNTHETIC_PAGE_COOKIE_86f243e9"
