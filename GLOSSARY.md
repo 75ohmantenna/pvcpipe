@@ -83,13 +83,14 @@ feed refresh, including any extraction errors.
 
 **Refresh result**
 
-The collected feed updates and subscription failures after the refresh has
-finished storing batches and cleaning up the feed.
+The outcome after per-channel transactions and final feed cleanup, including
+any failures associated with individual subscriptions.
 
 **Accepted feed refresh**
 
-A feed refresh accepted for completion even if observers detach, while the
-application process remains running.
+A manual refresh that WorkManager has enqueued. Leaving the screen does not
+cancel it. After an interruption, the worker reuses the original request
+time when selecting subscriptions still due for an update.
 
 ## Subscription transfers
 

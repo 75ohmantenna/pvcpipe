@@ -14,7 +14,8 @@ transport. The ZIP workflow below is the app's own export/restore mechanism.
 ## Local playlists
 
 `LocalPlaylistManager` stores ordered stream references, including repeated
-entries. `LocalPlaylistFragment` keeps the draft currently being edited.
+entries. The Library editor observes the stored order and applies edits to
+the selected occurrence.
 Appending, replacing and filtering contents each run in a Room transaction,
 with automatic-thumbnail updates in the same transaction.
 
@@ -27,13 +28,16 @@ with automatic-thumbnail updates in the same transaction.
   deferred, uncached I/O operation that reads the live list on subscription.
 - Duplicate removal keeps the first occurrence. Watched-item removal uses
   both history and saved progress; finished-only removal also checks the
-  saved completion state. A pending draft is applied in the same transaction
-  before filtering.
+  saved completion state. The Library filters the committed contents. When
+  the legacy editor supplies a pending draft, the writer applies it in the
+  same transaction before filtering.
 - An automatic thumbnail keeps its stream while that stream remains in the
   playlist. Otherwise it uses the first remaining stream, or the default
   image when empty. Permanent thumbnails are not adjusted by content edits.
-- The fragment tracks draft revisions so a completed save does not mark newer
-  edits as saved or replace them with an older result.
+- Moving or deleting a row checks that the stored order still begins with
+  the sequence shown when the action was selected. A later append survives
+  the edit. A conflicting reorder requires reloading the current order
+  before retrying.
 
 Rumble URL identity: new successful extractions retain a validated full public
 watch URL in `StreamInfo.url`, which queues, history, local playlists and download
@@ -67,75 +71,54 @@ The Room instrumentation tests live in
 
 ## Bookmarks
 
-`BookmarkFragment` edits the combined order of local playlists and remote
-playlist bookmarks. [`BookmarkSaveManager`](../app/src/main/java/org/schabi/newpipe/local/bookmark/BookmarkSaveManager.kt)
-copies that order's IDs and item types, together with pending deletions, when a
-save is requested. Local and remote IDs belong to separate tables; equal numeric
-IDs do not identify the same bookmark.
+The Library combines local playlists and remote bookmarks. Each move reads
+the current order inside a Room transaction, finds the selected entry and
+its target, and updates the display indices in both tables. A local playlist
+and a remote bookmark can have the same numeric ID. The writer uses the
+table and ID together. If either entry was removed, the move fails without
+rewriting the remaining order.
 
-- The first subscription admits a save onto the shared local-playlist write
-  queue. Its cached operation runs once and continues if observers detach.
-  Later accepted saves run after earlier ones, including across manager instances.
-- Each save applies both tables' deletions and order updates in one Room
-  transaction. Either table's write failure rolls back the transaction. Only
-  display indices are updated: stale adapter metadata cannot overwrite a newer
-  name or thumbnail, and a missing row is not recreated.
-- Completion acknowledges only the captured draft revision and deletion batch,
-  for the same saver instance. An older completion cannot mark a newer edit saved.
-  Adapter display indices are not changed to claim persistence before success.
-- Write failures leave the visible draft and pending deletions available for
-  retry. Each later save request submits the current draft as a new operation.
-  The loaded fragment's reload path retries saving instead of discarding the
-  draft. Database emissions do not replace a dirty draft. Errors use the existing
-  snackbar or detached error-reporting path.
-- Accepted writes and their completion callbacks outlive view subscriptions.
-  A dirty draft is retained when the same fragment's view is destroyed and
-  recreated. This is process-local state: a failed draft is not stored for
-  recovery after full fragment destruction or process death. Other remote
-  playlist operations retain their own scheduling and metadata-update behavior.
+The legacy bookmark adapter can still submit its captured order and pending
+deletions. Its writes and the Library's moves share the serial playlist
+writer. Once admitted, an edit continues if the screen closes. New Room
+emissions supply the committed names, thumbnails and order.
 
 ## Feed refresh
 
-[`FeedRefresh`](../app/src/main/java/org/schabi/newpipe/local/feed/service/FeedRefresh.kt)
-is one refresh. It selects the subscriptions that are due, loads each one,
-stores the results in batches and then trims old entries from the feed.
+Pull to refresh submits a network-constrained WorkManager request for the
+selected group. The app keeps one queued or running manual refresh across
+all groups. Pulling again in any group keeps the existing request. Leaving
+the screen detaches its observer. Returning to the group shows the active
+request again. A refresh of all subscriptions is visible in each group.
 
-- A channel that fails to load is reported next to the ones that worked. A
-  failure of the first query, of a database write or of the trimming fails
-  the whole run.
-- The first observer of `result` starts the run. Later observers get the same
-  outcome replayed. An observer that detaches does not stop the work.
-- `cancel` cooperatively stops admitting channel loads at the pipeline's
-  cancellation checks. Loads already under way finish, and collected results
-  are still stored. Cancellation does not interrupt these admitted loads;
-  an Odysee resolve already under way can also perform its one timeout retry,
-  so completion and the foreground refresh notification may wait through
-  that additional request timeout.
-- All of this runs inside the app's process. If Android kills the process,
-  the refresh is gone.
+The worker selects subscriptions using the original request time and loads
+up to three concurrently. Each channel's streams, membership and update
+timestamp commit together. A failed lookup leaves that subscription due
+for another refresh. If a lookup returns streams alongside extraction
+errors, the worker stores those streams and still leaves the channel due
+for another refresh. A subscription removed while loading is skipped.
+Rows from committed channels become visible as Room publishes them, even
+if a later channel fails. Manual refresh reports which channels failed.
+A failure in the initial query, a channel's database transaction or the
+final trim marks the job as failed. Earlier channel commits remain stored.
 
-Manual refresh progress and errors belong to a run and its selected group. A new
-manual run supersedes the old UI producer; timeout/destruction revokes an
-interrupted producer while its accepted database writes can still drain. Queued
-older UI events and acknowledgments cannot replace the newer run. An all-groups
-refresh applies to every group; a group-only refresh does not show its progress
-or errors in unrelated groups. Acknowledging a result leaves the current screen
-intact but new observers start idle.
+Feed visibility controls show or hide watched, partially watched and
+upcoming streams. The choices are saved in settings and affect only the
+displayed list.
 
-Feed content invalidation is observed separately from run-owned progress/errors,
-including trim-only writes to feed/streams that do not update subscription
-timestamps. Canceled drains and silent workers can therefore update the list
-without completing or resetting a newer manual run.
+Canceling a queued request removes it from the queue. During a running
+refresh, Cancel stops admission and lets the channels already loading
+finish their writes. A system stop can interrupt an extraction. WorkManager
+can run the same request again when constraints return, using the original
+cutoff so successful channels need not be fetched again.
 
-Background notification refreshes do not publish manual-feed UI state. They
-still persist their results and return the same cached notification summaries.
+Background notification refreshes use the same per-channel transaction.
+They post alerts for new streams while manual progress stays scoped to the
+user’s refresh.
 Concurrent workers have separate process-local foreground notification IDs;
 ordinary stream/channel notifications use stable tags, so their URL-derived
 numeric IDs cannot overwrite an untagged foreground slot. Existing notifications
 from older versions may remain untagged until Android dismisses them.
-
-JVM/Robolectric tests cover the queued events, group changes, canceled refresh
-draining and notification-ID collisions with controlled executors and callbacks.
 
 `FeedLoadManager` builds the refresh and does its loading and storing. It
 leaves out subscriptions of services the app does not have, and it uses a
@@ -156,37 +139,17 @@ exception causes remain available in the traces.
 
 ## Subscriptions tab
 
-Subscribed channels are grouped by their stored service ID in ascending ID
-order. For supported services, this matches the service picker: YouTube,
-SoundCloud, BitChute, Rumble, Odysee, then Kick. Within each section, channels
-retain the database's case-insensitive alphabetical name order.
+The default view groups subscribed channels by stored service ID. Within
+each service, names retain the database's case-insensitive alphabetical
+order. A heading names each service that has rows. Retired IDs keep their
+own **Unavailable service** headings. Cross-service feed groups retain
+their memberships.
 
-Only services with subscriptions get a heading. Headings span the full width
-in both list and grid layouts; unsubscribing from a section's last channel
-removes its heading.
-
-Appearance → List view mode controls channel rows. Returning to Subscriptions
-applies the resolved mode and span count without restarting the app: List uses
-mini rows, Grid/Card use grid rows, and Auto follows the screen configuration.
-The existing layout manager restores its scroll anchor when the layout changes.
-The channel-group toggle controls group presentation separately and keeps its
-selection during this refresh. An unchanged resume does not invalidate the rows.
-Its accessibility label describes the next action: **Show channel groups as grid**
-when groups use a list, or **Show channel groups as list** when they use a grid.
-Both labels currently have default-English resources.
-
-These are presentation sections, not new database records or custom feed
-groups. Custom groups can still contain channels from multiple services.
-Subscriptions from retired or unknown services remain grouped by their original
-IDs. Their headings use the translatable format **Unavailable service (ID %1$d)**
-with the actual stored ID, so different unavailable services remain distinguishable.
-The format uses the bound view's resource locale for the ID. Supported services
-use their registered names.
-
-Headers resolve service labels when bound, expose accessibility-heading metadata
-through AndroidX compatibility APIs, and wrap without a two-line ellipsis limit.
-The same heading metadata applies to the general Subscriptions section title.
-The empty list offers an import/export hint.
+The service filter and sort selection affect presentation. Added order uses
+the subscription IDs assigned as imports commit in source order. Manual
+order stores the selected IDs in settings. New subscriptions without a
+position follow the ordered entries. Switching views or clearing the
+filter leaves membership and the stored manual order intact.
 
 ## Subscription import and export
 
@@ -207,7 +170,13 @@ in the background and show its progress in a notification.
   number of successful channel lookups, including updates.
 - For YouTube Takeout, select the ZIP archive or its subscription CSV. ZIP
   import checks CSV entries in order and uses the first with subscriptions.
-- Export snapshots the subscriptions and writes them to the chosen document.
+- Export writes a snapshot in subscription ID order to the chosen document.
+  Reimporting inserts new subscriptions in that order and keeps existing
+  subscription IDs.
+- Confirming a document import retains read access in Android. Selecting an
+  export destination retains write access. The background jobs can use those
+  grants after leaving the screen. Android keeps the grants for the app. If
+  access cannot be retained, choose the file again.
 - A source that cannot be opened, an import where every channel lookup
   fails, and a write that fails come back as `Outcome.Failure`.
   Cancellation propagates to the worker. An empty source, or one containing

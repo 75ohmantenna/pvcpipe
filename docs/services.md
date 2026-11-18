@@ -41,10 +41,9 @@ YouTube, SoundCloud, BitChute, Rumble and Odysee have comments. All six have
 search and search suggestions. Rows follow service-picker order. Kiosk names
 in the table are code identifiers; `KioskTranslator` supplies localized display names.
 
-The main drawer contains local-library shortcuts, Settings and About, plus the
-service selector. It has no service-specific Live/Trending browse section.
-Kiosks remain available as main-page tabs through **Settings → Content →
-Main page content**; removing their drawer shortcuts does not remove saved tabs.
+The service picker is in the top bar. Home opens the configured main-page
+tabs. Kiosks can be selected under **Settings → Content → Main page content**.
+Feed, Library and Search are accessible from the browsing bar or rail.
 
 These are implemented extractor capabilities, not a promise that every
 website or every item is available on a particular network.

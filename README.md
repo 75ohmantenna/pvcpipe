@@ -12,7 +12,9 @@
 </div>
 
 PVCPipe stores subscriptions, playlists and playback history on your device.
-Browse subscriptions by site in a list or grid. PVCPipe is a fork of
+Browse subscriptions, playlists and search results in adaptive layouts. Feed
+refresh keeps successful channel updates visible when another channel fails.
+PVCPipe is a fork of
 [BravePipe](https://github.com/bravepipeproject/BravePipe), which is based on
 [NewPipe](https://github.com/TeamNewPipe/NewPipe).
 
