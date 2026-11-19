@@ -257,8 +257,19 @@ class AccessibilityJourney(Journey):
                     for stage in TALKBACK_STAGES:
                         target = self.read_marker(exchange, stage + "-ready", process)
                         self.touch(target)
+                        focus_retry_at = time.monotonic() + 5
+
+                        def retry_exploration():
+                            nonlocal focus_retry_at
+                            record_recovery(stage, target)
+                            if time.monotonic() >= focus_retry_at:
+                                # TalkBack can still be assigning focus as the new page appears.
+                                focus_retry_at = float("inf")
+                                self.event("talkback-exploration-retry", stage=stage)
+                                self.touch(target)
+
                         focus = self.read_marker(exchange, stage + "-focused", process,
-                                                 on_poll=lambda: record_recovery(stage, target))
+                                                 on_poll=retry_exploration)
                         require(focus["accessibilityFocused"] and focus["heading"] == stage.endswith("-heading"),
                                 f"Unexpected accessibility focus for {stage}")
                         self.event("talkback-focus", stage=stage, **focus)
