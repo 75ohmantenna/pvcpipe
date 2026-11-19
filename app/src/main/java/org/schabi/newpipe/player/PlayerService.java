@@ -469,7 +469,11 @@ public final class PlayerService extends MediaLibraryService {
             return false;
         }
         if (NotificationConstants.ACTION_CLOSE.equals(action)) {
-            destroyPlayerAndStopService();
+            if (player == null) {
+                destroyPlayerAndStopService();
+            } else {
+                player.closePlayback();
+            }
             return true;
         }
         if (player == null) {

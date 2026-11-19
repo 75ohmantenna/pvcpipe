@@ -47,6 +47,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.media3.ui.SubtitleView;
 import androidx.media3.common.VideoSize;
 
+import org.schabi.newpipe.MainActivity;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.databinding.PlayerBinding;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
@@ -144,9 +145,9 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
 
         // Note: This is for automatically playing (when "Resume playback" is off), see #6179
         if (player.getPlayWhenReady()) {
-            player.play();
+            playback.play();
         } else {
-            player.pause();
+            playback.pause();
         }
     }
 
@@ -263,11 +264,20 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
         setupVideoSurfaceIfNeeded();
     }
 
+    public void setPipPresentation(final boolean enabled) {
+        binding.surfaceView.setFitHost(enabled);
+        if (enabled) {
+            closeItemsList();
+        }
+        setPipChromeHidden(enabled);
+    }
+
     @Override
     public void removeViewFromParent() {
         // view was added to fragment
         final ViewParent parent = binding.getRoot().getParent();
         if (parent instanceof ViewGroup) {
+            clearVideoSurface();
             ((ViewGroup) parent).removeView(binding.getRoot());
         }
     }
@@ -414,6 +424,9 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
      * next lines of code will enable audio-only playback only if needed
      */
     private void onFragmentStopped() {
+        if (getParentActivity().map(Activity::isInPictureInPictureMode).orElse(false)) {
+            return;
+        }
         if (player.getCasting().isActive()) {
             return; // Casting continues independently of local minimize/background preferences.
         }
@@ -430,7 +443,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
                     });
                     break;
                 case MINIMIZE_ON_EXIT_MODE_NONE: default:
-                    player.pause();
+                    playback.pause();
                     break;
             }
         }
@@ -460,12 +473,25 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
     @Override
     public void onPlaying() {
         super.onPlaying();
+        updatePictureInPicture();
         checkLandscape();
+    }
+
+    @Override
+    public void onPaused() {
+        super.onPaused();
+        updatePictureInPicture();
+    }
+
+    private void updatePictureInPicture() {
+        getParentActivity().filter(MainActivity.class::isInstance).map(MainActivity.class::cast)
+                .ifPresent(MainActivity::updatePictureInPicture);
     }
 
     @Override
     public void onCompleted() {
         super.onCompleted();
+        updatePictureInPicture();
         if (isFullscreen) {
             toggleFullscreen();
         }
@@ -647,6 +673,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
     @Override
     public void onPlayQueueEdited() {
         super.onPlayQueueEdited();
+        updatePictureInPicture();
         showOrHideButtons();
     }
 
@@ -761,7 +788,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
             @Override
             public void onItemClick(@NonNull final StreamSegmentItem item, final int seconds) {
                 segmentAdapter.selectSegment(item);
-                player.seekTo(seconds * 1000L);
+                playback.seekTo(seconds * 1000L);
                 player.triggerProgressUpdate();
             }
 
@@ -826,7 +853,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
         return new PlayQueueItemBuilder.OnSelectedListener() {
             @Override
             public void selected(final PlayQueueItem item, final View view) {
-                player.selectQueueItem(item);
+                playback.selectQueueItem(item);
             }
 
             @Override
@@ -921,7 +948,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
     @Override
     public boolean onKeyDown(final int keyCode) {
         if (keyCode == KeyEvent.KEYCODE_SPACE && isFullscreen) {
-            player.playPause();
+            playback.playPause();
             if (player.isPlaying()) {
                 hideControls(0, 0);
             }
@@ -949,6 +976,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
     @Override
     public void onVideoSizeChanged(@NonNull final VideoSize videoSize) {
         super.onVideoSizeChanged(videoSize);
+        updatePictureInPicture();
         isVerticalVideo = videoSize.width < videoSize.height;
 
         if (globalScreenOrientationLocked(context)

@@ -273,12 +273,8 @@ public final class PvcSessionPlayer extends SimpleBasePlayer {
         if (browserFuture != null) {
             browserFuture.cancel(false);
         }
-        if (player != null && !player.exoPlayerIsNull()) {
-            if (player.getCasting().isActive()
-                    || player.getCasting().getSession().getConnectionState() != 0) {
-                player.getCasting().stop(false);
-            }
-            player.getExoPlayer().stop();
+        if (player != null) {
+            player.stopPlayback();
         }
         return Futures.immediateVoidFuture();
     }
@@ -359,16 +355,16 @@ public final class PvcSessionPlayer extends SimpleBasePlayer {
 
     @Override
     protected ListenableFuture<?> handleSetRepeatMode(final int repeatMode) {
-        if (player != null && !player.exoPlayerIsNull()) {
-            player.getExoPlayer().setRepeatMode(repeatMode);
+        if (player != null) {
+            player.setRepeatMode(repeatMode);
         }
         return Futures.immediateVoidFuture();
     }
 
     @Override
     protected ListenableFuture<?> handleSetShuffleModeEnabled(final boolean enabled) {
-        if (player != null && !player.exoPlayerIsNull()) {
-            player.getExoPlayer().setShuffleModeEnabled(enabled);
+        if (player != null) {
+            player.setShuffleModeEnabled(enabled);
         }
         return Futures.immediateVoidFuture();
     }

@@ -53,6 +53,7 @@ import com.google.android.material.appbar.AppBarLayout;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 
 import org.schabi.newpipe.App;
+import org.schabi.newpipe.MainActivity;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.database.stream.model.StreamEntity;
 import org.schabi.newpipe.databinding.FragmentVideoDetailBinding;
@@ -1154,7 +1155,8 @@ public final class VideoDetailFragment
 
             player.UIs().get(MainPlayerUi.class).ifPresent(playerUi -> {
                 // sometimes binding would be null here, even though getView() != null above u.u
-                if (binding != null) {
+                if (binding != null && !(activity instanceof MainActivity main
+                        && main.ownsPipVideoSlot())) {
                     binding.playerPlaceholder.attach(playerUi);
                 }
             });
@@ -1164,7 +1166,8 @@ public final class VideoDetailFragment
     private void removeVideoPlayerView() {
         makeDefaultHeightForVideoPlaceholder();
 
-        if (player != null) {
+        if (player != null && !(activity instanceof MainActivity main
+                && main.ownsPipVideoSlot())) {
             player.UIs().get(VideoPlayerUi.class).ifPresent(VideoPlayerUi::removeViewFromParent);
         }
     }

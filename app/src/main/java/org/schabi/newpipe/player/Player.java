@@ -98,7 +98,7 @@ import io.reactivex.rxjava3.schedulers.Schedulers;
 import org.schabi.newpipe.settings.SettingsPreferences;
 
 @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
-public final class Player implements PlaybackListener, Listener {
+public final class Player implements PlaybackListener, Listener, PlaybackController {
     public static final boolean DEBUG = MainActivity.DEBUG;
     public static final String TAG = Player.class.getSimpleName();
 
@@ -683,8 +683,7 @@ public final class Player implements PlaybackListener, Listener {
         if (DEBUG) {
             Log.d(TAG, "onPlaybackShutdown() called");
         }
-        // destroys the service, which in turn will destroy the player
-        service.destroyPlayerAndStopService();
+        closePlayback();
     }
 
     public void smoothStopForImmediateReusing() {
@@ -726,7 +725,7 @@ public final class Player implements PlaybackListener, Listener {
 
         @Override
         public void close() {
-            service.destroyPlayerAndStopService();
+            closePlayback();
         }
 
         @Override
@@ -1127,6 +1126,7 @@ public final class Player implements PlaybackListener, Listener {
         return exoPlayerIsNull() ? REPEAT_MODE_OFF : simpleExoPlayer.getRepeatMode();
     }
 
+    @Override
     public void cycleNextRepeatMode() {
         if (!exoPlayerIsNull()) {
             @RepeatMode final int repeatMode;
@@ -1142,6 +1142,13 @@ public final class Player implements PlaybackListener, Listener {
                     repeatMode = REPEAT_MODE_OFF;
                     break;
             }
+            setRepeatMode(repeatMode);
+        }
+    }
+
+    @Override
+    public void setRepeatMode(@RepeatMode final int repeatMode) {
+        if (!exoPlayerIsNull()) {
             simpleExoPlayer.setRepeatMode(repeatMode);
         }
     }
@@ -1175,9 +1182,16 @@ public final class Player implements PlaybackListener, Listener {
         notifyPlaybackUpdateToListeners();
     }
 
+    @Override
     public void toggleShuffleModeEnabled() {
         if (!exoPlayerIsNull()) {
-            simpleExoPlayer.setShuffleModeEnabled(!simpleExoPlayer.getShuffleModeEnabled());
+            setShuffleModeEnabled(!simpleExoPlayer.getShuffleModeEnabled());
+        }
+    }
+    @Override
+    public void setShuffleModeEnabled(final boolean enabled) {
+        if (!exoPlayerIsNull()) {
+            simpleExoPlayer.setShuffleModeEnabled(enabled);
         }
     }
     //endregion
@@ -1582,6 +1596,7 @@ public final class Player implements PlaybackListener, Listener {
         }
     }
 
+    @Override
     public void seekTo(final long positionMillis) {
         if (casting.isActive()) {
             casting.seek(positionMillis);
@@ -1604,6 +1619,7 @@ public final class Player implements PlaybackListener, Listener {
         seekTo(getCurrentPosition() + offsetMillis);
     }
 
+    @Override
     public void seekToDefault() {
         if (casting.isActive()) {
             casting.seek(0);
@@ -1622,6 +1638,32 @@ public final class Player implements PlaybackListener, Listener {
     //////////////////////////////////////////////////////////////////////////*/
     //region Player actions (play, pause, previous, fast-forward, ...)
 
+    @Override
+    public void stopPlayback() {
+        if (!exoPlayerIsNull()) {
+            if (casting.isActive() || casting.getSession().getConnectionState() != 0) {
+                casting.stop(false);
+            }
+            simpleExoPlayer.stop();
+        }
+    }
+
+    public void continuePlaybackAsAudio() {
+        if (!videoPlayerSelected() || casting.isActive() || playQueue == null || exoPlayerIsNull()) {
+            return;
+        }
+        setRecovery();
+        playerType = PlayerType.AUDIO;
+        UIs.selectMode(this, playerType);
+        useVideoAndSubtitles(false);
+    }
+
+    @Override
+    public void closePlayback() {
+        service.destroyPlayerAndStopService();
+    }
+
+    @Override
     public void play() {
         if (casting.isActive()) {
             casting.play();
@@ -1648,6 +1690,7 @@ public final class Player implements PlaybackListener, Listener {
         saveStreamProgressState();
     }
 
+    @Override
     public void pause() {
         if (casting.isActive()) {
             casting.pause();
@@ -1665,6 +1708,7 @@ public final class Player implements PlaybackListener, Listener {
         saveStreamProgressState();
     }
 
+    @Override
     public void playPause() {
         if (DEBUG) {
             Log.d(TAG, "onPlayPause() called");
@@ -1679,6 +1723,7 @@ public final class Player implements PlaybackListener, Listener {
         }
     }
 
+    @Override
     public void playPrevious() {
         if (DEBUG) {
             Log.d(TAG, "onPlayPrevious() called");
@@ -1701,6 +1746,7 @@ public final class Player implements PlaybackListener, Listener {
         triggerProgressUpdate();
     }
 
+    @Override
     public void playNext() {
         if (DEBUG) {
             Log.d(TAG, "onPlayNext() called");
@@ -1714,6 +1760,7 @@ public final class Player implements PlaybackListener, Listener {
         triggerProgressUpdate();
     }
 
+    @Override
     public void fastForward() {
         if (DEBUG) {
             Log.d(TAG, "fastForward() called");
@@ -1722,6 +1769,7 @@ public final class Player implements PlaybackListener, Listener {
         triggerProgressUpdate();
     }
 
+    @Override
     public void fastRewind() {
         if (DEBUG) {
             Log.d(TAG, "fastRewind() called");
@@ -1851,6 +1899,7 @@ public final class Player implements PlaybackListener, Listener {
         }
     }
 
+    @Override
     public void selectQueueItem(final PlayQueueItem item) {
         if (playQueue == null || exoPlayerIsNull()) {
             return;

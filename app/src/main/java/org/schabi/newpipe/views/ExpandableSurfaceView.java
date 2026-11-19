@@ -17,6 +17,7 @@ public class ExpandableSurfaceView extends SurfaceView {
     private float videoAspectRatio = 0.0f;
     private float scaleX = 1.0f;
     private float scaleY = 1.0f;
+    private boolean fitHost;
 
     public ExpandableSurfaceView(final Context context, final AttributeSet attrs) {
         super(context, attrs);
@@ -31,10 +32,12 @@ public class ExpandableSurfaceView extends SurfaceView {
 
         int width = MeasureSpec.getSize(widthMeasureSpec);
         final boolean verticalVideo = videoAspectRatio < 1;
+        final int mode = fitHost ? RESIZE_MODE_FIT : resizeMode;
         // Use maxHeight only on non-fit resize mode and in vertical videos
-        int height = maxHeight != 0
-                && resizeMode != RESIZE_MODE_FIT
-                && verticalVideo ? maxHeight : baseHeight;
+        int height = fitHost ? MeasureSpec.getSize(heightMeasureSpec) : baseHeight;
+        if (!fitHost && maxHeight != 0 && mode != RESIZE_MODE_FIT && verticalVideo) {
+            height = maxHeight;
+        }
 
         if (width == 0 || height == 0) {
             return;
@@ -45,13 +48,13 @@ public class ExpandableSurfaceView extends SurfaceView {
         scaleX = 1.0f;
         scaleY = 1.0f;
 
-        if (resizeMode == RESIZE_MODE_FIT) {
+        if (mode == RESIZE_MODE_FIT) {
             if (aspectDeformation > 0) {
                 height = (int) (width / videoAspectRatio);
             } else {
                 width = (int) (height * videoAspectRatio);
             }
-        } else if (resizeMode == RESIZE_MODE_ZOOM) {
+        } else if (mode == RESIZE_MODE_ZOOM) {
             if (aspectDeformation < 0) {
                 scaleY = viewAspectRatio / videoAspectRatio;
             } else {
@@ -86,6 +89,13 @@ public class ExpandableSurfaceView extends SurfaceView {
         baseHeight = base;
         maxHeight = max;
         requestLayout();
+    }
+
+    public void setFitHost(final boolean fitHost) {
+        if (this.fitHost != fitHost) {
+            this.fitHost = fitHost;
+            requestLayout();
+        }
     }
 
     public void setResizeMode(@AspectRatioFrameLayout.ResizeMode final int newResizeMode) {

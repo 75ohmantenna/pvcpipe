@@ -20,6 +20,7 @@
 
 package org.schabi.newpipe;
 
+import android.app.PictureInPictureUiState;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -38,6 +39,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
+import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
@@ -80,6 +82,8 @@ import org.schabi.newpipe.player.Player;
 import org.schabi.newpipe.player.event.OnKeyDownListener;
 import org.schabi.newpipe.player.helper.PlayerHolder;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
+import org.schabi.newpipe.player.presentation.PlayerPictureInPicture;
+import org.schabi.newpipe.player.ui.MainPlayerUi;
 import org.schabi.newpipe.settings.SettingsPreferences;
 import org.schabi.newpipe.settings.migration.MigrationManager;
 import org.schabi.newpipe.util.Constants;
@@ -118,6 +122,7 @@ public class MainActivity extends AppCompatActivity {
     private Intent pendingBrowseIntent;
     private BrowseNavigationHost browseNavigation;
     private boolean browseResumed;
+    private PlayerPictureInPicture pictureInPicture;
 
     private static final String PENDING_BROWSE_INTENT = "pending_browse_intent";
     public static final String KEY_IS_IN_BACKGROUND = "is_in_background";
@@ -165,6 +170,7 @@ public class MainActivity extends AppCompatActivity {
         mainBinding = ActivityMainBinding.inflate(getLayoutInflater());
         toolbarLayoutBinding = mainBinding.toolbarLayout;
         setContentView(mainBinding.getRoot());
+        pictureInPicture = new PlayerPictureInPicture(this);
         StatusBarBackground.install(this);
         if (savedInstanceState != null) {
             pendingBrowseIntent = savedInstanceState.getParcelable(
@@ -356,6 +362,9 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (pictureInPicture != null) {
+            pictureInPicture.close();
+        }
         super.onDestroy();
         if (!isChangingConfigurations()) {
             StateSaver.clearStateFiles();
@@ -405,6 +414,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onPostResume() {
         super.onPostResume();
         browseResumed = true;
+        pictureInPicture.onHostResumed();
         consumePendingBrowseIntent();
     }
 
@@ -414,9 +424,56 @@ public class MainActivity extends AppCompatActivity {
         super.onPause();
     }
 
+    @Override
+    public void onConfigurationChanged(@NonNull final Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        if (pictureInPicture == null || !pictureInPicture.isManagingWindow()) {
+            ActivityCompat.recreate(this);
+        }
+    }
+
+    @androidx.annotation.RequiresApi(35)
+    @Override
+    public void onPictureInPictureUiStateChanged(@NonNull final PictureInPictureUiState state) {
+        super.onPictureInPictureUiStateChanged(state);
+        if (pictureInPicture != null && state.isTransitioningToPip()) {
+            pictureInPicture.onTransitionStarted();
+        }
+    }
+
+    public boolean ownsPipVideoSlot() {
+        return pictureInPicture != null && pictureInPicture.ownsVideoSlot();
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(final boolean active,
+                                              @NonNull final Configuration newConfig) {
+        super.onPictureInPictureModeChanged(active, newConfig);
+        if (pictureInPicture != null) {
+            pictureInPicture.onModeChanged(active);
+        }
+        if (!active) {
+            consumePendingBrowseIntent();
+        }
+    }
+
+    public void updatePictureInPicture() {
+        if (pictureInPicture != null) {
+            pictureInPicture.onPlayerChanged();
+        }
+    }
+
+    private boolean enterPlaybackPictureInPicture() {
+        return PlayerHolder.getInstance().getPlayer()
+                .flatMap(player -> player.UIs().get(MainPlayerUi.class)
+                        .map(ui -> pictureInPicture.enter(player, ui)))
+                .orElse(false);
+    }
+
     private void consumePendingBrowseIntent() {
         final FragmentManager manager = getSupportFragmentManager();
-        if (!browseResumed || pendingBrowseIntent == null || manager.isStateSaved()
+        if (!browseResumed || isInPictureInPictureMode()
+                || pendingBrowseIntent == null || manager.isStateSaved()
                 || manager.findFragmentById(R.id.fragment_holder) == null) {
             return;
         }
@@ -554,13 +611,32 @@ public class MainActivity extends AppCompatActivity {
         super.onCreateOptionsMenu(menu);
         menu.add(Menu.NONE, R.id.browse_downloads, Menu.NONE, R.string.downloads);
         menu.add(Menu.NONE, R.id.browse_about, Menu.NONE, R.string.tab_about);
+        menu.add(Menu.NONE, R.id.playback_picture_in_picture, Menu.NONE, R.string.picture_in_picture);
         toolbarLayoutBinding.toolbarSearchContainer.getRoot().setVisibility(View.GONE);
         updateToolbarNavigation();
         return true;
     }
 
     @Override
+    public boolean onPrepareOptionsMenu(final Menu menu) {
+        final MenuItem action = menu.findItem(R.id.playback_picture_in_picture);
+        if (action != null) {
+            action.setVisible(PlayerHolder.getInstance().getPlayer()
+                    .map(player -> player.videoPlayerSelected() && player.isPlaying()
+                            && !player.getCasting().isActive())
+                    .orElse(false));
+        }
+        return super.onPrepareOptionsMenu(menu);
+    }
+
+    @Override
     public boolean onOptionsItemSelected(@NonNull final MenuItem item) {
+        if (item.getItemId() == R.id.playback_picture_in_picture) {
+            if (!enterPlaybackPictureInPicture()) {
+                Toast.makeText(this, R.string.pip_unavailable, Toast.LENGTH_SHORT).show();
+            }
+            return true;
+        }
         if (item.getItemId() == R.id.browse_downloads) {
             NavigationHelper.openDownloads(this);
             return true;
