@@ -5,6 +5,7 @@
 
 package org.schabi.newpipe.navigation
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.UiAutomation
 import android.graphics.Rect
 import android.os.Build
@@ -13,6 +14,7 @@ import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -44,45 +46,79 @@ class BrowseTalkBackDeviceTest {
         publish(exchange, "talkback-bound", JSONObject())
 
         val automation = instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        }
         publish(exchange, "automation-connected", JSONObject())
-        fun probe(stage: String, label: Int, heading: Boolean, activate: Boolean = false) {
+        fun probe(stage: String, label: Int, heading: Boolean, resourceId: String? = null) {
             val text = context.getString(label)
-            fun matches(node: AccessibilityNodeInfo) = node.isVisibleToUser &&
-                node.packageName?.toString() == context.packageName &&
-                (node.text?.toString() == text || node.contentDescription?.toString() == text) &&
-                node.isHeading == heading && (heading || node.isClickable)
+            fun hasLabel(node: AccessibilityNodeInfo) = node.text?.toString() == text || node.contentDescription?.toString() == text
 
-            var window: String? = null
-            val node = await("visible $text", failureDetails = { "active window was $window" }) {
-                automation.rootInActiveWindow?.let { root ->
-                    window = "${root.packageName}/${root.className}"
-                    nodes(root).firstOrNull(::matches)
+            fun matches(node: AccessibilityNodeInfo): Boolean {
+                if (!node.isVisibleToUser || node.packageName?.toString() != context.packageName ||
+                    node.isHeading != heading
+                ) {
+                    return false
                 }
+                if (heading) return hasLabel(node)
+                if (!node.isEnabled || !node.isClickable) return false
+                if (resourceId != null && node.viewIdResourceName?.substringAfterLast('/') != resourceId) {
+                    return false
+                }
+                return nodes(node).any { it.isVisibleToUser && !it.isHeading && hasLabel(it) }
+            }
+
+            val failureDetails = {
+                val root = automation.rootInActiveWindow
+                publish(
+                    exchange,
+                    "failure-tree",
+                    JSONObject().put("stage", stage)
+                        .put("nodes", JSONArray(root?.let { nodes(it).take(250).map(::describeNode).toList() }.orEmpty()))
+                )
+                "active window was ${root?.packageName}/${root?.className}"
+            }
+            val node = await("visible $text", failureDetails = failureDetails) {
+                automation.rootInActiveWindow?.let { root -> nodes(root).firstOrNull(::matches) }
             }
             val bounds = Rect().also(node::getBoundsInScreen)
             check(!bounds.isEmpty) { "Empty touch-exploration bounds for $text" }
-            val target = JSONObject().put("label", text).put("x", bounds.centerX()).put("y", bounds.centerY())
-                .put("activate", activate)
+            val target = describeNode(node).put("label", text).put("x", bounds.centerX())
+                .put("y", bounds.centerY()).put("activate", !heading)
             publish(exchange, "$stage-ready", target)
-            var focus: String? = null
-            val focused = await("TalkBack focus on $text", failureDetails = { "last focus was $focus" }) {
-                automation.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)?.also {
-                    focus = "${it.packageName}/${it.className} text=${it.text} description=${it.contentDescription}"
-                }?.takeIf(::matches)
+            val focused = await("TalkBack focus on $text", failureDetails = failureDetails) {
+                val root = automation.rootInActiveWindow ?: return@await null
+                val focus = root.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY) ?: return@await null
+                val currentTarget = nodes(root).firstOrNull(::matches) ?: return@await null
+                if (!focus.isAccessibilityFocused) return@await null
+                val matchesFocus = if (heading) {
+                    focus == currentTarget
+                } else {
+                    nodes(currentTarget).any { it == focus && !it.isHeading }
+                }
+                focus.takeIf { matchesFocus }
             }
-            publish(
-                exchange,
-                "$stage-focused",
-                JSONObject().put("label", text).put("heading", focused.isHeading)
-                    .put("accessibilityFocused", focused.isAccessibilityFocused)
-            )
+            publish(exchange, "$stage-focused", describeNode(focused).put("label", text))
         }
 
-        probe("library", R.string.browse_library, heading = false, activate = true)
+        probe("library", R.string.browse_library, heading = false, resourceId = "browse_library")
         probe("bookmarks-heading", R.string.tab_bookmarks, heading = true)
-        probe("history-button", R.string.enable_watch_history_title, heading = false, activate = true)
+        probe("history-button", R.string.enable_watch_history_title, heading = false)
         probe("history-heading", R.string.enable_watch_history_title, heading = true)
     }
+
+    private fun describeNode(node: AccessibilityNodeInfo): JSONObject = JSONObject()
+        .put("package", node.packageName?.toString())
+        .put("class", node.className?.toString())
+        .put("resourceId", node.viewIdResourceName)
+        .put("childCount", node.childCount)
+        .put("text", node.text?.toString())
+        .put("contentDescription", node.contentDescription?.toString())
+        .put("bounds", Rect().also(node::getBoundsInScreen).toShortString())
+        .put("visible", node.isVisibleToUser)
+        .put("clickable", node.isClickable)
+        .put("heading", node.isHeading)
+        .put("accessibilityFocused", node.isAccessibilityFocused)
 
     private fun nodes(node: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> = sequence {
         yield(node)

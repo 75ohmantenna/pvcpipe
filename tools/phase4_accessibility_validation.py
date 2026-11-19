@@ -193,6 +193,11 @@ class AccessibilityJourney(Journey):
                             time.sleep(.45)
                             self.touch(target, double=True)
                     require(process.wait(timeout=25) == 0, "TalkBack instrumentation command failed")
+                except (AssertionError, subprocess.TimeoutExpired):
+                    tree = self.shell("run-as", PACKAGE, "cat", f"{exchange}/failure-tree.json", check=False)
+                    if tree.returncode == 0:
+                        self.output.joinpath("failure-tree.json").write_bytes(tree.stdout)
+                    raise
                 finally:
                     if process.poll() is None:
                         process.terminate()
