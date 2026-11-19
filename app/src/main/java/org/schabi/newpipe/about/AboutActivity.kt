@@ -127,10 +127,8 @@ class AboutActivity : AppCompatActivity() {
             SoftwareComponent("Apache Commons Text", "2014 - 2020", "The Apache Software Foundation", "https://commons.apache.org/proper/commons-text/", StandardLicenses.APACHE2, noticeFilename = "third_party/commons_text_notice.txt"),
             SoftwareComponent("BravePipe", "", "evermind-zz and BravePipe contributors", "https://github.com/bravepipeproject/BravePipe", StandardLicenses.GPL3),
             SoftwareComponent("Checker Framework", "2004 - present", "The Checker Framework developers", "https://github.com/typetools/checker-framework", StandardLicenses.MIT),
-            SoftwareComponent("Cloudflare-Bypass", "2024", "Xavier Alexander Torres Calderón", "https://github.com/evermind-zz/Cloudflare-Bypass", StandardLicenses.MIT),
             SoftwareComponent("Coil", "2025", "Coil Contributors", "https://coil-kt.github.io/coil/", StandardLicenses.APACHE2),
             SoftwareComponent("commonmark-java", "2015 - 2016", "Atlassian Pty Ltd", "https://github.com/commonmark/commonmark-java", StandardLicenses.BSD2),
-            SoftwareComponent("EventBus", "2012 - 2020", "Markus Junginger, greenrobot", "https://greenrobot.org/eventbus", StandardLicenses.APACHE2),
             SoftwareComponent("Error Prone Annotations", "", "The Error Prone Authors", "https://github.com/google/error-prone", StandardLicenses.APACHE2),
             SoftwareComponent("AndroidX Media3", "2014 - 2026", "The Android Open Source Project", "https://github.com/androidx/media", StandardLicenses.APACHE2),
             SoftwareComponent("FCast sender SDK", "2023", "FUTO", "https://github.com/futo-org/fcast", StandardLicenses.MIT),
@@ -169,7 +167,6 @@ class AboutActivity : AppCompatActivity() {
             SoftwareComponent("JSR-305", "", "FindBugs contributors and Brian Goetz", "https://github.com/findbugsproject/findbugs", StandardLicenses.JSR305),
             SoftwareComponent("slimhls-converter", "", "evermind-zz and PVCPipe contributors", "https://github.com/75ohmantenna/pvcpipe/tree/master/app/libs", StandardLicenses.GPL3),
             SoftwareComponent("Wire", "2013 - 2024", "Square, Inc.", "https://github.com/square/wire", StandardLicenses.APACHE2),
-            SoftwareComponent("challengeFloatsAway", "", "evermind-zz", "https://github.com/evermind-zz/challengeFloatsAway", StandardLicenses.GPL3),
             SoftwareComponent("desugar_jdk_libs", "", "Oracle, Google and OpenJDK contributors", "https://github.com/google/desugar_jdk_libs", StandardLicenses.GPL2_CLASSPATH)
         ).apply {
             if (BuildConfig.DEBUG) {

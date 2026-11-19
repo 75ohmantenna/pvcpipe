@@ -1077,10 +1077,12 @@
     <string name="channel_tab_podcasts">Podcasts</string>
     <string name="pvc_rumble_cf_exception_info">Rumble Cloudflare error. If not already enabled, turn on Settings → PVCPipe settings → Handle Rumble Cloudflare challenge</string>
     <string name="pvc_settings_handle_cf_challenge_category_title">Cloudflare challenge</string>
-    <string name="pvc_settings_handle_cf_challenge_description">Rumble sometimes requires a Cloudflare challenge in a WebView. Cookies are used.</string>
+    <string name="pvc_settings_handle_cf_challenge_description">Show when Rumble requires verification before retrying a request.</string>
     <string name="pvc_settings_handle_cf_challenge_title">Handle Rumble Cloudflare challenge</string>
-    <string name="pvc_settings_handle_cf_challenge_interactive_description">The window closes after a successful network request.</string>
-    <string name="pvc_settings_handle_cf_challenge_interactive_title">Show interactive floating WebView window</string>
+    <string name="pvc_settings_handle_cf_challenge_interactive_description">Offer to open Rumble verification from the error panel.</string>
+    <string name="pvc_settings_handle_cf_challenge_interactive_title">Offer in-app verification</string>
+    <string name="rumble_challenge_open">Open Rumble verification</string>
+    <string name="rumble_challenge_retry_required">Rumble requires verification before you can retry. If in-app verification is enabled, open it and follow Rumble’s instructions.</string>
     <string name="pvc_settings_category_debug_handling_title">Debug tools</string>
     <string name="pvc_settings_debug_logcat_viewer_title">Logcat viewer</string>
     <string name="pvc_settings_debug_logcat_viewer_summary">View, filter, and share PVCPipe\'s logcat output.</string>

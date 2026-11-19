@@ -2880,22 +2880,6 @@
             <sha256 value="41063442c8891b2774536a9b87a5062a7fd20e6f1949974c6da72f49472d6f4d" origin="Maven Central published SHA-256"/>
          </artifact>
       </component>
-      <component group="com.github.evermind-zz" name="Cloudflare-Bypass" version="c4264c53e3">
-         <artifact name="Cloudflare-Bypass-c4264c53e3.aar">
-            <sha256 value="13eb3573fc895000fb9c1fc867bcf53451c7221c685b53d59dd577336b7851ef" origin="JitPack published SHA-1"/>
-         </artifact>
-         <artifact name="Cloudflare-Bypass-c4264c53e3.module">
-            <sha256 value="9f0da815fc073cf3a52cfebfb6f3b21d1ceda10d7f8a0f2bb0bbbe13f987c8d4" origin="JitPack published SHA-1"/>
-         </artifact>
-      </component>
-      <component group="com.github.evermind-zz" name="challengeFloatsAway" version="1.1.1">
-         <artifact name="challengeFloatsAway-1.1.1.aar">
-            <sha256 value="677ec0b9ddb688cf89c749747f4201526118cd18caa164dbb624a5acf2e51629" origin="JitPack published SHA-1"/>
-         </artifact>
-         <artifact name="challengeFloatsAway-1.1.1.module">
-            <sha256 value="1546d36b71e4aca803bcedec63db293b253593331291492bbbcd5fe45f853c52" origin="JitPack published SHA-1"/>
-         </artifact>
-      </component>
       <component group="com.github.evermind-zz" name="hlsdownloader" version="1.0.0">
          <artifact name="hlsdownloader-1.0.0.jar">
             <sha256 value="f000422b880c503a3f18a01334bf0e0880d37ff311de5fca98f7438ff0f4acbe" origin="JitPack published SHA-1"/>
@@ -4849,22 +4833,6 @@
       <component group="org.gradle.kotlin.kotlin-dsl" name="org.gradle.kotlin.kotlin-dsl.gradle.plugin" version="6.7.13">
          <artifact name="org.gradle.kotlin.kotlin-dsl.gradle.plugin-6.7.13.pom">
             <sha256 value="770d3e472164cfbdb5f8f8a6cd008b07e8c25f484ed7d3bd823b57ae5a4252da" origin="Gradle Plugin Portal published SHA-1"/>
-         </artifact>
-      </component>
-      <component group="org.greenrobot" name="eventbus" version="3.3.1">
-         <artifact name="eventbus-3.3.1.aar">
-            <sha256 value="c9385f4a570f8b2ef6f8f752690077ed538c358fd4755032ab80501755838f11" origin="Maven Central published SHA-256"/>
-         </artifact>
-         <artifact name="eventbus-3.3.1.module">
-            <sha256 value="5f87af7e294cabe20cf9187ceee1e5683e44556959922d69498f3dfb60b18950" origin="Maven Central published SHA-256"/>
-         </artifact>
-      </component>
-      <component group="org.greenrobot" name="eventbus-java" version="3.3.1">
-         <artifact name="eventbus-java-3.3.1.jar">
-            <sha256 value="85f642378a25d5e41a69f8ba6cfb2fbe674e406b5437403e9f955f793d6cd991" origin="Maven Central published SHA-256"/>
-         </artifact>
-         <artifact name="eventbus-java-3.3.1.module">
-            <sha256 value="4be991e7d1fe7901a6ac06ab4506624b0d5caf7c6844d1356d999e66ef198fc1" origin="Maven Central published SHA-256"/>
          </artifact>
       </component>
       <component group="org.hamcrest" name="hamcrest-core" version="1.3">

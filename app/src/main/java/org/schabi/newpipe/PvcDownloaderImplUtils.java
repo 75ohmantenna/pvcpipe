@@ -3,12 +3,8 @@ package org.schabi.newpipe;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-import org.schabi.newpipe.pvc.feature.challenge.PvcCfChallenge403Interceptor;
-
-import com.github.evermindzz.challengefloatsaway.manager.ChallengeManagerInterface;
-import com.github.evermindzz.challengefloatsaway.manager.ChallengeServiceManager;
-
 import org.schabi.newpipe.extractor.downloader.PvcCookieManager;
+import org.schabi.newpipe.pvc.feature.challenge.PvcCfChallenge403Interceptor;
 import org.schabi.newpipe.util.PermissionHelper;
 
 import java.io.IOException;
@@ -239,18 +235,10 @@ public final class PvcDownloaderImplUtils {
 
         if (isHandleCloudflareChallengeEnabled) {
             if (rumbleInterceptor.isEmpty()) {
-                final ChallengeManagerInterface manager = new ChallengeServiceManager(
-                        App.getInstance().getApplicationContext());
-                builder.addInterceptor(new PvcCfChallenge403Interceptor(manager));
+                builder.addInterceptor(new PvcCfChallenge403Interceptor());
             }
         } else {
-            rumbleInterceptor.ifPresent(interceptor -> {
-                if (interceptor instanceof PvcCfChallenge403Interceptor) {
-                    ((PvcCfChallenge403Interceptor) interceptor).cleanupBeforeDestroy();
-                }
-                builder.interceptors().remove(interceptor);
-
-            });
+            rumbleInterceptor.ifPresent(interceptor -> builder.interceptors().remove(interceptor));
         }
     }
 

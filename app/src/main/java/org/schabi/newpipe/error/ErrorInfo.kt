@@ -8,6 +8,8 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.upstream.Loader
 import java.net.UnknownHostException
+import java.util.Collections
+import java.util.IdentityHashMap
 import kotlinx.parcelize.Parcelize
 import kotlinx.parcelize.TypeParceler
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -34,6 +36,8 @@ import org.schabi.newpipe.extractor.pvc.PvcCloudFlareChallengeException
 import org.schabi.newpipe.ktx.isNetworkRelated
 import org.schabi.newpipe.player.mediasource.FailedMediaSource
 import org.schabi.newpipe.player.resolver.PlaybackResolver
+import org.schabi.newpipe.pvc.feature.challenge.RumbleChallengeDialog
+import org.schabi.newpipe.pvc.feature.challenge.RumbleChallengeRetryException
 import org.schabi.newpipe.pvc.feature.logcat.PvcLogcatDumper
 import org.schabi.newpipe.util.text.getText
 
@@ -65,6 +69,7 @@ class ErrorInfo private constructor(
      * provided by the service that can be used to solve the ReCaptcha challenge.
      */
     val recaptchaUrl: String?,
+    val rumbleChallengeUrl: String?,
     /**
      * If present, this resource can alternatively be opened in browser (useful if NewPipe is
      * badly broken).
@@ -103,6 +108,7 @@ class ErrorInfo private constructor(
         isReportable(throwable),
         isRetryable(throwable),
         solvableCaptchaUrl(throwable),
+        rumbleChallengeUrlFrom(throwable),
         openInBrowserUrl,
         PvcLogcatDumper.triggerLogCapture(context)
     )
@@ -132,6 +138,7 @@ class ErrorInfo private constructor(
         throwables.any(::isReportable),
         throwables.isEmpty() || throwables.any(::isRetryable),
         throwables.firstNotNullOfOrNull(::solvableCaptchaUrl),
+        throwables.firstNotNullOfOrNull(::rumbleChallengeUrlFrom),
         openInBrowserUrl,
         PvcLogcatDumper.triggerLogCapture(context)
     )
@@ -147,7 +154,7 @@ class ErrorInfo private constructor(
         this(
             PvcErrorInfoHelper.logStackTraces(stackTraces),
             userAction, request, serviceId, ErrorMessage(message),
-            true, false, null, null,
+            true, false, null, null, null,
             PvcLogcatDumper.triggerLogCapture()
         )
 
@@ -251,6 +258,20 @@ class ErrorInfo private constructor(
             return url.takeIf(::isCaptchaSupportedUrl)
         }
 
+        private fun rumbleChallenge(throwable: Throwable?): RumbleChallengeRetryException? {
+            val causes = Collections.newSetFromMap(IdentityHashMap<Throwable, Boolean>())
+            var current = throwable
+            while (current != null && causes.add(current)) {
+                if (current is RumbleChallengeRetryException) return current
+                current = current.cause
+            }
+            return null
+        }
+
+        private fun rumbleChallengeUrlFrom(throwable: Throwable?): String? = RumbleChallengeDialog.supportedUrl(
+            rumbleChallenge(throwable)?.challengeUrl?.toString()
+        )
+
         fun throwableToStringList(throwable: Throwable) = arrayOf(throwable.stackTraceToString())
 
         fun throwableListToStringList(throwableList: List<Throwable>) = throwableList.map { it.stackTraceToString() }.toTypedArray()
@@ -261,6 +282,9 @@ class ErrorInfo private constructor(
             serviceId: Int?
         ): ErrorMessage {
             return when {
+                rumbleChallenge(throwable) != null ->
+                    ErrorMessage(R.string.rumble_challenge_retry_required)
+
                 // player exceptions
                 // some may be IOException, so do these checks before isNetworkRelated!
                 throwable is ExoPlaybackException -> {
@@ -380,7 +404,6 @@ class ErrorInfo private constructor(
                 throwable is ExtractionException ->
                     ErrorMessage(R.string.parsing_error)
 
-                // PVCPipe: if enabled PvcRumbleCloudflareManager this Exception is rare
                 throwable is PvcCloudFlareChallengeException ->
                     ErrorMessage(R.string.pvc_rumble_cf_exception_info)
 
@@ -409,6 +432,7 @@ class ErrorInfo private constructor(
         }
 
         fun isReportable(throwable: Throwable?): Boolean {
+            if (rumbleChallenge(throwable) != null) return false
             return when (throwable) {
                 // we don't have an exception, so this is a manually built error, which likely
                 // indicates that it's important and is thus reportable
@@ -438,6 +462,7 @@ class ErrorInfo private constructor(
         }
 
         fun isRetryable(throwable: Throwable?): Boolean {
+            if (rumbleChallenge(throwable) != null) return true
             return when (throwable) {
                 // if we know the content is surely not available, retrying won't help
                 is ContentNotAvailableException -> !isContentSurelyNotAvailable(throwable)

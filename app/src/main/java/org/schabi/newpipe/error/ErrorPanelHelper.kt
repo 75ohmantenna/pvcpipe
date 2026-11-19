@@ -15,6 +15,7 @@ import org.schabi.newpipe.MainActivity
 import org.schabi.newpipe.R
 import org.schabi.newpipe.ktx.animate
 import org.schabi.newpipe.ktx.clicks
+import org.schabi.newpipe.pvc.feature.challenge.RumbleChallengeDialog
 import org.schabi.newpipe.util.external_communication.ShareUtils
 import org.schabi.newpipe.util.text.setTextWithLinks
 
@@ -67,7 +68,16 @@ class ErrorPanelHelper(
         ensureDefaultVisibility()
         errorTextView.setTextWithLinks(errorInfo.getMessage(context))
 
-        if (errorInfo.recaptchaUrl != null) {
+        val rumbleUrl = errorInfo.rumbleChallengeUrl
+        if (rumbleUrl != null && RumbleChallengeDialog.isEnabled(context)) {
+            showAndSetErrorButtonAction(R.string.rumble_challenge_open) {
+                if (!fragment.isAdded || !fragment.isResumed) return@showAndSetErrorButtonAction
+                val manager = fragment.parentFragmentManager
+                if (!manager.isStateSaved && manager.findFragmentByTag(RumbleChallengeDialog.TAG) == null) {
+                    RumbleChallengeDialog.newInstance(rumbleUrl).showNow(manager, RumbleChallengeDialog.TAG)
+                }
+            }
+        } else if (errorInfo.recaptchaUrl != null) {
             showAndSetErrorButtonAction(R.string.recaptcha_solve) {
                 // Starting ReCaptcha Challenge Activity
                 val intent = Intent(context, ReCaptchaActivity::class.java)

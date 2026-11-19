@@ -22,7 +22,6 @@ desugar = "2.1.5"
 documentfile = "1.1.0"
 emoji2 = "1.4.0"
 espresso = "3.7.0"
-evermind-challengefloatsaway = "1.1.1"
 evermind-hlsdownloader = "1.0.0"
 evermind-logcattoolkit = "1.0.0"
 fcast = "0.6.1"
@@ -119,7 +118,6 @@ androidx-work-rxjava3 = { module = "androidx.work:work-rxjava3", version.ref = "
 assertj-core = { module = "org.assertj:assertj-core", version.ref = "assertj" }
 coil-core = { module = "io.coil-kt.coil3:coil", version.ref = "coil" }
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
-evermind-challengefloatsaway = { module = "com.github.evermind-zz:challengeFloatsAway", version.ref = "evermind-challengefloatsaway" }
 evermind-hlsdownloader = { module = "com.github.evermind-zz:hlsdownloader", version.ref = "evermind-hlsdownloader" }
 evermind-logcattoolkit = { module = "com.github.evermind-zz:logcat-toolkit", version.ref = "evermind-logcattoolkit" }
 fcast-sender-sdk = { module = "org.fcast:sender-sdk", version.ref = "fcast" }
