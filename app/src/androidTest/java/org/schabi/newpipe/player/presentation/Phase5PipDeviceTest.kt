@@ -1,0 +1,294 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+package org.schabi.newpipe.player.presentation
+
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.graphics.Point
+import android.graphics.Rect
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.media3.common.C
+import androidx.media3.common.Player as EnginePlayer
+import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.Espresso.openActionBarOverflowOrOptionsMenu
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.matcher.ViewMatchers.withText
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.schabi.newpipe.MainActivity
+import org.schabi.newpipe.R
+import org.schabi.newpipe.extractor.MediaFormat
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.stream.DeliveryMethod
+import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.stream.StreamType
+import org.schabi.newpipe.extractor.stream.VideoStream
+import org.schabi.newpipe.player.Player
+import org.schabi.newpipe.player.helper.PlayerHolder
+import org.schabi.newpipe.player.playqueue.SinglePlayQueue
+import org.schabi.newpipe.player.ui.MainPlayerUi
+import org.schabi.newpipe.settings.SettingsPreferences
+import org.schabi.newpipe.util.InfoCache
+import org.schabi.newpipe.util.NavigationHelper
+
+@RunWith(AndroidJUnit4::class)
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+class Phase5PipDeviceTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val automation get() = instrumentation.uiAutomation
+    private val holder = PlayerHolder.getInstance()
+
+    @Test
+    fun menuOpensSystemPipThenSystemControlsExpandAndCloseTheOwnedPlayback() {
+        val emulator = Build.FINGERPRINT.startsWith("generic") ||
+            Build.HARDWARE in setOf("ranchu", "goldfish") ||
+            Build.PRODUCT.startsWith("sdk_gphone")
+        val disposablePackage = Regex("""org\.seventyfiveohmantenna\.pvcpipe\.verification\.[a-z][a-z0-9]{1,31}\.debug""")
+        check(
+            emulator && Build.VERSION.SDK_INT in setOf(34, 37) &&
+                disposablePackage.matches(context.packageName) &&
+                InstrumentationRegistry.getArguments().getString("disposablePipEmulator") == "true"
+        ) {
+            "Use an API 34 or API 37 emulator, -Ppvcpipe.debugVerificationId, and -e disposablePipEmulator true"
+        }
+        assertFalse("Start from an idle disposable app", main { holder.isPlayerOpen })
+        val config = automation.serviceInfo
+        config.flags = config.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+            AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        automation.serviceInfo = config
+
+        val id = UUID.randomUUID().toString()
+        val media = File(context.cacheDir, "phase5-pip-$id.mp4")
+        val syntheticUrl = "https://www.bitchute.com/video/pip-fixture-$id/"
+        val serviceId = ServiceList.Bitchute.serviceId
+        val prefs = SettingsPreferences.get(context)
+        val autoplay = context.getString(R.string.autoplay_key)
+        val oldAutoplay = prefs.getString(autoplay, null)
+        val fullscreen = context.getString(R.string.start_main_player_fullscreen_key)
+        val oldFullscreen = if (prefs.contains(fullscreen)) prefs.getBoolean(fullscreen, false) else null
+        val activities = AtomicReference<MainActivity>()
+        try {
+            instrumentation.context.assets.open("phase5-pip.mp4").use { fixture ->
+                media.outputStream().use { output -> fixture.copyTo(output) }
+            }
+            val stream = StreamInfo(
+                serviceId,
+                syntheticUrl,
+                syntheticUrl,
+                StreamType.VIDEO_STREAM,
+                id,
+                "Phase 5 PiP synthetic video",
+                0
+            ).apply {
+                duration = 90
+                uploaderName = "Instrumentation"
+                likeCount = -1
+                dislikeCount = -1
+                videoStreams = listOf(
+                    VideoStream.Builder()
+                        .setId(id)
+                        .setContent(Uri.fromFile(media).toString(), true)
+                        .setMediaFormat(MediaFormat.MPEG_4)
+                        .setDeliveryMethod(DeliveryMethod.PROGRESSIVE_HTTP)
+                        .setIsVideoOnly(false)
+                        .setResolution("360p")
+                        .build()
+                )
+            }
+            val queue = SinglePlayQueue(stream)
+            val occurrence = queue.item
+            prefs.edit().putString(autoplay, context.getString(R.string.autoplay_always_key))
+                .putBoolean(fullscreen, false).apply()
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activities.set(activity)
+                    InfoCache.getInstance().putInfo(serviceId, syntheticUrl, stream, InfoCache.Type.STREAM)
+                    NavigationHelper.playOnMainPlayer(activity, queue)
+                }
+                await("real service owns a playing, visible video occurrence") {
+                    main {
+                        val player = holder.player.orElse(null)
+                        player != null && player.playQueue?.item === occurrence &&
+                            player.isCurrentSourceSynchronized &&
+                            player.isPlaying && surfaceBounds(player) != null &&
+                            player.exoPlayer.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+                    }
+                }
+                val player = main { holder.player.orElseThrow() }
+                val engine = main { player.exoPlayer }
+                main { engine.repeatMode = EnginePlayer.REPEAT_MODE_ONE }
+
+                fun enterThroughAppMenu() {
+                    main { activities.get().invalidateOptionsMenu() }
+                    openActionBarOverflowOrOptionsMenu(context)
+                    onView(withText(R.string.picture_in_picture)).perform(click())
+                    await("Android puts the activity in PiP") {
+                        main { activities.get().isInPictureInPictureMode }
+                    }
+                    assertSame("PiP retains the service Player", player, main { holder.player.orElse(null) })
+                    assertSame("PiP retains the engine", engine, main { player.exoPlayer })
+                    assertSame("PiP retains the selected occurrence", occurrence, main { player.playQueue?.item })
+                    assertVisibleAdvancingVideo(player)
+                }
+
+                enterThroughAppMenu()
+                tapVideo(player)
+                performSystemAction("expand_button")
+                await("Android expands the same activity and the video is ready") {
+                    main {
+                        val activity = activities.get()
+                        !activity.isInPictureInPictureMode && activity.hasWindowFocus() &&
+                            holder.player.orElse(null) === player && surfaceBounds(player) != null
+                    }
+                }
+                assertSame(engine, main { player.exoPlayer })
+                assertSame(occurrence, main { player.playQueue?.item })
+                assertVisibleAdvancingVideo(player)
+
+                enterThroughAppMenu()
+                tapVideo(player)
+                performSystemAction(label = context.getString(R.string.pip_close))
+                await("PiP close finishes the host and releases playback") {
+                    main { activities.get().isDestroyed && !holder.isPlayerOpen }
+                }
+            }
+        } finally {
+            main { if (holder.isPlayerOpen) holder.stopService() }
+            val restore = prefs.edit()
+            if (oldAutoplay == null) restore.remove(autoplay) else restore.putString(autoplay, oldAutoplay)
+            if (oldFullscreen == null) restore.remove(fullscreen) else restore.putBoolean(fullscreen, oldFullscreen)
+            restore.apply()
+            InfoCache.getInstance().removeInfo(serviceId, syntheticUrl, InfoCache.Type.STREAM)
+            media.delete()
+        }
+    }
+
+    private fun surfaceBounds(player: Player): Rect? {
+        val surface = player.UIs().get(MainPlayerUi::class.java).orElse(null)?.binding?.surfaceView
+            ?: return null
+        val rect = Rect()
+        val globalOffset = Point()
+        if (!surface.isShown || !surface.holder.surface.isValid ||
+            !surface.getGlobalVisibleRect(rect, globalOffset) || rect.isEmpty
+        ) {
+            return null
+        }
+        val screen = IntArray(2).also(surface::getLocationOnScreen)
+        rect.offset(screen[0] - globalOffset.x, screen[1] - globalOffset.y)
+        return rect
+    }
+
+    private fun assertVisibleAdvancingVideo(player: Player) {
+        val position = main { player.exoPlayer.currentPosition }
+        await("video transport clock advances on the same engine") {
+            main { player.exoPlayer.currentPosition > position + 200 }
+        }
+        await("a decoded, colored frame is visible on the display") {
+            val bounds = main { surfaceBounds(player) } ?: return@await false
+            val bitmap = automation.takeScreenshot() ?: return@await false
+            try {
+                if (bounds.left < 0 || bounds.top < 0 ||
+                    bounds.right > bitmap.width || bounds.bottom > bitmap.height
+                ) {
+                    return@await false
+                }
+                var colored = 0
+                for (column in 2..8) {
+                    for (row in 2..8) {
+                        val color = bitmap.getPixel(
+                            bounds.left + bounds.width() * column / 10,
+                            bounds.top + bounds.height() * row / 10
+                        )
+                        val channels = listOf((color shr 16) and 255, (color shr 8) and 255, color and 255)
+                        if (channels.max() - channels.min() > 60) colored++
+                    }
+                }
+                colored >= 8
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
+
+    private fun tapVideo(player: Player) {
+        val bounds = checkNotNull(main { surfaceBounds(player) })
+        val now = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(
+                now,
+                SystemClock.uptimeMillis(),
+                action,
+                bounds.exactCenterX(),
+                bounds.exactCenterY(),
+                0
+            )
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            try {
+                assertTrue("Inject PiP tap event", automation.injectInputEvent(event, true))
+            } finally {
+                event.recycle()
+            }
+        }
+    }
+
+    private fun performSystemAction(id: String? = null, label: String? = null) {
+        await("find and click PiP system action ${id ?: label}") {
+            automation.windows.any { window ->
+                val root = window.root ?: return@any false
+                clickMatchingNode(root, id, label)
+            }
+        }
+    }
+
+    private fun clickMatchingNode(node: AccessibilityNodeInfo, id: String?, label: String?): Boolean {
+        val matchesId = id != null && node.viewIdResourceName?.substringAfterLast('/') == id
+        val matchesLabel = label != null &&
+            (node.contentDescription?.toString() == label || node.text?.toString() == label)
+        if (node.isVisibleToUser && (matchesId || matchesLabel)) {
+            var target: AccessibilityNodeInfo? = node
+            while (target != null) {
+                if (target.isClickable &&
+                    target.performAction(AccessibilityNodeInfo.ACTION_CLICK, Bundle.EMPTY)
+                ) {
+                    return true
+                }
+                target = target.parent
+            }
+        }
+        return (0 until node.childCount).any { index ->
+            node.getChild(index)?.let { clickMatchingNode(it, id, label) } == true
+        }
+    }
+
+    private fun await(description: String, condition: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + 45_000
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (condition()) return
+            SystemClock.sleep(100)
+        }
+        throw AssertionError("Timed out waiting for $description")
+    }
+
+    private fun <T> main(block: () -> T): T {
+        val result = AtomicReference<Result<T>>()
+        instrumentation.runOnMainSync { result.set(runCatching(block)) }
+        return result.get().getOrThrow()
+    }
+}
