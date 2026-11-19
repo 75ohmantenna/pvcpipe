@@ -26,8 +26,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -200,95 +202,101 @@ internal fun LibraryList(
     val filteredState = rememberLazyListState()
     val listState = if (query.isBlank()) unfilteredState else filteredState
     Surface(Modifier.testTag(paneTag).semantics { testTagsAsResourceId = true }) {
-        Column(Modifier.fillMaxSize()) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (closeDetail != null) {
-                    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-                    IconButton(closeDetail) {
-                        Icon(
-                            painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = stringResource(R.string.library_back_to_playlists),
-                            modifier = Modifier.graphicsLayer { scaleX = if (rtl) -1f else 1f }
-                        )
-                    }
-                }
-                Text(
-                    title,
-                    Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.headlineSmall
-                )
-                if (headerActions.isNotEmpty()) LibraryOptions(headerActions, enabled = !busy)
-            }
-            if (summary != null) {
-                Text(
-                    summary,
-                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-            primaryActions.forEach { action ->
-                TextButton(
-                    onClick = action.run,
-                    modifier = Modifier.padding(horizontal = 8.dp).heightIn(min = 48.dp),
-                    enabled = !busy
-                ) { Text(stringResource(action.label)) }
-            }
-            if (filter) {
-                OutlinedTextField(
-                    query,
-                    { query = it },
-                    modifier = Modifier.testTag("${paneTag}_filter")
-                        .fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    label = { Text(stringResource(R.string.library_filter)) },
-                    trailingIcon = if (query.isEmpty()) {
-                        null
-                    } else {
-                        {
-                            IconButton(onClick = { query = "" }) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val availableHeight = maxHeight
+            val largeText = LocalDensity.current.fontScale >= 1.5f
+            val condensed = largeText && availableHeight < 360.dp
+            // Cap the controls independently so large text never consumes the list viewport.
+            val headerLimit = maxOf(availableHeight - 88.dp, availableHeight / 2)
+            val menuActions = if (condensed) primaryActions + headerActions else headerActions
+            val visibleActions = if (condensed) emptyList() else primaryActions
+            Column(Modifier.fillMaxSize()) {
+                Column(Modifier.heightIn(max = headerLimit).verticalScroll(rememberScrollState())) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (closeDetail != null) {
+                            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                            IconButton(closeDetail) {
                                 Icon(
-                                    painterResource(R.drawable.ic_close),
-                                    contentDescription = stringResource(R.string.library_clear_filter)
+                                    painterResource(R.drawable.ic_arrow_back),
+                                    contentDescription = stringResource(R.string.library_back_to_playlists),
+                                    modifier = Modifier.graphicsLayer { scaleX = if (rtl) -1f else 1f }
                                 )
                             }
                         }
-                    },
-                    singleLine = true
-                )
-            }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (writeFailed) {
-                Text(
-                    stringResource(R.string.library_edit_failed),
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-            HorizontalDivider()
-            when (data) {
-                LibraryData.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-
-                LibraryData.Failed -> LibraryMessage(R.string.general_error, retry)
-
-                is LibraryData.Ready -> {
-                    val rows = remember(data.value, query) {
-                        data.value.filter { row ->
-                            val search = query.trim()
-                            row.title.contains(search, ignoreCase = true) ||
-                                row.detail.contains(search, ignoreCase = true) ||
-                                row.source?.contains(search, ignoreCase = true) == true
-                        }
+                        Text(
+                            title,
+                            Modifier.weight(1f).semantics { heading() },
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+                        if (menuActions.isNotEmpty()) LibraryOptions(menuActions, enabled = !busy)
                     }
-                    if (rows.isEmpty()) {
-                        LibraryMessage(if (query.isBlank()) empty else R.string.library_no_matches)
-                    } else {
-                        LazyColumn(state = listState, modifier = Modifier.testTag("${paneTag}_list")) {
-                            items(rows, key = LibraryRow::key) { row ->
-                                LibraryListItem(row, busy, Modifier.testTag("${paneTag}_row_${row.key}"))
+                    if (!condensed && summary != null) LibrarySummary(summary)
+                    visibleActions.forEach { action ->
+                        TextButton(
+                            onClick = action.run,
+                            modifier = Modifier.padding(horizontal = 8.dp).heightIn(min = 48.dp),
+                            enabled = !busy
+                        ) { Text(stringResource(action.label)) }
+                    }
+                    if (filter) {
+                        OutlinedTextField(
+                            query,
+                            { query = it },
+                            modifier = Modifier.testTag("${paneTag}_filter")
+                                .fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                            label = { Text(stringResource(R.string.library_filter)) },
+                            trailingIcon = if (query.isEmpty()) {
+                                null
+                            } else {
+                                {
+                                    IconButton(onClick = { query = "" }) {
+                                        Icon(
+                                            painterResource(R.drawable.ic_close),
+                                            contentDescription = stringResource(R.string.library_clear_filter)
+                                        )
+                                    }
+                                }
+                            },
+                            singleLine = true
+                        )
+                    }
+                    if (condensed && summary != null) LibrarySummary(summary)
+                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (writeFailed) {
+                        Text(
+                            stringResource(R.string.library_edit_failed),
+                            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    HorizontalDivider()
+                }
+                when (data) {
+                    LibraryData.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+
+                    LibraryData.Failed -> LibraryMessage(R.string.general_error, retry)
+
+                    is LibraryData.Ready -> {
+                        val rows = remember(data.value, query) {
+                            val search = query.trim()
+                            data.value.filter { row ->
+                                row.title.contains(search, ignoreCase = true) ||
+                                    row.detail.contains(search, ignoreCase = true) ||
+                                    row.source?.contains(search, ignoreCase = true) == true
+                            }
+                        }
+                        if (rows.isEmpty()) {
+                            LibraryMessage(if (query.isBlank()) empty else R.string.library_no_matches)
+                        } else {
+                            LazyColumn(state = listState, modifier = Modifier.testTag("${paneTag}_list")) {
+                                items(rows, key = LibraryRow::key) { row ->
+                                    LibraryListItem(row, busy, Modifier.testTag("${paneTag}_row_${row.key}"))
+                                }
                             }
                         }
                     }
@@ -296,6 +304,15 @@ internal fun LibraryList(
             }
         }
     }
+}
+
+@Composable
+private fun LibrarySummary(summary: String) {
+    Text(
+        summary,
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.bodyMedium
+    )
 }
 
 @Composable

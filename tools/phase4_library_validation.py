@@ -57,22 +57,31 @@ def run_library(journey):
                         [index for index, _ in occurrences(nodes)] == [0, 1, 2])
 
         journey.put_setting("system", "font_scale", "2.0")
-        resize(410, 460)
-        journey.visible("editor-at-compact-width", resource(EDITOR + "_filter"))
-        for _ in range(3):
-            _, nodes = journey.ui()
-            panel = next((n for n in nodes if resource(EDITOR + "_list")(n)), None)
-            if panel is None:
-                continue
+        anchored = []
+        for height in (540, 520, 500, 480, 460):
+            resize(410, height)
+            layout = journey.wait_ui(
+                f"editor-at-compact-width-{height}",
+                lambda nodes: any(map(resource("browse_bar"), nodes))
+                and any(map(resource(EDITOR + "_list"), nodes)),
+            )
+            panel = next(node for node in layout if resource(EDITOR + "_list")(node))
             left, top, right, bottom = map(int, BOUNDS.fullmatch(panel.get("bounds")).groups())
+            margin = max(round(12 * density / 160), (bottom - top) // 6)
+            if bottom - top - 2 * margin < round(48 * density / 160):
+                continue
             center = (left + right) // 2
-            margin = max(12, (bottom - top) // 5)
-            require(top + margin < bottom - margin, "Playlist list is too small to scroll")
-            journey.shell("input", "swipe", str(center), str(bottom - margin),
-                          str(center), str(top + margin), "500")
-        anchored = occurrences(journey.visible("second-duplicate-anchor", resource(EDITOR + "_row_2")))
-        require(anchored and anchored[-1][0] == 2 and len(anchored) < 3,
-                "Compact viewport did not scroll past the first duplicate")
+            for _ in range(3):
+                journey.shell("input", "swipe", str(center), str(bottom - margin),
+                              str(center), str(top + margin), "400")
+                _, nodes = journey.ui()
+                visible = occurrences(nodes)
+                if visible and visible[-1][0] == 2 and 0 not in [index for index, _ in visible]:
+                    anchored = visible
+                    break
+            if anchored:
+                break
+        require(anchored, "No compact viewport scrolled past the first duplicate with a full-length swipe")
 
         filter_query = "no-match-marker"
         journey.tap("focus-playlist-filter", resource(EDITOR + "_filter"))

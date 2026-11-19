@@ -9,10 +9,12 @@ import android.app.Application
 import android.graphics.Rect
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -27,6 +29,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertTrue
@@ -70,6 +73,42 @@ class LibraryStateTest {
         compose.runOnIdle { direction.value = LayoutDirection.Rtl }
         assertTrue(leftPane("detail") <= hinge.left)
         assertTrue(rightPane("primary") >= hinge.right)
+    }
+
+    @Test
+    fun largeTextOnShortPhoneKeepsEditorControlsAndRowsReachable() {
+        // The mounted 410 x 460 dp display leaves about 275 dp after system and app chrome.
+        val rows = List(18) { index ->
+            LibraryRow("fixture-$index", "Fixture stream $index", "Uploader · 10:00", "YouTube")
+        }
+        var played = false
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
+                PvcTheme(PvcThemeMode.Light) {
+                    Box(Modifier.size(410.dp, 275.dp)) {
+                        LibraryList(
+                            title = "Fixture playlist",
+                            data = LibraryData.Ready(rows),
+                            empty = R.string.library_empty_playlist,
+                            summary = "18 videos",
+                            filter = true,
+                            primaryActions = listOf(LibraryAction(R.string.play_all) { played = true }),
+                            closeDetail = {}
+                        )
+                    }
+                }
+            }
+        }
+        val list = compose.onNodeWithTag("library_list")
+        assertTrue(list.fetchSemanticsNode().boundsInRoot.height >= 88f)
+        compose.onNodeWithTag("library_filter").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back to playlists").assertIsDisplayed()
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Play all").performClick()
+        compose.runOnIdle { assertTrue(played) }
+        list.performScrollToIndex(10)
+        compose.onNodeWithTag("library_row_fixture-10").assertIsDisplayed()
+        compose.onNodeWithTag("library_filter").assertIsDisplayed()
     }
 
     @Test
