@@ -6,11 +6,14 @@ package org.schabi.newpipe.navigation
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.SystemClock
+import androidx.appcompat.widget.Toolbar
+import androidx.compose.ui.platform.ComposeView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -86,6 +89,26 @@ class BrowseNavigationRecreationTest {
             awaitDestination(scenario, BrowseDestination.Library)
             scenario.onActivity { it.browseNavigation.selectRoot(BrowseDestination.Home) }
             awaitDestination(scenario, search)
+        }
+    }
+
+    @Test
+    fun toolbarRetainsItsAttachedComposeActionsWhenOptionsMenuIsRebuilt() {
+        assumeNotificationsGranted()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitDestination(scenario, BrowseDestination.Home)
+            lateinit var original: ComposeView
+            scenario.onActivity { activity ->
+                original = activity.findViewById(R.id.browse_toolbar_actions)
+                assertTrue(original.isAttachedToWindow)
+                assertSame(activity.findViewById<Toolbar>(R.id.toolbar), original.parent)
+                activity.invalidateOptionsMenu()
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { activity ->
+                assertSame(original, activity.findViewById<ComposeView>(R.id.browse_toolbar_actions))
+                assertTrue(original.isAttachedToWindow)
+            }
         }
     }
 

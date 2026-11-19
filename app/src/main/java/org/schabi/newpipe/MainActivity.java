@@ -30,6 +30,7 @@ import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -43,6 +44,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.Toolbar;
 import androidx.compose.ui.platform.ComposeView;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -106,7 +108,6 @@ public class MainActivity extends AppCompatActivity {
     private ActivityMainBinding mainBinding;
     private ToolbarLayoutBinding toolbarLayoutBinding;
 
-    private ComposeView browseToolbarActions;
     private BrowseShell browseShell;
     private boolean browsePlayerExpanded;
     private Rect browseHinge;
@@ -211,10 +212,16 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void setupBrowseNavigation() {
-        browseToolbarActions = new ComposeView(toolbarLayoutBinding.toolbar.getContext());
-        browseToolbarActions.setId(R.id.browse_toolbar_actions);
+        final Toolbar toolbar = toolbarLayoutBinding.toolbar;
+        final ComposeView toolbarActions = new ComposeView(toolbar.getContext());
+        toolbarActions.setId(R.id.browse_toolbar_actions);
+        // Menu presenters can measure action views while detached. Keep the Compose host
+        // attached to the toolbar independently of menu creation and invalidation.
+        toolbar.addView(toolbarActions, new Toolbar.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.END | Gravity.CENTER_VERTICAL));
         browseShell = new BrowseShell(mainBinding.browseBar, mainBinding.browseRail,
-                browseToolbarActions, this::selectBrowseRoot, this::selectService,
+                toolbarActions, this::selectBrowseRoot, this::selectService,
                 () -> NavigationHelper.openSettings(this));
         BottomSheetBehavior.from(mainBinding.fragmentPlayerHolder)
                 .addBottomSheetCallback(new BottomSheetBehavior.BottomSheetCallback() {
@@ -545,9 +552,6 @@ public class MainActivity extends AppCompatActivity {
     @Override
     public boolean onCreateOptionsMenu(final Menu menu) {
         super.onCreateOptionsMenu(menu);
-        menu.add(Menu.NONE, R.id.browse_toolbar_actions, Menu.NONE, R.string.settings)
-                .setActionView(browseToolbarActions)
-                .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         menu.add(Menu.NONE, R.id.browse_downloads, Menu.NONE, R.string.downloads);
         menu.add(Menu.NONE, R.id.browse_about, Menu.NONE, R.string.tab_about);
         toolbarLayoutBinding.toolbarSearchContainer.getRoot().setVisibility(View.GONE);
