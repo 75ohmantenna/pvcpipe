@@ -121,6 +121,22 @@ uses the default image.
 A stream reference chosen to supply the thumbnail across playlist edits.
 Displaying it still requires the stream metadata and image.
 
+## Playback
+
+**Queue occurrence**
+
+One entry in the playback queue. Repeated copies of the same stream each have
+their own occurrence ID and recovery state.
+
+**Mini player**
+
+The compact playback bar displayed inside PVCPipe while browsing.
+
+**Picture-in-picture**
+
+An Android window showing the active local video while another app or Home is
+visible. The PVCPipe playback service continues to own the engine and queue.
+
 ## Proof tokens
 
 **Proof-token session**

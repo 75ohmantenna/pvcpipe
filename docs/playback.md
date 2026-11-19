@@ -84,8 +84,15 @@ defaults and player seek routing are unchanged by this label fallback.
 ## Media3 sessions and service
 
 The app uses AndroidX Media3 ExoPlayer and one `MediaLibrarySession` hosted by
-`PlayerService`. The separate downloaded-file player also uses Media3. The
-service's `PvcSessionPlayer` exposes PVCPipe's playback policies to controllers;
+`PlayerService`. Opening a completed download attaches the existing
+`LocalPlayerActivity` route to that service. The service prepares the file URI
+in its active engine and publishes the file's title and transport state in the
+same session. Starting a stream or another file replaces the active source.
+The download view and its notification close action check the owning
+occurrence before issuing a command. Downloaded playback leaves stream history
+alone.
+
+The service's `PvcSessionPlayer` exposes PVCPipe's playback policies to controllers;
 it does not give system controllers a second independently managed engine
 playlist. Next/previous, selection, seeks, repeat, shuffle and speed route through
 the application player, including active FCast playback. A floating queue window
@@ -290,11 +297,21 @@ the current fragment, engine and playback readiness in that order, where present
 Engine teardown alone leaves the surviving UI usable; terminal destruction stops
 its delayed callbacks, animations and menus before another UI uses the binding.
 
-`MainPlayerUi.attachTo` owns transfer into the detail container and surface
-readiness. Repeating attachment to the same container keeps the view in place,
-while still connecting a newly available engine. Engine creation also retries
-surface readiness for an already attached UI. The fragment owns container geometry;
-popup window attachment remains with the popup UI.
+`MainPlayerUi.attachTo` moves the service-owned video view between the detail
+container, compact preview and Android picture-in-picture. Repeating attachment
+to the same container keeps the view in place and retries surface readiness.
+Engine creation also retries readiness for an already attached UI. The fragment
+owns inline layout, Android owns the PiP window, and the legacy popup UI still
+owns the explicit floating popup route.
+
+**Continue as audio** is the default background behavior. An existing explicit
+popup background choice selects Android picture-in-picture. Automatic entry
+requires an active, playing local video and an attached visible surface.
+Starting a tracked picker or other deliberate activity excursion suppresses it
+until the result or foreground return. The app uses audio on background entry
+when video cannot enter PiP. The player controls also offer an explicit
+picture-in-picture action for playing video. PiP transport checks the active
+source occurrence before applying a command.
 
 `PlayerUiListTest` covers real main/popup UI construction, binding reuse and
 teardown with a controlled player, and separately controls replacement construction
