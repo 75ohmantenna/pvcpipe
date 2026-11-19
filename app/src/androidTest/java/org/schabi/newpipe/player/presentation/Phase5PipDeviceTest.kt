@@ -10,10 +10,7 @@ import android.content.Intent
 import android.graphics.Point
 import android.graphics.Rect
 import android.os.Build
-import android.os.Bundle
 import android.os.SystemClock
-import android.view.InputDevice
-import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.result.contract.ActivityResultContracts
@@ -64,7 +61,82 @@ class Phase5PipDeviceTest {
     private val holder = PlayerHolder.getInstance()
 
     @Test
-    fun menuOpensSystemPipThenSystemControlsExpandAndCloseTheOwnedPlayback() {
+    fun explicitControlShowsDecodedVideoInTheSamePlayback() = withPlayingVideo { activity, player, engine, selection ->
+        enterThroughPlayerControls(activity, player)
+        assertPlaybackOwner(player, engine, selection)
+        assertVisibleAdvancingVideo(player, pinned = true)
+    }
+
+    @Test
+    fun pickerSuppressesPipAndHomeEntersFromTheMiniPlayer() = withPlayingVideo { activity, player, engine, selection ->
+        main {
+            SettingsPreferences.get(context).edit()
+                .putString(
+                    context.getString(R.string.minimize_on_exit_key),
+                    context.getString(R.string.minimize_on_exit_popup_key)
+                )
+                .apply()
+            activity.updatePictureInPicture()
+        }
+        verifyPickerKeepsPipOff(activity, UUID.randomUUID().toString())
+        onView(withId(R.id.playback_drag_handle)).perform(click())
+        await("video is visible in the compact player") {
+            main {
+                player.isPlaying && player.isCurrentSourceSynchronized &&
+                    surfaceBounds(player)?.let { it.width() < 300 } == true
+            }
+        }
+        assertTrue("Start Android Home", automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
+        await("Home opens PiP from the minimized player") {
+            main { activity.isInPictureInPictureMode }
+        }
+        assertPlaybackOwner(player, engine, selection)
+        assertVisibleAdvancingVideo(player, pinned = true)
+    }
+
+    @Test
+    fun systemExpandAndCloseReturnAndReleaseTheOwnedPlayback() = withPlayingVideo { activity, player, engine, selection ->
+        enterThroughPlayerControls(activity, player)
+        performPinnedWindowAction(AccessibilityNodeInfo.ACTION_EXPAND, "expand")
+        await("Android expands the same activity and the video is ready") {
+            main {
+                !activity.isInPictureInPictureMode && activity.hasWindowFocus() &&
+                    holder.player.orElse(null) === player && surfaceBounds(player) != null
+            }
+        }
+        assertPlaybackOwner(player, engine, selection)
+        assertVisibleAdvancingVideo(player)
+
+        enterThroughPlayerControls(activity, player)
+        performPinnedWindowAction(AccessibilityNodeInfo.ACTION_DISMISS, "dismiss")
+        await("PiP close finishes the host and releases playback") {
+            main { activity.isDestroyed && !holder.isPlayerOpen }
+        }
+    }
+
+    private fun enterThroughPlayerControls(activity: MainActivity, player: Player) {
+        main { player.UIs().get(MainPlayerUi::class.java).orElseThrow().showControls(0) }
+        onView(withId(R.id.moreOptionsButton)).perform(click())
+        await("the PiP button is fully visible after expanding the controls") {
+            main {
+                val button = activity.findViewById<View>(R.id.pictureInPicture)
+                val bounds = Rect()
+                button != null && button.isShown && button.isEnabled &&
+                    button.getGlobalVisibleRect(bounds) &&
+                    bounds.width() >= button.width && bounds.height() >= button.height
+            }
+        }
+        onView(withId(R.id.pictureInPicture)).perform(click())
+        await("Android puts the activity in PiP") { main { activity.isInPictureInPictureMode } }
+    }
+
+    private fun assertPlaybackOwner(player: Player, engine: EnginePlayer, selection: PlayQueueItem) {
+        assertSame("The service Player is unchanged", player, main { holder.player.orElse(null) })
+        assertSame("The engine is unchanged", engine, main { player.exoPlayer })
+        assertSame("The playing occurrence is unchanged", selection, main { player.playQueue?.item })
+    }
+
+    private fun withPlayingVideo(observe: (MainActivity, Player, EnginePlayer, PlayQueueItem) -> Unit) {
         val emulator = Build.FINGERPRINT.startsWith("generic") ||
             Build.HARDWARE in setOf("ranchu", "goldfish") ||
             Build.PRODUCT.startsWith("sdk_gphone")
@@ -124,7 +196,7 @@ class Phase5PipDeviceTest {
                 override fun getStream(): Single<StreamInfo> = Single.just(stream)
             }
             val queue = SinglePlayQueue(occurrence)
-            prefs.edit().putString(autoplay, context.getString(R.string.autoplay_always_key))
+            prefs.edit().putString(autoplay, context.getString(R.string.autoplay_never_key))
                 .putBoolean(fullscreen, false)
                 .putString(leaving, context.getString(R.string.minimize_on_exit_background_key))
                 .apply()
@@ -134,6 +206,14 @@ class Phase5PipDeviceTest {
                     InfoCache.getInstance().putInfo(serviceId, syntheticUrl, stream, InfoCache.Type.STREAM)
                     NavigationHelper.playOnMainPlayer(activity, queue)
                 }
+                await("the detail screen is ready for explicit playback") {
+                    main {
+                        val activity = activities.get()
+                        activity.hasWindowFocus() &&
+                            activity.findViewById<View>(R.id.detail_thumbnail_play_button)?.isShown == true
+                    }
+                }
+                onView(withId(R.id.detail_thumbnail_root_layout)).perform(click())
                 await("real service owns a playing, visible video occurrence", {
                     main { playbackDetails(activities.get(), occurrence) }
                 }) {
@@ -152,68 +232,7 @@ class Phase5PipDeviceTest {
                 val selected = main { checkNotNull(player.playQueue?.item) }
                 main { engine.repeatMode = EnginePlayer.REPEAT_MODE_ONE }
 
-                fun enterThroughPlayerControls() {
-                    main {
-                        player.UIs().get(MainPlayerUi::class.java).orElseThrow().showControls(0)
-                    }
-                    onView(withId(R.id.moreOptionsButton)).perform(click())
-                    await("the PiP button is fully visible after expanding the controls") {
-                        main {
-                            val button = activities.get().findViewById<View>(R.id.pictureInPicture)
-                            val bounds = Rect()
-                            button != null && button.isShown && button.isEnabled &&
-                                button.getGlobalVisibleRect(bounds) &&
-                                bounds.width() >= button.width && bounds.height() >= button.height
-                        }
-                    }
-                    onView(withId(R.id.pictureInPicture)).perform(click())
-                    await("Android puts the activity in PiP") {
-                        main { activities.get().isInPictureInPictureMode }
-                    }
-                    assertSame("PiP retains the service Player", player, main { holder.player.orElse(null) })
-                    assertSame("PiP retains the engine", engine, main { player.exoPlayer })
-                    assertSame("PiP retains the selected occurrence", selected, main { player.playQueue?.item })
-                    assertVisibleAdvancingVideo(player, pinned = true)
-                }
-
-                enterThroughPlayerControls()
-                tapPinnedVideo()
-                performSystemAction("expand_button")
-                await("Android expands the same activity and the video is ready") {
-                    main {
-                        val activity = activities.get()
-                        !activity.isInPictureInPictureMode && activity.hasWindowFocus() &&
-                            holder.player.orElse(null) === player && surfaceBounds(player) != null
-                    }
-                }
-                assertSame(engine, main { player.exoPlayer })
-                assertSame(selected, main { player.playQueue?.item })
-                assertVisibleAdvancingVideo(player)
-
-                main {
-                    prefs.edit().putString(leaving, context.getString(R.string.minimize_on_exit_popup_key)).apply()
-                    activities.get().updatePictureInPicture()
-                }
-                verifyPickerKeepsPipOff(activities.get(), id)
-                onView(withId(R.id.playback_drag_handle)).perform(click())
-                await("video is visible in the compact player") {
-                    main {
-                        player.isPlaying && player.isCurrentSourceSynchronized &&
-                            surfaceBounds(player)?.let { it.width() < 300 } == true
-                    }
-                }
-                assertTrue("Start Android Home", automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
-                await("Home opens PiP from the minimized player") {
-                    main { activities.get().isInPictureInPictureMode }
-                }
-                assertSame(engine, main { player.exoPlayer })
-                assertSame(selected, main { player.playQueue?.item })
-                assertVisibleAdvancingVideo(player, pinned = true)
-                tapPinnedVideo()
-                performSystemAction(id = "dismiss", label = context.getString(R.string.pip_close))
-                await("PiP close finishes the host and releases playback") {
-                    main { activities.get().isDestroyed && !holder.isPlayerOpen }
-                }
+                observe(activities.get(), player, engine, selected)
             }
         } finally {
             main { if (holder.isPlayerOpen) holder.stopService() }
@@ -375,60 +394,17 @@ class Phase5PipDeviceTest {
         }
     }
 
-    private fun pinnedBounds(): Rect? = automation.windows.firstOrNull { window ->
+    private fun pinnedWindow() = automation.windows.firstOrNull { window ->
         window.isInPictureInPictureMode && window.root?.packageName?.toString() == context.packageName
-    }?.let { window ->
+    }
+
+    private fun pinnedBounds(): Rect? = pinnedWindow()?.let { window ->
         Rect().apply(window::getBoundsInScreen).takeUnless { it.isEmpty }
     }
 
-    private fun tapPinnedVideo() {
-        val bounds = checkNotNull(pinnedBounds())
-        val now = SystemClock.uptimeMillis()
-        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            if (action == MotionEvent.ACTION_UP) SystemClock.sleep(50)
-            val event = MotionEvent.obtain(
-                now,
-                SystemClock.uptimeMillis(),
-                action,
-                bounds.exactCenterX(),
-                bounds.exactCenterY(),
-                0
-            )
-            event.source = InputDevice.SOURCE_TOUCHSCREEN
-            try {
-                assertTrue("Inject PiP tap event", automation.injectInputEvent(event, true))
-            } finally {
-                event.recycle()
-            }
-        }
-    }
-
-    private fun performSystemAction(id: String? = null, label: String? = null) {
-        await("find and click PiP system action ${id ?: label}") {
-            automation.windows.any { window ->
-                val root = window.root ?: return@any false
-                clickMatchingNode(root, id, label)
-            }
-        }
-    }
-
-    private fun clickMatchingNode(node: AccessibilityNodeInfo, id: String?, label: String?): Boolean {
-        val matchesId = id != null && node.viewIdResourceName?.substringAfterLast('/') == id
-        val matchesLabel = label != null &&
-            (node.contentDescription?.toString() == label || node.text?.toString() == label)
-        if (node.isVisibleToUser && (matchesId || matchesLabel)) {
-            var target: AccessibilityNodeInfo? = node
-            while (target != null) {
-                if (target.isClickable &&
-                    target.performAction(AccessibilityNodeInfo.ACTION_CLICK, Bundle.EMPTY)
-                ) {
-                    return true
-                }
-                target = target.parent
-            }
-        }
-        return (0 until node.childCount).any { index ->
-            node.getChild(index)?.let { clickMatchingNode(it, id, label) } == true
+    private fun performPinnedWindowAction(action: Int, name: String) {
+        await("Android exposes the pinned window $name action") {
+            pinnedWindow()?.root?.performAction(action) == true
         }
     }
 
