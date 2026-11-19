@@ -42,6 +42,8 @@ translation pass in November 2026.
 
 ## Historical records
 
+- The [0.3.2 browsing verification](verification/2026-11-18-phase-4.md) records
+  host checks, screenshot coverage and the feed performance rig.
 - The [0.3.1 settings verification](verification/2026-11-18-phase-3.md) records
   storage migration, backup compatibility, and screen checks.
 - The [0.3.0 upgrade verification](verification/2026-11-18-phase-2.md) records
