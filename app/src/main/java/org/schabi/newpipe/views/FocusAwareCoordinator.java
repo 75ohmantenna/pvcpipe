@@ -50,20 +50,34 @@ public final class FocusAwareCoordinator extends CoordinatorLayout {
     public void requestChildFocus(final View child, final View focused) {
         super.requestChildFocus(child, focused);
 
-        if (!isInTouchMode()) {
+        if (isInTouchMode() || child.getParent() != this) {
+            return;
+        }
+
+        if (focused == child) {
+            child.getFocusedRect(childFocus);
+        } else if (child instanceof ViewGroup group && isDescendantOf(focused, group)) {
             if (focused.getHeight() >= getHeight()) {
                 focused.getFocusedRect(childFocus);
-
-                ((ViewGroup) child).offsetDescendantRectToMyCoords(focused, childFocus);
+                group.offsetDescendantRectToMyCoords(focused, childFocus);
             } else {
                 focused.getHitRect(childFocus);
-
-                ((ViewGroup) child).offsetDescendantRectToMyCoords((View) focused.getParent(),
-                        childFocus);
+                group.offsetDescendantRectToMyCoords((View) focused.getParent(), childFocus);
             }
-
-            requestChildRectangleOnScreen(child, childFocus, false);
+        } else {
+            // A focus callback can arrive while FragmentManager removes a view.
+            return;
         }
+
+        requestChildRectangleOnScreen(child, childFocus, false);
+    }
+
+    private static boolean isDescendantOf(final View focused, final ViewGroup group) {
+        View current = focused;
+        while (current != group && current.getParent() instanceof View parent) {
+            current = parent;
+        }
+        return current == group;
     }
 
     /**
