@@ -64,6 +64,7 @@ class Journey:
         self.device = device
         self.output = output
         self.sequence = 0
+        self.system_ui_waits = 0
         self.ui_path = f"/data/local/tmp/pvcpipe-phase4-{secrets.token_hex(8)}.xml"
 
     def event(self, kind, **values):
@@ -95,12 +96,37 @@ class Journey:
             current, nodes = self.ui()
             if current:
                 xml = current
-                if predicate(nodes):
+                button = self.system_ui_wait_button(nodes)
+                if button is not None:
+                    self.wait_for_system_ui(label, xml, button)
+                elif predicate(nodes):
                     self.save_ui(label, xml)
                     return nodes
             time.sleep(0.25)
         self.save_ui(label + "-failed", xml)
         raise AssertionError(f"Missing UI state: {label}")
+
+    @staticmethod
+    def system_ui_wait_button(nodes):
+        # System-service ANRs use the platform package in the observed emulator
+        # hierarchy. Never dismiss an app ANR or select the adjacent Close action.
+        android_nodes = [node for node in nodes if node.get("package") == "android"]
+        titles = [node for node in android_nodes
+                  if node.get("resource-id") == "android:id/alertTitle"
+                  and node.get("text") == "System UI isn't responding"]
+        buttons = [node for node in android_nodes
+                   if node.get("resource-id") == "android:id/aerr_wait" and node.get("text") == "Wait"
+                   and node.get("clickable") == "true" and node.get("enabled") == "true"]
+        return buttons[0] if len(titles) == len(buttons) == 1 else None
+
+    def wait_for_system_ui(self, label, xml, button):
+        self.save_ui(label + "-system-ui-anr", xml)
+        require(self.system_ui_waits < 2, "System UI remained unresponsive after two Wait attempts")
+        self.device.guard()
+        self.tap_node(button)
+        self.system_ui_waits += 1
+        self.event("system-ui-anr-wait", label=label, attempt=self.system_ui_waits)
+        time.sleep(1)
 
     def save_ui(self, label, xml):
         self.sequence += 1
@@ -114,17 +140,39 @@ class Journey:
         # Text and content-description can coexist on the same bounds. Require one hit.
         areas = {node.attrib["bounds"] for node in nodes if node.get("enabled") == "true"}
         require(len(areas) == 1, f"Expected one enabled match for {label}, got {areas}")
-        left, top, right, bottom = map(int, BOUNDS.fullmatch(areas.pop()).groups())
-        require(left < right and top < bottom, f"{label} has no visible hit area")
+        self.tap_bounds(areas.pop())
+
+    def tap_node(self, node):
+        self.tap_bounds(node.attrib["bounds"])
+
+    def tap_bounds(self, bounds):
+        coordinates = BOUNDS.fullmatch(bounds)
+        require(coordinates is not None, f"Invalid visible hit area: {bounds}")
+        left, top, right, bottom = map(int, coordinates.groups())
+        require(left < right and top < bottom, f"Empty visible hit area: {bounds}")
         self.shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
 
     def key(self, name):
         self.shell("input", "keyevent", name)
 
+    def recover_system_ui(self, label):
+        xml, nodes = self.ui()
+        button = self.system_ui_wait_button(nodes)
+        if button is None:
+            return False
+        self.wait_for_system_ui(label, xml, button)
+        return True
+
     def start(self, label, *intent, expected=MAIN):
-        result = self.shell("am", "start", "-W", "--user", "0", *intent, check=False)
-        output = (result.stdout + result.stderr).decode(errors="replace")
-        self.output.joinpath(f"start-{label}.txt").write_text(output)
+        for attempt in range(2):
+            result = self.shell("am", "start", "-W", "--user", "0", *intent, check=False)
+            output = (result.stdout + result.stderr).decode(errors="replace")
+            if (expected and attempt == 0 and "Status: timeout" in output
+                    and self.recover_system_ui(label + "-launch-timeout")):
+                self.output.joinpath(f"start-{label}-initial-timeout.txt").write_text(output)
+                continue
+            self.output.joinpath(f"start-{label}.txt").write_text(output)
+            break
         if expected:
             require("Status: ok" in output or "intent has been delivered" in output,
                     f"Activity launch failed ({label}): {output}")
@@ -153,15 +201,21 @@ class Journey:
                    expected=MAIN if name != "DOWNLOADS" else True)
 
     def home(self, label):
-        self.wait_ui(label, lambda nodes: (
-            bool(matches(nodes, identified("pager")))
-            and any(identified("browse_home")(node) and node.get("selected") == "true" for node in nodes)
-            and not matches(nodes, named("Just once"))
-            and not matches(nodes, named("Unsupported URL"))
-        ))
+        def home_visible(nodes):
+            app_nodes = [node for node in nodes if node.get("package") == PACKAGE]
+            return (
+                bool(matches(app_nodes, identified("pager")))
+                and any(identified("browse_home")(node) and node.get("selected") == "true"
+                        for node in app_nodes)
+                and not matches(app_nodes, named("Just once"))
+                and not matches(app_nodes, named("Unsupported URL"))
+            )
+
+        self.wait_ui(label, home_visible)
 
     def fresh_home(self):
         self.shell("am", "force-stop", "--user", "0", PACKAGE)
+        self.recover_system_ui("before-cold-launch")
         self.launcher()
         self.home("home")
 
