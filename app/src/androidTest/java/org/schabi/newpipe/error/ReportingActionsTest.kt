@@ -103,14 +103,29 @@ class ReportingActionsTest {
         press(R.string.reporting_include_log)
         var expected = ""
         scenario!!.onActivity { expected = report(it, "buildMarkdown") }
+        awaitCondition {
+            var focused = false
+            scenario!!.onActivity { focused = it.hasWindowFocus() }
+            focused
+        }
         press(R.string.reporting_copy)
-        scenario!!.onActivity { activity ->
-            val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            val clip = checkNotNull(clipboard.primaryClip)
-            assertEquals(1, clip.itemCount)
-            assertEquals(expected, clip.getItemAt(0).coerceToText(activity).toString())
-            assertNull(clip.getItemAt(0).uri)
-            assertNull(clip.getItemAt(0).intent)
+        awaitCondition {
+            var copied = false
+            scenario!!.onActivity { activity ->
+                if (activity.hasWindowFocus()) {
+                    val clipboard = activity.getSystemService(ClipboardManager::class.java)
+                    val clip = clipboard?.primaryClip
+                    if (clip != null && clip.itemCount > 0 &&
+                        clip.getItemAt(0).coerceToText(activity).toString() == expected
+                    ) {
+                        assertEquals(1, clip.itemCount)
+                        assertNull(clip.getItemAt(0).uri)
+                        assertNull(clip.getItemAt(0).intent)
+                        copied = true
+                    }
+                }
+            }
+            copied
         }
         assertTrue(outgoing.isEmpty())
     }
