@@ -135,8 +135,7 @@ class AccessibilityJourney(Journey):
                 require(self.current_posture() == state, f"App lost committed {name} posture")
                 self.output.joinpath(name + "-displays.txt").write_bytes(
                     self.shell("dumpsys", "window", "displays").stdout)
-                screenshot = self.device.adb("exec-out", "screencap", "-p").stdout
-                require(screenshot.startswith(b"\x89PNG\r\n\x1a\n"), "Invalid posture screenshot")
+                screenshot = self.posture_screenshot(name, native_fold)
                 self.output.joinpath(name + ".png").write_bytes(screenshot)
                 self.event("fold", status="observed", posture=name, committed_state=state,
                            method="emulated-hinge" if native_fold else "android-state-override",
@@ -149,6 +148,29 @@ class AccessibilityJourney(Journey):
             else:
                 self.shell("cmd", "device_state", "state", previous_override[1] if previous_override else "reset")
             self.wait_until("original posture", lambda: self.current_posture() == original_id)
+
+    def posture_screenshot(self, name, native_fold):
+        screenshot = b""
+
+        def capture():
+            nonlocal screenshot
+            arguments = ["exec-out", "screencap", "-p"]
+            if native_fold:
+                devices = self.shell("dumpsys", "display").stdout
+                active = re.findall(
+                    rb'DisplayDeviceInfo\{"Built-in Screen": uniqueId="local:(\d+)",'
+                    rb'[^\n]*?, state ON, committedState ON,', devices)
+                if len(active) != 1:
+                    return False
+                # Android swaps the physical panel while retaining logical display 0.
+                arguments.extend(("-d", active[0].decode()))
+                self.output.joinpath(name + "-display-devices.txt").write_bytes(devices)
+            result = self.device.adb(*arguments, check=False)
+            screenshot = result.stdout
+            return result.returncode == 0 and screenshot.startswith(b"\x89PNG\r\n\x1a\n")
+
+        self.wait_until(name + " screen capture", capture)
+        return screenshot
 
     def set_physical_fold(self, folded):
         command = "fold" if folded else "unfold"
