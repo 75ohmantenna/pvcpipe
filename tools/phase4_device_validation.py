@@ -554,14 +554,25 @@ class Journey:
         rows = self.work_rows()
         return None if rows is None else [row for row in rows if row[1] in (0, 1, 4)]
 
+    def has_phone_service(self):
+        status = self.shell("service", "check", "phone").stdout.decode().strip()
+        require(status in {"Service phone: found", "Service phone: not found"},
+                f"Unexpected phone service status: {status}")
+        return status == "Service phone: found"
+
     def feed(self):
         wifi = self.setting("global", "wifi_on")
+        has_phone = self.has_phone_service()
         data = self.setting("global", "mobile_data")
         airplane = self.setting("global", "airplane_mode_on")
         try:
             self.shell("cmd", "connectivity", "airplane-mode", "enable")
             self.shell("svc", "wifi", "disable")
-            self.shell("svc", "data", "disable")
+            if has_phone:
+                self.shell("svc", "data", "disable")
+            self.wait_until("no default network", lambda: any(
+                line.strip() == "Active default network: none"
+                for line in self.shell("dumpsys", "connectivity").stdout.decode().splitlines()))
             self.fresh_home()
             self.shortcut("FEED")
             self.wait_until("idle feed work", lambda: self.active_work() == [])
@@ -605,16 +616,19 @@ class Journey:
             self.device.guard()
             self.shell("cmd", "connectivity", "airplane-mode", "enable" if airplane == "1" else "disable")
             self.shell("svc", "wifi", "enable" if wifi in {"1", "2"} else "disable")
-            self.shell("svc", "data", "disable" if data == "0" else "enable")
+            if has_phone:
+                self.shell("svc", "data", "disable" if data == "0" else "enable")
 
     def active_feed(self, test_apk):
         digest = sha256(test_apk.read_bytes())
         self.device.assert_apk({"package": TEST_PACKAGE, "apk_sha256": digest})
         airplane = self.setting("global", "airplane_mode_on")
         wifi = self.setting("global", "wifi_on")
+        has_phone = self.has_phone_service()
         data = self.setting("global", "mobile_data")
         self.output.joinpath("active-feed-radios-before.json").write_text(json.dumps({
             "airplane_mode_on": airplane, "wifi_on": wifi, "mobile_data": data,
+            "has_phone_service": has_phone,
         }) + "\n")
         nonce = secrets.token_hex(16)
         self.shell("run-as", PACKAGE, "mkdir", "-p", "files")
@@ -639,7 +653,8 @@ class Journey:
                     self.shell("svc", "wifi", "enable" if wifi in {"1", "2"} else "disable")
                 finally:
                     try:
-                        self.shell("svc", "data", "disable" if data == "0" else "enable")
+                        if has_phone:
+                            self.shell("svc", "data", "disable" if data == "0" else "enable")
                     finally:
                         self.shell("run-as", PACKAGE, "rm", "-f", ALLOW_FILE)
 

@@ -53,6 +53,14 @@ class FeedWorkerInterruptionDeviceTest {
     private val context = instrumentation.targetContext.applicationContext
     private val connectivity = checkNotNull(context.getSystemService(ConnectivityManager::class.java))
 
+    private val hasTelephony by lazy {
+        when (val status = shell("service check phone").trim()) {
+            "Service phone: found" -> true
+            "Service phone: not found" -> false
+            else -> error("Unexpected phone service status: $status")
+        }
+    }
+
     @Test
     fun runningJobRetriesOnlyUncommittedChannelsAfterConnectivityStopsWork() = runBlocking {
         requireDisposable()
@@ -192,11 +200,11 @@ class FeedWorkerInterruptionDeviceTest {
     }
 
     private fun setNetwork(airplane: Boolean, wifi: Boolean, mobile: Boolean) {
-        listOf(
-            "cmd connectivity airplane-mode " + if (airplane) "enable" else "disable",
-            "svc wifi " + if (wifi) "enable" else "disable",
-            "svc data " + if (mobile) "enable" else "disable"
-        ).forEach { command ->
+        buildList {
+            add("cmd connectivity airplane-mode " + if (airplane) "enable" else "disable")
+            add("svc wifi " + if (wifi) "enable" else "disable")
+            if (hasTelephony) add("svc data " + if (mobile) "enable" else "disable")
+        }.forEach { command ->
             Log.i(TAG, "$command: ${shell(command).trim()}")
         }
     }
