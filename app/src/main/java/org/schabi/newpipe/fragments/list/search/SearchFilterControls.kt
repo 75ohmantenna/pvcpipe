@@ -44,6 +44,7 @@ import androidx.compose.ui.window.PopupProperties
 import org.schabi.newpipe.R
 import org.schabi.newpipe.extractor.search.filter.FilterGroup
 import org.schabi.newpipe.extractor.search.filter.FilterItem
+import org.schabi.newpipe.extractor.search.filter.LibraryStringIds
 import org.schabi.newpipe.fragments.list.search.filter.InjectFilterItem.DividerItem
 import org.schabi.newpipe.fragments.list.search.filter.SearchFilterLogic
 import org.schabi.newpipe.settings.SettingsPreferences
@@ -67,11 +68,10 @@ internal fun SearchFilterControls(
         }
     }
     val context = LocalContext.current
-    val filterStyle = remember(context) {
-        SettingsPreferences.get(context).getString(
-            context.getString(R.string.search_filter_ui_key),
-            context.getString(R.string.search_filter_ui_value)
-        )
+    val styleKey = stringResource(R.string.search_filter_ui_key)
+    val defaultStyle = stringResource(R.string.search_filter_ui_value)
+    val filterStyle = remember(context, styleKey, defaultStyle) {
+        SettingsPreferences.get(context).getString(styleKey, defaultStyle)
     }
     val chipStyle = filterStyle == stringResource(R.string.search_filter_ui_chip_dialog_key)
     val menuStyle = filterStyle == stringResource(R.string.search_filter_ui_option_menu_style_key)
@@ -180,11 +180,10 @@ internal fun SearchFilterControls(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FilterGroups(options: FilterOptions, chipStyle: Boolean, select: (Int) -> Unit) {
-    val context = LocalContext.current
     options.groups.filter { it.state.shown }.forEach { group ->
         group.source.nameId?.let {
             Text(
-                ServiceHelper.getTranslatedFilterString(it, context),
+                filterLabel(it),
                 Modifier.padding(top = 8.dp),
                 style = MaterialTheme.typography.titleSmall
             )
@@ -202,7 +201,7 @@ private fun FilterGroups(options: FilterOptions, chipStyle: Boolean, select: (In
                         FilterChip(
                             selected = option.state.selected,
                             onClick = { select(option.item.identifier) },
-                            label = { Text(ServiceHelper.getTranslatedFilterString(option.item.nameId, context)) }
+                            label = { Text(filterLabel(option.item.nameId)) }
                         )
                     }
                 }
@@ -230,11 +229,20 @@ private fun FilterGroups(options: FilterOptions, chipStyle: Boolean, select: (In
                         } else {
                             Checkbox(checked, onCheckedChange = null)
                         }
-                        Text(ServiceHelper.getTranslatedFilterString(option.item.nameId, context))
+                        Text(filterLabel(option.item.nameId))
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun filterLabel(id: LibraryStringIds): String {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    return remember(context, configuration, id) {
+        ServiceHelper.getTranslatedFilterString(id, context)
     }
 }
 
