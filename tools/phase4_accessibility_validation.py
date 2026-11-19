@@ -21,7 +21,7 @@ import uuid
 
 from phase2_upgrade_validation import ROOT, Device, require, sha256
 from phase3_device_validation import Clone, PORTS
-from phase4_device_validation import Journey, SEARCH, identified
+from phase4_device_validation import Journey, MAIN, SEARCH, identified
 from restore_emulator_validation import NORMAL, PACKAGE, TEST_PACKAGE
 from subscriptions_screen_validation import TALKBACK
 
@@ -131,8 +131,8 @@ class AccessibilityJourney(Journey):
             if index == 0 and double:
                 time.sleep(.04)
 
-    def read_marker(self, exchange, name, process):
-        deadline = time.monotonic() + 45
+    def read_marker(self, exchange, name, process, timeout=100):
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             result = self.shell("run-as", PACKAGE, "cat", f"{exchange}/{name}.json", check=False)
             if result.returncode == 0:
@@ -140,7 +140,7 @@ class AccessibilityJourney(Journey):
                 return json.loads(result.stdout)
             if process.poll() is not None:
                 break
-            time.sleep(.25)
+            time.sleep(1)
         raise AssertionError(f"Missing TalkBack checkpoint {name}. See talkback-instrumentation.txt")
 
     def talkback(self, test_apk):
@@ -159,9 +159,13 @@ class AccessibilityJourney(Journey):
         self.shell("run-as", PACKAGE, "mkdir", "-p", exchange)
         try:
             self.shell("run-as", PACKAGE, "touch", f"{exchange}/allow")
+            self.shell("am", "force-stop", "--user", "0", "com.android.cli.interact.instrumentation")
+            self.shell("am", "force-stop", "--user", "0", PACKAGE)
+            self.key("KEYCODE_WAKEUP")
+            self.shell("wm", "dismiss-keyguard")
             self.put_setting("secure", keys[0], TALKBACK)
             self.put_setting("secure", keys[1], "1")
-            command = ("am", "instrument", "-w", "-r", "-e", "class", TEST,
+            command = ("am", "instrument", "--user", "0", "-w", "-r", "-e", "class", TEST,
                        "-e", "phase4AccessibilityNonce", nonce, f"{TEST_PACKAGE}/{NORMAL}")
             log = self.output / "talkback-instrumentation.txt"
             with log.open("wb") as stream:
@@ -169,6 +173,14 @@ class AccessibilityJourney(Journey):
                     ["adb", "-s", self.device.serial, "shell", "-T", shlex.join(command)],
                     stdout=stream, stderr=subprocess.STDOUT)
                 try:
+                    for stage, timeout in (("runner-started", 180), ("talkback-bound", 150),
+                                           ("automation-connected", 90)):
+                        self.read_marker(exchange, stage, process, timeout)
+                        self.event("talkback-startup", stage=stage)
+                    launch = self.shell("am", "start", "--user", "0", "-n", MAIN, "-f", "0x10008000",
+                                        "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER")
+                    self.output.joinpath("talkback-activity-launch.txt").write_bytes(launch.stdout + launch.stderr)
+                    require(b"Error" not in launch.stdout + launch.stderr, "Could not launch TalkBack browse activity")
                     for stage in TALKBACK_STAGES:
                         target = self.read_marker(exchange, stage + "-ready", process)
                         self.touch(target)
