@@ -5,14 +5,15 @@
 
 package org.schabi.newpipe.local.feed.service
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
-import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -31,9 +32,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-import org.schabi.newpipe.MainActivity
 import org.schabi.newpipe.NewPipeDatabase
 import org.schabi.newpipe.R
+import org.schabi.newpipe.about.AboutActivity
 import org.schabi.newpipe.database.AppDatabase
 import org.schabi.newpipe.database.feed.model.FeedGroupEntity
 import org.schabi.newpipe.database.subscription.SubscriptionEntity
@@ -42,6 +43,7 @@ import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.settings.SettingsPreferences
+import org.schabi.newpipe.settings.SettingsPreferencesBridge
 import org.schabi.newpipe.testUtil.TestDatabase
 import org.schabi.newpipe.util.CancellableExtraction
 
@@ -63,16 +65,13 @@ class FeedWorkerInterruptionDeviceTest {
         val databaseField = NewPipeDatabase::class.java.getDeclaredField("databaseInstance")
             .apply { isAccessible = true }
         val originalDatabase = databaseField.get(null)
-        val preferences = SettingsPreferences.get(context)
-        val fastKey = context.getString(R.string.feed_use_dedicated_fetch_method_key)
-        val thresholdKey = context.getString(R.string.feed_update_threshold_key)
-        val originalFast = preferences.all[fastKey]
-        val originalThreshold = preferences.getString(thresholdKey, null)
         val originalDownloader = NewPipe.getDownloader()
         val localization = NewPipe.getPreferredLocalization()
         val country = NewPipe.getPreferredContentCountry()
         val downloader = FeedFixtureDownloader()
         val database = TestDatabase.createReplacingNewPipeDatabase()
+        var host: Activity? = null
+        var restorePreferences: (() -> Unit)? = null
         var phase = "Preparing fixtures"
         fun diagnostics(): String {
             val work = runCatching { work(manager) }.getOrNull()?.joinToString { "${it.id}: ${it.state}, attempt ${it.runAttemptCount}, stop ${it.stopReason}, output ${it.outputData}" }
@@ -85,46 +84,50 @@ class FeedWorkerInterruptionDeviceTest {
         }
         try {
             seed(database)
-            preferences.edit().putBoolean(fastKey, true).putString(thresholdKey, "300").apply()
+            restorePreferences = installFixtureSettings()
             NewPipe.init(downloader, localization, country)
             phase = "Getting a validated default network before enqueue"
             enableNetwork(::diagnostics)
             awaitPhase(30_000, ::diagnostics, ::hasValidatedNetwork)
-            ActivityScenario.launch(MainActivity::class.java).use {
-                phase = "Enqueuing the real WorkManager job"
-                FeedRefreshWorker.enqueue(context, FeedGroupEntity.GROUP_ALL_ID).result.get(10, TimeUnit.SECONDS)
-                val running = awaitWork(manager, ::diagnostics) { it.state == WorkInfo.State.RUNNING }
-                phase = "Waiting for one committed channel and one active extraction"
-                awaitPhase(30_000, ::diagnostics) { count(database, "feed") == 1 && downloader.calls(SECOND_CHANNEL) == 1 }
-                assertEquals(1, count(database, "feed_last_updated WHERE last_updated IS NOT NULL"))
+            // A local informational activity grants the app foreground eligibility without
+            // loading home feeds or using ActivityScenario's focus-changing EmptyActivity.
+            host = instrumentation.startActivitySync(
+                Intent(context, AboutActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            phase = "Enqueuing the real WorkManager job"
+            FeedRefreshWorker.enqueue(context, FeedGroupEntity.GROUP_ALL_ID).result.get(10, TimeUnit.SECONDS)
+            val running = awaitWork(manager, ::diagnostics) { it.state == WorkInfo.State.RUNNING }
+            phase = "Waiting for one committed channel and one active extraction"
+            awaitPhase(30_000, ::diagnostics) { count(database, "feed") == 1 && downloader.calls(SECOND_CHANNEL) == 1 }
+            assertEquals(1, count(database, "feed_last_updated WHERE last_updated IS NOT NULL"))
 
-                phase = "Proving a duplicate request retains the running job"
-                FeedRefreshWorker.enqueue(context, FeedGroupEntity.GROUP_ALL_ID).result.get(10, TimeUnit.SECONDS)
-                val active = work(manager).filterNot { it.state.isFinished }
-                assertEquals(listOf(running.id), active.map { it.id })
+            phase = "Proving a duplicate request retains the running job"
+            FeedRefreshWorker.enqueue(context, FeedGroupEntity.GROUP_ALL_ID).result.get(10, TimeUnit.SECONDS)
+            val active = work(manager).filterNot { it.state.isFinished }
+            assertEquals(listOf(running.id), active.map { it.id })
 
-                phase = "Disconnecting the guest and waiting for the worker to stop"
-                setNetwork(airplane = true, wifi = false, mobile = false)
-                awaitPhase(15_000, ::diagnostics) { connectivity.activeNetwork == null }
-                awaitWork(manager, ::diagnostics) { it.id == running.id && it.state == WorkInfo.State.ENQUEUED }
-                awaitPhase(10_000, ::diagnostics) { downloader.cancelledRequest }
-                assertEquals(1, count(database, "feed"))
-                assertEquals(1, count(database, "streams"))
+            phase = "Disconnecting the guest and waiting for the worker to stop"
+            setNetwork(airplane = true, wifi = false, mobile = false)
+            awaitPhase(15_000, ::diagnostics) { connectivity.activeNetwork == null }
+            awaitWork(manager, ::diagnostics) { it.id == running.id && it.state == WorkInfo.State.ENQUEUED }
+            awaitPhase(10_000, ::diagnostics) { downloader.cancelledRequest }
+            assertEquals(1, count(database, "feed"))
+            assertEquals(1, count(database, "streams"))
 
-                phase = "Restoring a validated default network"
-                enableNetwork(::diagnostics)
-                awaitPhase(30_000, ::diagnostics, ::hasValidatedNetwork)
-                phase = "Waiting for the same job ID to complete the interrupted extraction"
-                val complete = awaitWork(manager, ::diagnostics) { it.id == running.id && it.state.isFinished }
-                check(complete.state == WorkInfo.State.SUCCEEDED) { diagnostics() }
-                assertTrue(complete.runAttemptCount > running.runAttemptCount)
-                assertEquals(0, complete.outputData.getInt(FeedRefreshWorker.ERROR_COUNT, -1))
-                assertEquals(1, downloader.calls(FIRST_CHANNEL))
-                assertEquals(2, downloader.calls(SECOND_CHANNEL))
-                assertEquals(2, count(database, "feed"))
-                assertEquals(2, count(database, "streams"))
-                assertEquals(2, count(database, "feed_last_updated WHERE last_updated IS NOT NULL"))
-            }
+            phase = "Restoring a validated default network"
+            enableNetwork(::diagnostics)
+            awaitPhase(30_000, ::diagnostics, ::hasValidatedNetwork)
+            phase = "Waiting for the same job ID to complete the interrupted extraction"
+            val complete = awaitWork(manager, ::diagnostics) { it.id == running.id && it.state.isFinished }
+            check(complete.state == WorkInfo.State.SUCCEEDED) { diagnostics() }
+            assertTrue(complete.runAttemptCount > running.runAttemptCount)
+            assertEquals(0, complete.outputData.getInt(FeedRefreshWorker.ERROR_COUNT, -1))
+            assertEquals(1, downloader.calls(FIRST_CHANNEL))
+            assertEquals(2, downloader.calls(SECOND_CHANNEL))
+            assertEquals(2, count(database, "feed"))
+            assertEquals(2, count(database, "streams"))
+            assertEquals(2, count(database, "feed_last_updated WHERE last_updated IS NOT NULL"))
+            Log.i(TAG, "Native constraint stop and retry assertions passed for ${complete.id}")
         } finally {
             try {
                 try {
@@ -135,18 +138,30 @@ class FeedWorkerInterruptionDeviceTest {
             } finally {
                 downloader.release()
                 NewPipe.init(originalDownloader, localization, country)
-                val editor = preferences.edit()
-                if (originalFast is Boolean) editor.putBoolean(fastKey, originalFast) else editor.remove(fastKey)
-                if (originalThreshold != null) editor.putString(thresholdKey, originalThreshold) else editor.remove(thresholdKey)
-                editor.apply()
                 try {
-                    SettingsPreferences.flush(context)
+                    restorePreferences?.invoke()
                 } finally {
                     databaseField.set(null, originalDatabase)
                     database.close()
+                    host?.let { activity -> activity.runOnUiThread { activity.finish() } }
                 }
             }
         }
+    }
+
+    private fun installFixtureSettings(): () -> Unit {
+        // Replace only this process's settings adapter. An instrumentation crash must
+        // not leave the guest's DataStore or rollback projection with fixture values.
+        val installed = SettingsPreferences::class.java.getDeclaredField("installed").apply { isAccessible = true }
+            .get(null) as Map<*, *>
+        val entry = checkNotNull(installed[context.filesDir.absoluteFile])
+        val preferencesField = entry.javaClass.getDeclaredField("preferences").apply { isAccessible = true }
+        val original = SettingsPreferences.get(context)
+        val values = original.all.mapNotNull { (key, value) -> value?.let { key to it } }.toMap().toMutableMap()
+        values[context.getString(R.string.feed_use_dedicated_fetch_method_key)] = true
+        values[context.getString(R.string.feed_update_threshold_key)] = "300"
+        preferencesField.set(entry, SettingsPreferencesBridge(values))
+        return { preferencesField.set(entry, original) }
     }
 
     private fun requireDisposable() {
