@@ -84,10 +84,16 @@ def run_library(journey):
         require(anchored, "No compact viewport scrolled past the first duplicate with a full-length swipe")
 
         filter_query = "no-match-marker"
-        journey.tap("focus-playlist-filter", resource(EDITOR + "_filter"))
+        playlist_filter = resource(EDITOR + "_filter")
+        journey.tap("focus-playlist-filter", playlist_filter)
+        journey.visible("playlist-filter-focused",
+                        lambda node: playlist_filter(node) and node.get("focused") == "true")
         journey.shell("input", "text", filter_query)
-        journey.visible("filter-hides-occurrences", text("No matches"))
+        journey.visible("entered-playlist-filter",
+                        lambda node: playlist_filter(node) and node.get("text") == filter_query)
+        # The IME can cover the results at this viewport height.
         journey.key("KEYCODE_BACK")
+        journey.visible("filter-hides-occurrences", text("No matches"))
         journey.visible("compact-filter-before-switch", text(filter_query))
         switch_root("library-to-home", "home")
         journey.home("home-between-library-visits")
