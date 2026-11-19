@@ -54,7 +54,6 @@ class FeedWorkerInterruptionDeviceTest {
         requireDisposable()
         val manager = WorkManager.getInstance(context)
         check(work(manager).none { !it.state.isFinished }) { "Existing feed work must finish before this case" }
-        check(connectivity.activeNetwork != null) { "Start this case with emulator networking enabled" }
 
         val airplane = shell("settings get global airplane_mode_on").trim() == "1"
         val wifi = shell("settings get global wifi_on").trim() in setOf("1", "2")
@@ -76,6 +75,8 @@ class FeedWorkerInterruptionDeviceTest {
             seed(database)
             preferences.edit().putBoolean(fastKey, true).putString(thresholdKey, "300").apply()
             NewPipe.init(downloader, localization, country)
+            setNetwork(airplane = false, wifi = true, mobile = true)
+            withTimeout(30_000) { await { connectivity.activeNetwork != null } }
             ActivityScenario.launch(MainActivity::class.java).use {
                 withTimeout(120_000) {
                     FeedRefreshWorker.enqueue(context, FeedGroupEntity.GROUP_ALL_ID)
@@ -96,7 +97,7 @@ class FeedWorkerInterruptionDeviceTest {
                     assertEquals(1, count(database, "feed"))
                     assertEquals(1, count(database, "streams"))
 
-                    restoreNetwork(airplane, wifi, mobile)
+                    setNetwork(airplane = false, wifi = true, mobile = true)
                     await { connectivity.activeNetwork != null }
                     val complete = awaitWork(manager) { it.id == running.id && it.state.isFinished }
                     assertEquals(WorkInfo.State.SUCCEEDED, complete.state)
@@ -114,7 +115,7 @@ class FeedWorkerInterruptionDeviceTest {
                 try {
                     manager.cancelUniqueWork(FeedRefreshWorker.WORK_NAME).result.get(10, TimeUnit.SECONDS)
                 } finally {
-                    restoreNetwork(airplane, wifi, mobile)
+                    setNetwork(airplane, wifi, mobile)
                 }
             } finally {
                 downloader.release()
@@ -143,7 +144,7 @@ class FeedWorkerInterruptionDeviceTest {
         check(context.filesDir.resolve("phase4-feed-worker-allow").readText() == nonce)
     }
 
-    private fun restoreNetwork(airplane: Boolean, wifi: Boolean, mobile: Boolean) {
+    private fun setNetwork(airplane: Boolean, wifi: Boolean, mobile: Boolean) {
         shell("cmd connectivity airplane-mode " + if (airplane) "enable" else "disable")
         shell("svc wifi " + if (wifi) "enable" else "disable")
         shell("svc data " + if (mobile) "enable" else "disable")
