@@ -439,16 +439,26 @@ class Journey:
             self.visible("dpad-opens-feed", identified("compose_feed_screen"))
             self.key("KEYCODE_BACK")
             self.home("dpad-back-home")
-            self.start("dpad-stream", "-a", ACTIONS["VIEW"], "-p", PACKAGE,
-                       "-d", "vnd.youtube:aB012345678")
+            router = PACKAGE + "/org.schabi.newpipe.RouterActivity"
+            self.start("dpad-stream", "-a", ACTIONS["VIEW"], "-c", "android.intent.category.BROWSABLE",
+                       "-p", PACKAGE, "-d", "vnd.youtube:aB012345678",
+                       expected=router, slow_marker="button2")
             nodes = self.visible("large-font-choice", one_time_choice)
-            show_info_checked = any(named("Show info")(n) and n.get("checked") == "true"
-                                    for n in nodes)
-            target = "Download" if show_info_checked else "Show info"
-            self.keyboard_focus(target, named(target))
+
+            def radio(label):
+                return lambda n: (n.get("package") == PACKAGE and n.get("checkable") == "true"
+                                  and named(label)(n))
+
+            # Select an unchecked choice. Activating the last-used radio button
+            # again runs its action immediately instead of only changing selection.
+            target, choice = next(((label, radio(label)) for label in ("Show info", "Download")
+                                   if any(radio(label)(n) and n.get("checked") == "false" for n in nodes)),
+                                  (None, None))
+            require(choice is not None, "No unchecked chooser action found")
+            self.keyboard_focus(target, choice)
             self.key("KEYCODE_DPAD_CENTER")
             self.visible("dpad-selects-action",
-                         lambda n: named(target)(n) and n.get("checked") == "true")
+                         lambda n: choice(n) and n.get("checked") == "true")
             self.key("KEYCODE_BACK")
             self.home("dpad-cancel-home")
             self.event("dpad", observed="focus-and-select")
