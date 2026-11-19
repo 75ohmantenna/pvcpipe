@@ -188,6 +188,8 @@ configure<ApplicationExtension> {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
+            // Release Robolectric sandboxes and native graphics between serial test batches.
+            it.forkEvery = 50
             it.dependsOn(syncRobolectricSdks)
             it.inputs.dir(robolectricSdkDirectory)
             it.systemProperty("robolectric.dependency.dir", robolectricSdkDirectory.get().asFile.absolutePath)
