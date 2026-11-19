@@ -16,14 +16,17 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.FrameLayout;
 
+import androidx.activity.ComponentActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.views.PlayerCounterTextView;
@@ -50,32 +53,42 @@ public class PlayerControlsLayoutTest {
 
     @Test
     public void fragmentHierarchyKeepsControlsAtTheVideoEdges() {
-        final Context context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(),
-                R.style.DarkTheme);
-        final FragmentVideoDetailBinding detail = FragmentVideoDetailBinding.inflate(
-                LayoutInflater.from(context));
-        detail.detailThumbnailImageView.setLayoutParams(
-                new FrameLayout.LayoutParams(MATCH_PARENT, 203));
-        detail.detailThumbnailImageView.setMinimumHeight(203);
-        final PlayerBinding binding = PlayerBinding.inflate(LayoutInflater.from(context));
-        detail.playerPlaceholder.addView(binding.getRoot(),
-                new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
-        binding.surfaceView.setHeights(203, 640);
-        binding.surfaceView.setAspectRatio(16.0f / 9.0f);
-        binding.playbackControlRoot.setVisibility(View.VISIBLE);
-        binding.metadataView.setVisibility(View.GONE);
-        binding.playerCloseButton.setVisibility(View.VISIBLE);
-        binding.loadingPanel.setVisibility(View.GONE);
-        detail.getRoot().measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY));
-        detail.getRoot().layout(0, 0, 360, 640);
-        assertEquals(203, binding.getRoot().getHeight());
-        assertEquals(0, binding.playbackControlRoot.getTop());
-        assertEquals(203, binding.playbackControlRoot.getHeight());
-        assertEquals(0, binding.playbackWindowRoot.getTop());
-        assertEquals(203, binding.playbackWindowRoot.getHeight());
-        assertEquals(0, binding.topControls.getTop());
-        assertEquals(203, binding.bottomControls.getBottom());
+        final ActivityController<ComponentActivity> activity =
+                Robolectric.buildActivity(ComponentActivity.class).setup();
+        try {
+            final Context context = new ContextThemeWrapper(activity.get(),
+                    R.style.DarkTheme);
+            final FragmentVideoDetailBinding detail = FragmentVideoDetailBinding.inflate(
+                    LayoutInflater.from(context));
+            detail.detailThumbnailImageView.setLayoutParams(
+                    new FrameLayout.LayoutParams(MATCH_PARENT, 203));
+            detail.detailThumbnailImageView.setMinimumHeight(203);
+            final PlayerBinding binding = PlayerBinding.inflate(LayoutInflater.from(context));
+            detail.playerPlaceholder.addView(binding.getRoot(),
+                    new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+            binding.surfaceView.setHeights(203, 640);
+            binding.surfaceView.setAspectRatio(16.0f / 9.0f);
+            binding.playbackControlRoot.setVisibility(View.VISIBLE);
+            binding.metadataView.setVisibility(View.GONE);
+            binding.playerCloseButton.setVisibility(View.VISIBLE);
+            binding.loadingPanel.setVisibility(View.GONE);
+            // Measuring the detail hierarchy also measures its Compose title host.
+            activity.get().setContentView(detail.getRoot());
+            assertTrue(detail.getRoot().isAttachedToWindow());
+            detail.getRoot().measure(
+                    View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY));
+            detail.getRoot().layout(0, 0, 360, 640);
+            assertEquals(203, binding.getRoot().getHeight());
+            assertEquals(0, binding.playbackControlRoot.getTop());
+            assertEquals(203, binding.playbackControlRoot.getHeight());
+            assertEquals(0, binding.playbackWindowRoot.getTop());
+            assertEquals(203, binding.playbackWindowRoot.getHeight());
+            assertEquals(0, binding.topControls.getTop());
+            assertEquals(203, binding.bottomControls.getBottom());
+        } finally {
+            activity.pause().stop().destroy();
+        }
     }
 
     @Test
