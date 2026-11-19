@@ -11,8 +11,6 @@ import android.app.Application;
 import android.os.Bundle;
 import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
-import android.view.View;
-import android.widget.EditText;
 
 import androidx.appcompat.app.AppCompatActivity;
 
@@ -47,7 +45,7 @@ public class SearchDraftOwnershipTest {
     public void saveRecreateBackAndPaginationPreserveOwnerAndExactDraft() throws Exception {
         for (final String draft : List.of("  B  ", "")) {
             final Probe source = new Probe();
-            source.editor.setText(draft);
+            source.editor().setQuery(draft);
             final Page page = new Page("https://fixture.invalid/page-A");
             ReflectionHelpers.setField(source, "nextPage", page);
             final Bundle saved = new Bundle();
@@ -66,13 +64,13 @@ public class SearchDraftOwnershipTest {
             restored.readFrom(rowsAndPage);
             assertEquals(source.adapter().getItemsList(), restored.adapter().getItemsList());
             assertSame(page, ReflectionHelpers.getField(restored, "nextPage"));
-            ReflectionHelpers.callInstanceMethod(restored, "showSearchOnStart");
-            assertEquals(draft, restored.editor.getText().toString());
+            restored.bindEditor();
+            assertEquals(draft, restored.editor().getQuery());
             assertEquals("A", restored.searchString);
             restored.finishLoading();
             ReflectionHelpers.setField(restored, "suggestionsPanelVisible", true);
             assertTrue(restored.onBackPressed());
-            assertEquals("A", restored.editor.getText().toString());
+            assertEquals("A", restored.editor().getQuery());
             assertEquals("A", restored.searchString);
             try (var extractor = mockStatic(ExtractorHelper.class)) {
                 extractor.when(() -> ExtractorHelper.getMoreSearchItems(
@@ -87,7 +85,7 @@ public class SearchDraftOwnershipTest {
     @Test
     public void loadingResumeKeepsDraftAndExplicitSubmissionChangesOwner() {
         final Probe source = new Probe();
-        source.editor.setText("");
+        source.editor().setQuery("");
         source.markLoading();
         final Bundle saved = new Bundle();
         try (var saver = mockStatic(StateSaver.class)) {
@@ -95,15 +93,14 @@ public class SearchDraftOwnershipTest {
         }
         final Probe restored = new Probe();
         restored.restoreFragmentState(parcelRoundTrip(saved));
-        ReflectionHelpers.callInstanceMethod(restored, "showSearchOnStart");
+        restored.bindEditor();
         assertEquals("A", restored.searchString);
         restored.onResume();
         assertEquals("A", restored.searchString);
-        assertEquals("", restored.editor.getText().toString());
+        assertEquals("", restored.editor().getQuery());
         assertEquals(1, restored.loads);
-        restored.editor.setText("B");
-        ReflectionHelpers.callInstanceMethod(restored, "search",
-                ReflectionHelpers.ClassParameter.from(String.class, "B"));
+        restored.editor().setQuery("B");
+        restored.submitDraft();
         assertEquals("B", restored.searchString);
         assertEquals(2, restored.loads);
     }
@@ -114,9 +111,9 @@ public class SearchDraftOwnershipTest {
         legacy.putString("searchString" + SUFFIX, "legacy ambiguous value");
         final Probe fragment = new Probe();
         fragment.restoreFragmentState(parcelRoundTrip(legacy));
-        ReflectionHelpers.callInstanceMethod(fragment, "showSearchOnStart");
+        fragment.bindEditor();
         assertEquals("legacy ambiguous value", fragment.searchString);
-        assertEquals(fragment.searchString, fragment.editor.getText().toString());
+        assertEquals(fragment.searchString, fragment.editor().getQuery());
     }
 
     private static Bundle parcelRoundTrip(final Bundle saved) {
@@ -131,16 +128,12 @@ public class SearchDraftOwnershipTest {
     }
 
     private static final class Probe extends SearchFragment {
-        private final EditText editor;
         private int loads;
 
         Probe() {
             final var context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(),
                     R.style.DarkTheme);
             activity = mock(AppCompatActivity.class);
-            editor = new EditText(context);
-            ReflectionHelpers.setField(this, "searchEditText", editor);
-            ReflectionHelpers.setField(this, "searchToolbarContainer", new View(context));
             ReflectionHelpers.setField(this, "searchBinding",
                     FragmentSearchBinding.inflate(LayoutInflater.from(context)));
             ReflectionHelpers.setField(this, "historyRecordManager",
@@ -151,6 +144,22 @@ public class SearchDraftOwnershipTest {
                     new ArrayList<>(List.of(mock(InfoItem.class))));
             searchString = "A";
             lastSearchedString = "A";
+            searchViewModel = mock(SearchViewModel.class);
+            bindEditor();
+        }
+
+        void bindEditor() {
+            ReflectionHelpers.setField(this, "searchControls", null);
+            ReflectionHelpers.callInstanceMethod(this, "initSearchControls");
+        }
+
+        SearchControls editor() {
+            return ReflectionHelpers.getField(this, "searchControls");
+        }
+
+        void submitDraft() {
+            final SearchControls.Actions actions = ReflectionHelpers.getField(editor(), "actions");
+            actions.submit(editor().getQuery());
         }
 
         InfoListAdapter adapter() {

@@ -246,6 +246,11 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
         searchBinding = FragmentSearchBinding.bind(rootView);
         super.onViewCreated(rootView, savedInstanceState);
 
+        initSearchControls();
+        updateSearchHint(searchViewModel.getSearchFilterLogic().getSelectedContentFilterItems());
+    }
+
+    private void initSearchControls() {
         searchControls = new SearchControls(searchBinding, searchViewModel,
                 getSearchEditString(), showComposeFilters(), new SearchControls.Actions() {
                     @Override
@@ -294,7 +299,6 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
                         showPresetList();
                     }
                 });
-        updateSearchHint(searchViewModel.getSearchFilterLogic().getSelectedContentFilterItems());
     }
 
     @Override
@@ -862,6 +866,9 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
     }
 
     private String getSearchEditString() {
+        if (searchControls != null) {
+            return searchControls.getQuery();
+        }
         if (searchDraft != null) {
             return searchDraft;
         }

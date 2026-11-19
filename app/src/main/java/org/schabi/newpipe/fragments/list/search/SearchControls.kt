@@ -112,6 +112,8 @@ internal class SearchControls(
 
     fun isEditorFocused() = editorFocused
 
+    fun getQuery() = value.text
+
     fun setQuery(query: String?) {
         val next = query.orEmpty()
         val textChanged = value.text != next
@@ -133,9 +135,8 @@ internal class SearchControls(
     }
 
     fun setMetaInfo(items: Array<MetaInfo>?) {
-        val preferences = SettingsPreferences.get(context)
         metaHtml = items?.takeIf {
-            it.isNotEmpty() && preferences.getBoolean(
+            it.isNotEmpty() && SettingsPreferences.get(context).getBoolean(
                 context.getString(R.string.show_meta_info_key),
                 true
             )
