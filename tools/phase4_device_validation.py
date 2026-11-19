@@ -51,6 +51,11 @@ def named(text):
     return lambda node: text in (node.get("text"), node.get("content-desc"))
 
 
+def one_time_choice(node):
+    return (node.get("package") == PACKAGE and node.get("resource-id") == "android:id/button2"
+            and node.get("text", "").casefold() == "just once")
+
+
 def identified(resource):
     return lambda node: node.get("resource-id", "").rsplit("/", 1)[-1] == resource
 
@@ -207,7 +212,7 @@ class Journey:
                 bool(matches(app_nodes, identified("pager")))
                 and any(identified("browse_home")(node) and node.get("selected") == "true"
                         for node in app_nodes)
-                and not matches(app_nodes, named("Just once"))
+                and not matches(app_nodes, one_time_choice)
                 and not matches(app_nodes, named("Unsupported URL"))
             )
 
@@ -279,17 +284,17 @@ class Journey:
                 # All links carrying playable content may expose the existing router choices.
                 # Channel and playlist use the Show info dispatch even without playback.
                 nodes = self.wait_ui(label + "-accepted", lambda nodes: (
-                    bool(matches(nodes, named("Just once")))
+                    bool(matches(nodes, one_time_choice))
                     or (self.route_surface(nodes, dest) and self.mounted_destination(dest))
                 ), seconds=80)
-                chooser = bool(matches(nodes, named("Just once")))
+                chooser = bool(matches(nodes, one_time_choice))
                 if chooser:
                     require(matches(nodes, named("Show info")), f"{label} lost the Show info choice")
                 should_open = bool(only) or dest != "STREAM" or action not in opened_actions
                 if chooser and should_open:
                     if not any(named("Show info")(n) and n.get("checked") == "true" for n in nodes):
                         self.tap(label + "-show-info", named("Show info"))
-                    self.tap(label + "-open", named("Just once"))
+                    self.tap(label + "-open", one_time_choice)
                 if not chooser or should_open:
                     self.route_destination(label, dest)
                     observed = "destination-ui"
@@ -411,7 +416,7 @@ class Journey:
             self.home("dpad-back-home")
             self.start("dpad-stream", "-a", ACTIONS["VIEW"], "-p", PACKAGE,
                        "-d", "vnd.youtube:aB012345678")
-            nodes = self.visible("large-font-choice", named("Just once"))
+            nodes = self.visible("large-font-choice", one_time_choice)
             show_info_checked = any(named("Show info")(n) and n.get("checked") == "true"
                                     for n in nodes)
             target = "Download" if show_info_checked else "Show info"
