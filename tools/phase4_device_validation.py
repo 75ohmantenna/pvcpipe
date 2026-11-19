@@ -135,8 +135,18 @@ class Journey:
             require("unable to resolve Intent" in output, f"Unexpected launch ({label}): {output}")
 
     def launcher(self, category="LAUNCHER"):
-        self.start(category.lower(), "-a", "android.intent.action.MAIN",
-                   "-c", "android.intent.category." + category, "-f", "0x10200000", "-p", PACKAGE)
+        label = category.lower()
+        intent = ("-a", "android.intent.action.MAIN", "-c", "android.intent.category." + category)
+        # Launchers discover MAIN activities without MATCH_DEFAULT_ONLY and then
+        # start the selected component. A direct implicit am start uses that flag.
+        result = self.shell("cmd", "package", "query-activities", "--components", "--user", "0",
+                            "--query-flags", "0", *intent, "-p", PACKAGE, check=False)
+        output = (result.stdout + result.stderr).decode(errors="replace")
+        self.output.joinpath(f"resolve-{label}.txt").write_text(output)
+        components = [line.strip() for line in output.splitlines() if "/" in line]
+        require(result.returncode == 0 and components == [MAIN],
+                f"Expected {MAIN} as the sole {category} entry: {output}")
+        self.start(label, *intent, "-f", "0x10200000", "-n", MAIN)
 
     def shortcut(self, name):
         self.start(name.lower(), "-a", ACTION_PREFIX + name, "-n", MAIN,
