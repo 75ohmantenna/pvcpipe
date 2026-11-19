@@ -383,18 +383,39 @@ class Journey:
             self.shell("settings", "put", namespace, key, value)
 
     def keyboard_focus(self, target, selector, directions=("KEYCODE_DPAD_UP", "KEYCODE_DPAD_DOWN")):
-        for direction in directions:
-            previous = None
-            for _ in range(12):
-                _, nodes = self.ui()
-                focused = matches(nodes, lambda n: n.get("focused") == "true")
-                if any(selector(node) for node in focused):
-                    return
-                if focused and focused[0].attrib == previous:
-                    break
-                previous = focused[0].attrib if focused else None
-                self.key(direction)
-        raise AssertionError(f"D-pad could not focus {target}")
+        path = []
+        trace = "focus-" + target.lower().replace(" ", "-")
+
+        def focused_after(key):
+            xml, nodes = self.ui()
+            focused = [node for node in nodes
+                       if node.get("package") == PACKAGE and node.get("focused") == "true"]
+            snapshot = [{field: node.get(field, "") for field in
+                         ("resource-id", "class", "text", "content-desc", "bounds")}
+                        for node in focused]
+            path.append({"key": key, "focused": snapshot})
+            if xml:
+                self.save_ui(trace, xml)
+            return focused, snapshot
+
+        try:
+            focused, current = focused_after(None)
+            if any(selector(node) for node in focused):
+                return
+            for direction in directions:
+                seen = []
+                for _ in range(16):
+                    self.key(direction)
+                    focused, updated = focused_after(direction)
+                    if any(selector(node) for node in focused):
+                        return
+                    if updated and (updated == current or updated in seen):
+                        break
+                    seen.append(updated)
+                    current = updated
+            raise AssertionError(f"Keyboard focus could not reach {target}")
+        finally:
+            self.output.joinpath(f"{trace}.json").write_text(json.dumps(path, indent=2) + "\n")
 
     def state(self):
         old_font = self.setting("system", "font_scale")
@@ -446,8 +467,14 @@ class Journey:
 
             self.fresh_home()
             self.visible("large-font-rail", identified("browse_rail"))
-            self.keyboard_focus("Feed rail action", identified("browse_feed"),
-                                ("KEYCODE_DPAD_LEFT", "KEYCODE_DPAD_UP", "KEYCODE_DPAD_DOWN"))
+            # Forward focus enters the rail across the native and Compose view
+            # hierarchy. Once anchored, exercise actual one-step D-pad traversal.
+            self.keyboard_focus("Home rail action", identified("browse_home"),
+                                ("KEYCODE_TAB", "KEYCODE_DPAD_LEFT"))
+            self.key("KEYCODE_DPAD_DOWN")
+            feed = identified("browse_feed")
+            self.visible("dpad-focuses-feed", lambda node: node.get("package") == PACKAGE
+                         and feed(node) and node.get("focused") == "true")
             self.key("KEYCODE_DPAD_CENTER")
             self.visible("dpad-opens-feed", identified("compose_feed_screen"))
             self.key("KEYCODE_BACK")
