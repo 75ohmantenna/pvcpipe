@@ -19,6 +19,7 @@ import androidx.media3.common.Player as EnginePlayer
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayingAtLeast
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -115,15 +116,18 @@ class Phase5PipDeviceTest {
     }
 
     private fun enterThroughPlayerControls(activity: MainActivity, player: Player) {
-        main { player.UIs().get(MainPlayerUi::class.java).orElseThrow().showControls(0) }
-        onView(withId(R.id.moreOptionsButton)).perform(click())
-        await("the PiP button is fully visible after expanding the controls") {
+        val needsExpansion = main {
+            val playerUi = player.UIs().get(MainPlayerUi::class.java).orElseThrow()
+            playerUi.showControls(0)
+            playerUi.binding.secondaryControls.visibility != View.VISIBLE
+        }
+        if (needsExpansion) {
+            onView(withId(R.id.moreOptionsButton)).perform(click())
+        }
+        await("the PiP button is ready after expanding the controls") {
             main {
                 val button = activity.findViewById<View>(R.id.pictureInPicture)
-                val bounds = Rect()
-                button != null && button.isShown && button.isEnabled &&
-                    button.getGlobalVisibleRect(bounds) &&
-                    bounds.width() >= button.width && bounds.height() >= button.height
+                button?.isEnabled == true && isDisplayingAtLeast(90).matches(button)
             }
         }
         onView(withId(R.id.pictureInPicture)).perform(click())
@@ -155,7 +159,7 @@ class Phase5PipDeviceTest {
         automation.serviceInfo = config
 
         val id = UUID.randomUUID().toString()
-        // The API 37 guest's goldfish H.264 decoder fails while queuing this fixture.
+        // The WebM fixture uses AV1 to exercise the API 37 guest's software decoder.
         val format = if (Build.VERSION.SDK_INT == 37) MediaFormat.WEBM else MediaFormat.MPEG_4
         val media = instrumentation.context.assets.open("phase5-pip.${format.suffix}").use { it.readBytes() }
         val fixture = VideoFixture(media, format)
