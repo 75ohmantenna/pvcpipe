@@ -336,9 +336,10 @@ class Benchmark:
         self.validate_target()
         self.output.mkdir(parents=True, exist_ok=False)
         seed_hash = self.prepare()
-        start = self.shell("am", "start", "-W", "-a", "org.schabi.newpipe.action.OPEN_FEED", "-n", COMPONENT)
-        self.save("restoration-start.txt", start)
-        require(b"Status: ok" in start, "Could not launch the feed shortcut")
+        self.launch("restoration-start")
+        self.browse_item("restoration-home-selected", "home", "true")
+        x, y = self.browse_item("restoration-initial-feed-button", "feed", "false")
+        self.shell("input", "tap", str(x), str(y))
         self.browse_item("restoration-feed-selected", "feed", "true")
         bounds = self.top_of_feed("restoration")
         self.swipe(bounds)
@@ -357,16 +358,21 @@ class Benchmark:
         original_pid = self.shell("pidof", PACKAGE).decode().strip()
         require(original_pid.isdecimal(), "Expected a single benchmark app process")
         self.shell("input", "keyevent", "KEYCODE_HOME")
-        # Wait for the task to lose its foreground Activity before killing its process.
-        for _ in range(20):
-            activities = self.shell("dumpsys", "activity", "activities").decode()
-            resumed = [line for line in activities.splitlines()
-                       if "topResumedActivity" in line or "mResumedActivity" in line]
-            if resumed and not any(PACKAGE in line for line in resumed):
-                break
-            time.sleep(0.25)
+        # Keep the app's saved task state available for recreation after SIGKILL.
+        for _ in range(30):
+            activities = self.shell("dumpsys", "activity", "activities")
+            for activity in re.split(rb"^\s*\* Hist  #\d+:", activities, flags=re.M)[1:]:
+                if (COMPONENT.encode() in activity.splitlines()[0]
+                        and b"state=STOPPED" in activity and b"mHaveState=true" in activity):
+                    break
+            else:
+                time.sleep(0.5)
+                continue
+            self.save("restoration-task-before-kill.txt", activities)
+            break
         else:
-            raise RuntimeError("Feed task did not move to the background")
+            self.save("restoration-task-before-kill.txt", activities)
+            raise RuntimeError("Android did not save the stopped Feed activity")
         require(self.shell("pidof", PACKAGE).decode().strip() == original_pid,
                 "App process changed before the planned kill")
         self.shell("run-as", PACKAGE, "kill", "-9", original_pid)
@@ -376,8 +382,10 @@ class Benchmark:
             time.sleep(0.25)
         else:
             raise RuntimeError("App process remained alive after SIGKILL")
-        self.shell("am", "start", "-W", "-a", "android.intent.action.MAIN",
-                   "-c", "android.intent.category.LAUNCHER", "-f", "0x10200000", "-n", COMPONENT)
+        launch = self.shell("am", "start", "-W", "-a", "android.intent.action.MAIN",
+                            "-c", "android.intent.category.LAUNCHER", "-f", "0x10200000", "-n", COMPONENT)
+        self.save("restoration-launch-after-kill.txt", launch)
+        self.save("restoration-task-after-kill.txt", self.shell("dumpsys", "activity", "activities"))
         self.browse_item("restoration-selected-after-kill", "feed", "true")
         after_kill, killed_bounds = self.feed_ui("restoration-after-kill")
         new_pid = self.shell("pidof", PACKAGE).decode().strip()
