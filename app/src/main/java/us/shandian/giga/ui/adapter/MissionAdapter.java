@@ -60,6 +60,7 @@ import org.schabi.newpipe.LocalPlayerActivity;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.error.ErrorInfo;
 import org.schabi.newpipe.error.ErrorUtil;
+import org.schabi.newpipe.player.DownloadedPlayback;
 import org.schabi.newpipe.error.UserAction;
 import org.schabi.newpipe.extractor.NewPipe;
 import org.schabi.newpipe.streams.io.MissionFileProvider;
@@ -408,7 +409,8 @@ public class MissionAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
 
         final Intent intent = new Intent(mContext, LocalPlayerActivity.class);
         intent.setDataAndType(uri, mimeType);
-        intent.putExtra("segments", mission.segmentsJson);
+        intent.putExtra(DownloadedPlayback.EXTRA_SEGMENTS, mission.segmentsJson);
+        intent.putExtra(DownloadedPlayback.EXTRA_TITLE, mission.storage.getName());
         intent.setFlags(FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
 
         mContext.startActivity(intent);

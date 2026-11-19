@@ -29,9 +29,12 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.schabi.newpipe.BuildConfig
+import org.schabi.newpipe.LocalPlayerActivity
+import org.schabi.newpipe.R
+import org.schabi.newpipe.player.DownloadedPlayback
 import org.schabi.newpipe.player.PlayerService
 import org.schabi.newpipe.player.notification.NotificationUtil
-import org.schabi.newpipe.testUtil.IsolatedSettingsContext
+import org.schabi.newpipe.streams.io.MissionFileProvider
 
 /** Real Media3 binder/browser integration. Requires a disposable app installation. */
 @RunWith(AndroidJUnit4::class)
@@ -178,6 +181,15 @@ class Media3ServiceIntegrationTest {
                 0
             )
             assertNull(service.player)
+            service.onStartCommand(
+                Intent(context, PlayerService::class.java)
+                    .setAction(DownloadedPlayback.ACTION_START)
+                    .putExtra(DownloadedPlayback.EXTRA_OCCURRENCE, "unauthenticated-download")
+                    .putExtra(DownloadedPlayback.EXTRA_LEGACY_FILE, "file:///dev/null"),
+                0,
+                0
+            )
+            assertNull(service.downloadedPlayer)
         }
     }
 
@@ -369,60 +381,97 @@ class Media3ServiceIntegrationTest {
     }
 
     @Test
-    fun independentLocalFilePlayerPreparesSeeksAndPublishesPausedState() {
+    fun downloadedFileUsesTheSameSessionAndLegacyActivityRoute() {
         val file = waveFile()
-        val isolated = IsolatedSettingsContext(context)
-        val preferences = isolated.openSettings()
-        preferences.edit().putString(
-            context.getString(org.schabi.newpipe.R.string.autoplay_key),
-            context.getString(org.schabi.newpipe.R.string.autoplay_never_key)
-        ).commit()
-        val paused = java.util.concurrent.atomic.AtomicInteger()
-        lateinit var local: org.schabi.newpipe.player.LocalPlayer
-        onMain {
-            local = org.schabi.newpipe.player.LocalPlayer(isolated)
-            local.setListener(object : org.schabi.newpipe.player.LocalPlayerListener {
-                override fun onBlocked(player: androidx.media3.exoplayer.ExoPlayer) = Unit
-                override fun onPlaying(player: androidx.media3.exoplayer.ExoPlayer) = Unit
-                override fun onBuffering(player: androidx.media3.exoplayer.ExoPlayer) = Unit
-                override fun onPaused(player: androidx.media3.exoplayer.ExoPlayer) {
-                    paused.incrementAndGet()
-                }
-                override fun onPausedSeek(player: androidx.media3.exoplayer.ExoPlayer) = Unit
-                override fun onCompleted(player: androidx.media3.exoplayer.ExoPlayer) = Unit
-            })
-            local.initialize(android.net.Uri.fromFile(file).toString(), emptyArray())
-            local.exoPlayer.volume = 0f
-        }
+        val uri = MissionFileProvider.register(context, file, "audio/wav")
+        val activity = instrumentation.startActivitySync(
+            Intent(context, LocalPlayerActivity::class.java)
+                .setDataAndType(uri, "audio/wav")
+                .putExtra(DownloadedPlayback.EXTRA_TITLE, file.name)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ) as LocalPlayerActivity
         try {
-            awaitCondition { local.exoPlayer.playbackState == androidx.media3.common.Player.STATE_READY }
+            awaitCondition {
+                browser.currentMediaItem?.mediaMetadata?.title == file.name &&
+                    browser.playbackState == androidx.media3.common.Player.STATE_READY
+            }
+            val original = requireNotNull(service.downloadedPlayer)
+            val occurrence = requireNotNull(original.download).occurrence()
+            val view = activity.findViewById<androidx.media3.ui.PlayerView>(R.id.player_view)
+            awaitCondition { view.player != null }
+            lateinit var retiredView: androidx.media3.common.ForwardingPlayer
+            lateinit var retiredDeleteIntent: android.app.PendingIntent
+            lateinit var retiredToggleIntent: android.app.PendingIntent
             onMain {
-                assertEquals(20000L, local.exoPlayer.duration)
-                assertTrue(paused.get() > 0)
-                assertFalse(local.exoPlayer.playWhenReady)
-                local.setPlaybackParameters(1.25f, 1f, false)
-                assertEquals(1.25f, local.exoPlayer.playbackParameters.speed)
-                local.exoPlayer.seekTo(7000)
+                assertNull(service.player)
+                assertNull(original.playQueue)
+                assertFalse(original.casting.isActive)
+                retiredView = view.player as androidx.media3.common.ForwardingPlayer
+                assertSame(original.exoPlayer, retiredView.wrappedPlayer)
+                val notification = context.getSystemService(NotificationManager::class.java)
+                    .activeNotifications.single { it.id == NotificationUtil.NOTIFICATION_ID }
+                    .notification
+                retiredDeleteIntent = notification.deleteIntent
+                retiredToggleIntent = notification.actions.first().actionIntent
+                browser.pause()
+                browser.seekTo(7_000)
             }
-            awaitCondition { local.exoPlayer.currentPosition == 7000L }
-            val activity = instrumentation.startActivitySync(
-                Intent(context, org.schabi.newpipe.LocalPlayerActivity::class.java)
-                    .setData(android.net.Uri.fromFile(file)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-            try {
-                onMain {
-                    val view = activity.findViewById<androidx.media3.ui.PlayerView>(
-                        org.schabi.newpipe.R.id.player_view
-                    )
-                    assertTrue(view.player != null)
-                }
-            } finally {
-                onMain { activity.finish() }
-                instrumentation.waitForIdleSync()
+            awaitCondition { !original.playWhenReady && original.currentPosition == 7_000L }
+            onMain {
+                // Old callers supply data and optional segment JSON, without a title or action.
+                activity.startActivity(
+                    Intent(context, LocalPlayerActivity::class.java)
+                        .setDataAndType(uri, "audio/wav")
+                        .putExtra("segments", "{\"segments\":[]}")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                )
             }
+            awaitCondition {
+                service.downloadedPlayer?.let {
+                    it !== original &&
+                        it.exoPlayer.playbackState == androidx.media3.common.Player.STATE_READY
+                } == true
+            }
+            awaitCondition {
+                (view.player as? androidx.media3.common.ForwardingPlayer)?.wrappedPlayer ===
+                    service.downloadedPlayer?.exoPlayer
+            }
+            onMain { browser.play() }
+            awaitCondition { service.downloadedPlayer?.playWhenReady == true }
+            onMain {
+                retiredView.pause()
+                assertTrue(requireNotNull(service.downloadedPlayer).playWhenReady)
+                retiredDeleteIntent.send()
+                retiredToggleIntent.send()
+            }
+            instrumentation.waitForIdleSync()
+            onMain {
+                val replacement = service.downloadedPlayer
+                assertTrue(requireNotNull(replacement).playWhenReady)
+                service.onStartCommand(
+                    PlayerService.authenticateInternalIntent(
+                        context,
+                        Intent(context, PlayerService::class.java)
+                            .setAction(DownloadedPlayback.ACTION_CLOSE)
+                            .putExtra(DownloadedPlayback.EXTRA_OCCURRENCE, occurrence)
+                    ),
+                    0,
+                    0
+                )
+                assertSame(replacement, service.downloadedPlayer)
+                assertEquals(
+                    1,
+                    context.getSystemService(NotificationManager::class.java)
+                        .activeNotifications.count { it.id == NotificationUtil.NOTIFICATION_ID }
+                )
+                activity.onBackPressedDispatcher.onBackPressed()
+            }
+            awaitCondition { service.downloadedPlayer == null && browser.mediaItemCount == 0 }
         } finally {
-            onMain { local.destroy() }
-            isolated.close()
+            onMain {
+                activity.finish()
+                if (service.downloadedPlayer != null) service.destroyPlayerAndStopService()
+            }
             file.delete()
         }
     }

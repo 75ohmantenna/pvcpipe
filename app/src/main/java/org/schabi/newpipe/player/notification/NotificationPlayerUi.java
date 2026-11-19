@@ -52,7 +52,8 @@ public final class NotificationPlayerUi extends PlayerUi {
         super.onPaused();
 
         // Remove running notification when user does not want minimization to background or popup
-        if (PlayerHelper.getMinimizeOnExitAction(context) == MINIMIZE_ON_EXIT_MODE_NONE
+        if (player.getDownload() == null
+                && PlayerHelper.getMinimizeOnExitAction(context) == MINIMIZE_ON_EXIT_MODE_NONE
                 && player.videoPlayerSelected() && !player.getCasting().isActive()) {
             player.getService().hidePlayerNotification();
         } else {

@@ -188,6 +188,7 @@ public final class Player implements PlaybackListener, Listener, PlaybackControl
     // Player states
     //////////////////////////////////////////////////////////////////////////*/
 
+    @Nullable private DownloadedPlayback download;
     private PlayerType playerType = PlayerType.MAIN;
     private int currentState = STATE_PREFLIGHT;
 
@@ -488,6 +489,24 @@ public final class Player implements PlaybackListener, Listener, PlaybackControl
             return null;
         }
         return SerializedCache.getInstance().take(queueCache, PlayQueue.class);
+    }
+
+    void startDownload(@NonNull final DownloadedPlayback source) {
+        download = source;
+        final boolean autoPlay = !context.getString(R.string.autoplay_never_key)
+                .equals(prefs.getString(context.getString(R.string.autoplay_key), ""));
+        initPlayer(autoPlay);
+        final PlaybackParameters saved = retrievePlaybackParametersFromPrefs(this);
+        setPlaybackParameters(saved.speed, saved.pitch, prefs.getBoolean(
+                context.getString(R.string.playback_skip_silence_key), getPlaybackSkipSilence()));
+        simpleExoPlayer.setMediaSource(source.createMediaSource(context));
+        simpleExoPlayer.prepare();
+        playbackAudio.onPlaybackEvent(PlaybackAudio.Event.INITIALIZED);
+    }
+
+    @Nullable
+    public DownloadedPlayback getDownload() {
+        return download;
     }
 
     private void initPlayback(@NonNull final PlayQueue queue,
@@ -869,7 +888,11 @@ public final class Player implements PlaybackListener, Listener, PlaybackControl
                 casting.isActive() ? 100 : simpleExoPlayer.getBufferedPercentage());
 
         if (isPrepared) {
-            sponsorBlock.skip(this, currentProgress, isRewind);
+            if (download == null) {
+                sponsorBlock.skip(this, currentProgress, isRewind);
+            } else if (isPlaying()) {
+                download.skipSegment(context, prefs, simpleExoPlayer, currentProgress);
+            }
         }
     }
 
@@ -1099,13 +1122,13 @@ public final class Player implements PlaybackListener, Listener, PlaybackControl
         if (DEBUG) {
             Log.d(TAG, "onCompleted() called" + (playQueue == null ? ". playQueue is null" : ""));
         }
-        if (playQueue == null) {
+        if (playQueue == null && download == null) {
             return;
         }
 
         UIs.call(PlayerUi::onCompleted);
 
-        if (playQueue.getIndex() < playQueue.size() - 1) {
+        if (playQueue != null && playQueue.getIndex() < playQueue.size() - 1) {
             playQueue.offsetIndex(+1);
         }
         if (isProgressLoopRunning()) {
@@ -1370,6 +1393,10 @@ public final class Player implements PlaybackListener, Listener, PlaybackControl
     public void onPlayerError(@NonNull final PlaybackException error) {
         Log.e(TAG, "ExoPlayer - onPlayerError() called with:", error);
 
+        if (download != null) {
+            listeners.onPlayerError(error, false);
+            return;
+        }
         saveStreamProgressState();
         final PlayQueueItem item = playQueue == null ? null : playQueue.getItem();
         final boolean youtubeRefusal = PlaybackErrors.isYoutubeMediaRefusal(error);
@@ -1607,8 +1634,10 @@ public final class Player implements PlaybackListener, Listener, PlaybackControl
         }
         if (!exoPlayerIsNull()) {
             // prevent invalid positions when fast-forwarding/-rewinding
-            simpleExoPlayer.seekTo(MathUtils.clamp(positionMillis, 0,
-                    simpleExoPlayer.getDuration()));
+            final long duration = simpleExoPlayer.getDuration();
+            if (download == null || duration != C.TIME_UNSET) {
+                simpleExoPlayer.seekTo(MathUtils.clamp(positionMillis, 0, duration));
+            }
         }
     }
 
@@ -1673,14 +1702,14 @@ public final class Player implements PlaybackListener, Listener, PlaybackControl
         if (DEBUG) {
             Log.d(TAG, "play() called");
         }
-        if (playbackAudio == null || playQueue == null || exoPlayerIsNull()) {
+        if (playbackAudio == null || (playQueue == null && download == null) || exoPlayerIsNull()) {
             return;
         }
 
         playbackAudio.onPlaybackEvent(PlaybackAudio.Event.PLAY_REQUESTED);
 
         if (currentState == STATE_COMPLETED) {
-            if (playQueue.getIndex() == 0) {
+            if (playQueue == null || playQueue.getIndex() == 0) {
                 seekToDefault();
             } else {
                 playQueue.setIndex(0);
@@ -1807,11 +1836,15 @@ public final class Player implements PlaybackListener, Listener, PlaybackControl
     }
 
     public void saveStreamProgressState() {
-        playbackHistory.record(PlaybackHistory.Event.PROGRESS, historySnapshot());
+        if (download == null) {
+            playbackHistory.record(PlaybackHistory.Event.PROGRESS, historySnapshot());
+        }
     }
 
     public void saveStreamProgressStateCompleted() {
-        playbackHistory.record(PlaybackHistory.Event.COMPLETED, historySnapshot());
+        if (download == null) {
+            playbackHistory.record(PlaybackHistory.Event.COMPLETED, historySnapshot());
+        }
     }
     //endregion
 
@@ -1861,6 +1894,9 @@ public final class Player implements PlaybackListener, Listener, PlaybackControl
 
     @NonNull
     public String getVideoTitle() {
+        if (download != null) {
+            return download.title(context);
+        }
         return currentMetadata == null
                 ? context.getString(R.string.unknown_content)
                 : currentMetadata.getTitle();

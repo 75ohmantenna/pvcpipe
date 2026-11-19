@@ -54,7 +54,6 @@ import com.google.common.util.concurrent.ListenableFuture;
 import com.google.common.util.concurrent.SettableFuture;
 
 import org.schabi.newpipe.R;
-import org.schabi.newpipe.ktx.BundleKt;
 import org.schabi.newpipe.player.mediabrowser.MediaBrowserImpl;
 import org.schabi.newpipe.player.mediabrowser.MediaBrowserPlaybackPreparer;
 import org.schabi.newpipe.player.mediabrowser.SessionLibraryCallback;
@@ -63,7 +62,9 @@ import org.schabi.newpipe.player.notification.NotificationActionData;
 import org.schabi.newpipe.player.notification.NotificationConstants;
 import org.schabi.newpipe.player.notification.NotificationPlayerUi;
 import org.schabi.newpipe.player.notification.NotificationUtil;
+import org.schabi.newpipe.player.playqueue.PlayQueue;
 import org.schabi.newpipe.util.NavigationHelper;
+import org.schabi.newpipe.util.SerializedCache;
 import org.schabi.newpipe.util.ThemeHelper;
 
 import java.lang.ref.WeakReference;
@@ -115,6 +116,8 @@ public final class PlayerService extends MediaLibraryService {
     @Nullable
     private Player player;
 
+    private final List<Consumer<Player>> downloadListeners = new ArrayList<>();
+
     private final IBinder mBinder = new PlayerService.LocalBinder(this);
 
     /**
@@ -164,9 +167,8 @@ public final class PlayerService extends MediaLibraryService {
         final boolean mediaButtonIntent = Intent.ACTION_MEDIA_BUTTON.equals(intent.getAction());
         if (DEBUG) {
             Log.d(TAG, "onStartCommand() called with: action = [" + intent.getAction()
-                    + "], authenticated extras = ["
-                    + (internalIntent ? BundleKt.toDebugString(intent.getExtras()) : "hidden")
-                    + "], flags = [" + flags + "], startId = [" + startId + "]");
+                    + "], authenticated = [" + internalIntent + "], flags = [" + flags
+                    + "], startId = [" + startId + "]");
         }
         if (!internalIntent) {
             if (mediaButtonIntent && player != null) {
@@ -182,6 +184,26 @@ public final class PlayerService extends MediaLibraryService {
             return START_NOT_STICKY;
         }
 
+        if (DownloadedPlayback.ACTION_CLOSE.equals(intent.getAction())
+                || DownloadedPlayback.ACTION_TOGGLE.equals(intent.getAction())) {
+            dispatchDownloadAction(intent);
+            if (player == null) {
+                stopSelf(startId);
+            }
+            return START_NOT_STICKY;
+        }
+
+        if (DownloadedPlayback.ACTION_START.equals(intent.getAction())) {
+            final DownloadedPlayback download = DownloadedPlayback.fromServiceIntent(intent);
+            if (download == null) {
+                finishStaleBrowserStart(intent, startId);
+            } else {
+                cancelBrowserPreparation();
+                startDownload(download);
+            }
+            return START_NOT_STICKY;
+        }
+
         final String request = intent.getStringExtra(BROWSER_REQUEST);
         if (request != null) {
             if (!request.equals(browserRequest) || browserPreparation == null
@@ -192,6 +214,16 @@ public final class PlayerService extends MediaLibraryService {
             intent.putExtra(Player.RESUME_PLAYBACK, sessionPlayer.browserPlayWhenReady());
         } else {
             cancelBrowserPreparation();
+        }
+
+        if (getDownloadedPlayer() != null) {
+            final String queueKey = intent.getStringExtra(Player.PLAY_QUEUE_KEY);
+            if (queueKey == null || SerializedCache.getInstance().get(queueKey, PlayQueue.class)
+                    == null) {
+                finishStaleBrowserStart(intent, startId);
+                return START_NOT_STICKY;
+            }
+            cleanup();
         }
 
         // Playback-start intents carry SHOULD_START_FOREGROUND_EXTRA so starts made through
@@ -249,6 +281,17 @@ public final class PlayerService extends MediaLibraryService {
         return START_NOT_STICKY;
     }
 
+    private void startDownload(final DownloadedPlayback download) {
+        cleanup();
+        player = new Player(this);
+        sessionPlayer.attach(player);
+        showPlayerNotification(true);
+        player.startDownload(download);
+        refreshSession();
+        notifyDownloadListeners(player);
+        showPlayerNotification(false);
+    }
+
     private void handleExternalMediaButtonIntent(@NonNull final Intent intent) {
         try {
             final KeyEvent keyEvent = IntentCompat.getParcelableExtra(
@@ -271,7 +314,7 @@ public final class PlayerService extends MediaLibraryService {
             Log.d(TAG, "stopForImmediateReusing() called");
         }
 
-        if (player != null && !player.exoPlayerIsNull()) {
+        if (getPlayer() != null && !player.exoPlayerIsNull()) {
             // Releases wifi & cpu, disables keepScreenOn, etc.
             // We can't just pause the player here because it will make transition
             // from one stream to a new stream not smooth
@@ -306,7 +349,9 @@ public final class PlayerService extends MediaLibraryService {
 
     private void cleanup() {
         if (player != null) {
-            if (onPlayerStartedOrStopped != null) {
+            if (player.getDownload() != null) {
+                notifyDownloadListeners(null);
+            } else if (onPlayerStartedOrStopped != null) {
                 // notify that the player is being destroyed
                 onPlayerStartedOrStopped.accept(null);
             }
@@ -420,14 +465,50 @@ public final class PlayerService extends MediaLibraryService {
     }
 
     /**
-     * Gets the active player, if the service currently has one.
+     * Gets the stream player for the application's queue and video-detail UI.
      *
-     * @return the current active player instance. May be null, since the player service can outlive
-     * the player e.g. to respond to Android Auto media browser queries.
+     * @return the current stream player, or null during downloaded playback or idle browsing.
      */
     @Nullable
     public Player getPlayer() {
-        return player;
+        return getDownloadedPlayer() == null ? player : null;
+    }
+
+    @Nullable
+    public Player getDownloadedPlayer() {
+        return player != null && player.getDownload() != null ? player : null;
+    }
+
+    public void addDownloadListener(final Consumer<Player> listener) {
+        downloadListeners.add(listener);
+        listener.accept(getDownloadedPlayer());
+    }
+
+    public void removeDownloadListener(final Consumer<Player> listener) {
+        downloadListeners.remove(listener);
+    }
+
+    private void notifyDownloadListeners(@Nullable final Player downloadPlayer) {
+        for (final Consumer<Player> listener : List.copyOf(downloadListeners)) {
+            listener.accept(downloadPlayer);
+        }
+    }
+
+    private void dispatchDownloadAction(final Intent intent) {
+        final Player active = getDownloadedPlayer();
+        if (active == null || !active.getDownload().occurrence().equals(
+                intent.getStringExtra(DownloadedPlayback.EXTRA_OCCURRENCE))) {
+            return;
+        }
+        if (DownloadedPlayback.ACTION_CLOSE.equals(intent.getAction())) {
+            active.closePlayback();
+        } else {
+            active.playPause();
+        }
+    }
+
+    public androidx.media3.common.Player downloadViewPlayer(final Player owner) {
+        return new DownloadViewPlayer(owner, sessionPlayer);
     }
 
     /**
@@ -440,7 +521,7 @@ public final class PlayerService extends MediaLibraryService {
         this.onPlayerStartedOrStopped = listener;
         if (listener != null) {
             // if there is no player, then `null` will be sent here, to ensure the state is synced
-            listener.accept(player);
+            listener.accept(getPlayer());
         }
     }
     //endregion

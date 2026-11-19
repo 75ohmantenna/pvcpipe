@@ -62,6 +62,12 @@ public final class NotificationActionData {
             @NotificationConstants.Action final int selectedAction
     ) {
 
+        if (player.getDownload() != null && (selectedAction == NotificationConstants.PREVIOUS
+                || selectedAction == NotificationConstants.NEXT
+                || selectedAction == NotificationConstants.SHUFFLE)) {
+            return null;
+        }
+
         final int baseActionIcon = NotificationConstants.ACTION_ICONS[selectedAction];
         final Context ctx = player.getContext();
 

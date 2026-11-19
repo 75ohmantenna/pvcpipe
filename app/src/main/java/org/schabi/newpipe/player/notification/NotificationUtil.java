@@ -22,8 +22,10 @@ import androidx.media3.session.MediaStyleNotificationHelper.MediaStyle;
 
 import com.google.common.collect.ImmutableList;
 
+import org.schabi.newpipe.LocalPlayerActivity;
 import org.schabi.newpipe.MainActivity;
 import org.schabi.newpipe.R;
+import org.schabi.newpipe.player.DownloadedPlayback;
 import org.schabi.newpipe.player.PlayerIntentType;
 import org.schabi.newpipe.player.PlayerService;
 import org.schabi.newpipe.util.NavigationHelper;
@@ -49,15 +51,21 @@ public final class NotificationUtil implements MediaNotification.Provider {
     public Notification buildNotification(final MediaSession session,
             final MediaNotification.ActionFactory actions,
             final ImmutableList<CommandButton> buttons) {
-        final var player = service.getPlayer();
+        final var downloadPlayer = service.getDownloadedPlayer();
+        final var player = downloadPlayer != null ? downloadPlayer : service.getPlayer();
         final var builder = setupNotificationBuilder(service)
                 .setStyle(new MediaStyle(session));
         if (player != null) {
             builder.setColorized(player.getPrefs().getBoolean(
                     service.getString(R.string.notification_colorize_key), true));
-            builder.setContentTitle(player.getVideoTitle()).setContentText(player.getUploaderName())
+            builder.setContentTitle(player.getVideoTitle())
                     .setTicker(player.getVideoTitle())
                     .setContentIntent(contentIntent(player));
+            if (downloadPlayer != null) {
+                addDownloadActions(builder, session, actions, buttons, downloadPlayer);
+                return builder.build();
+            }
+            builder.setContentText(player.getUploaderName());
             setLargeIcon(builder, player);
             if (actions == null) {
                 for (final int action : new int[] {NotificationConstants.PREVIOUS,
@@ -101,6 +109,50 @@ public final class NotificationUtil implements MediaNotification.Provider {
         return builder.build();
     }
 
+    private void addDownloadActions(final NotificationCompat.Builder builder,
+            final MediaSession session, final MediaNotification.ActionFactory actions,
+            final ImmutableList<CommandButton> buttons,
+            final org.schabi.newpipe.player.Player player) {
+        final var toggle = NotificationActionData.fromNotificationActionEnum(
+                player, NotificationConstants.PLAY_PAUSE);
+        final String occurrence = player.getDownload().occurrence();
+        final PendingIntent close = downloadControlIntent(DownloadedPlayback.ACTION_CLOSE,
+                occurrence);
+        if (actions == null) {
+            builder.addAction(toggle.icon(), toggle.name(), downloadControlIntent(
+                    DownloadedPlayback.ACTION_TOGGLE, occurrence));
+            builder.setStyle(new MediaStyle(session).setShowActionsInCompactView(0));
+        } else {
+            builder.addAction(actions.createMediaAction(session,
+                    IconCompat.createWithResource(service, toggle.icon()), toggle.name(),
+                    Player.COMMAND_PLAY_PAUSE));
+        }
+        for (final CommandButton button : buttons) {
+            final String action = button.sessionCommand.customAction;
+            if (ACTION_CLOSE.equals(action)) {
+                builder.addAction(button.iconResId, button.displayName, close);
+            } else if (actions == null) {
+                builder.addAction(button.iconResId, button.displayName,
+                        PendingIntentCompat.getBroadcast(service, NOTIFICATION_ID,
+                                new Intent(action).setPackage(service.getPackageName()),
+                                FLAG_UPDATE_CURRENT, false));
+            } else {
+                builder.addAction(actions.createCustomActionFromCustomCommandButton(
+                        session, button));
+            }
+        }
+        builder.setDeleteIntent(close);
+    }
+
+    private PendingIntent downloadControlIntent(final String action, final String occurrence) {
+        final Intent intent = new Intent(service, PlayerService.class).setAction(action)
+                .setIdentifier(occurrence)
+                .putExtra(DownloadedPlayback.EXTRA_OCCURRENCE, occurrence);
+        return PendingIntentCompat.getService(service, NOTIFICATION_ID,
+                PlayerService.authenticateInternalIntent(service, intent), FLAG_UPDATE_CURRENT,
+                false);
+    }
+
     public PendingIntent contentIntent(final org.schabi.newpipe.player.Player player) {
         return PendingIntentCompat.getActivity(service, NOTIFICATION_ID,
                 getIntentForNotification(player), FLAG_UPDATE_CURRENT, false);
@@ -132,6 +184,12 @@ public final class NotificationUtil implements MediaNotification.Provider {
     }
 
     private Intent getIntentForNotification(final org.schabi.newpipe.player.Player player) {
+        if (player.getDownload() != null) {
+            return new Intent(service, LocalPlayerActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                    .putExtra(DownloadedPlayback.EXTRA_OCCURRENCE,
+                            player.getDownload().occurrence());
+        }
         if (player.audioPlayerSelected() || player.popupPlayerSelected()) {
             // Means we play in popup or audio only. Let's show the play queue
             return NavigationHelper.getPlayQueueActivityIntent(player.getContext());

@@ -439,8 +439,8 @@
 
         <activity
             android:name=".LocalPlayerActivity"
+            android:exported="false"
             android:launchMode="singleTask"
-            android:foregroundServiceType="mediaPlayback"
             android:configChanges="orientation|screenSize|layoutDirection" />
 
 
