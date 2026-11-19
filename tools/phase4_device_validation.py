@@ -69,7 +69,7 @@ class Journey:
         self.device = device
         self.output = output
         self.sequence = 0
-        self.system_ui_waits = 0
+        self.system_anr_waits = 0
         self.ui_path = f"/data/local/tmp/pvcpipe-phase4-{secrets.token_hex(8)}.xml"
 
     def event(self, kind, **values):
@@ -101,9 +101,9 @@ class Journey:
             current, nodes = self.ui()
             if current:
                 xml = current
-                button = self.system_ui_wait_button(nodes)
-                if button is not None:
-                    self.wait_for_system_ui(label, xml, button)
+                dialog = self.system_anr_dialog(nodes)
+                if dialog is not None:
+                    self.wait_for_system_anr(label, xml, *dialog)
                 elif predicate(nodes):
                     self.save_ui(label, xml)
                     return nodes
@@ -112,25 +112,26 @@ class Journey:
         raise AssertionError(f"Missing UI state: {label}")
 
     @staticmethod
-    def system_ui_wait_button(nodes):
-        # System-service ANRs use the platform package in the observed emulator
-        # hierarchy. Never dismiss an app ANR or select the adjacent Close action.
+    def system_anr_dialog(nodes):
+        # Only the platform-owned dialogs observed on the disposable clones are recoverable.
         android_nodes = [node for node in nodes if node.get("package") == "android"]
         titles = [node for node in android_nodes
                   if node.get("resource-id") == "android:id/alertTitle"
-                  and node.get("text") == "System UI isn't responding"]
+                  and node.get("text") in {"System UI isn't responding", "Pixel Launcher isn't responding"}]
         buttons = [node for node in android_nodes
                    if node.get("resource-id") == "android:id/aerr_wait" and node.get("text") == "Wait"
                    and node.get("clickable") == "true" and node.get("enabled") == "true"]
-        return buttons[0] if len(titles) == len(buttons) == 1 else None
+        if len(titles) == len(buttons) == 1:
+            return titles[0].get("text"), buttons[0]
+        return None
 
-    def wait_for_system_ui(self, label, xml, button):
-        self.save_ui(label + "-system-ui-anr", xml)
-        require(self.system_ui_waits < 2, "System UI remained unresponsive after two Wait attempts")
+    def wait_for_system_anr(self, label, xml, title, button):
+        self.save_ui(label + "-system-anr", xml)
+        require(self.system_anr_waits < 2, f"{title} after two Wait attempts")
         self.device.guard()
         self.tap_node(button)
-        self.system_ui_waits += 1
-        self.event("system-ui-anr-wait", label=label, attempt=self.system_ui_waits)
+        self.system_anr_waits += 1
+        self.event("system-anr-wait", label=label, title=title, attempt=self.system_anr_waits)
         time.sleep(1)
 
     def save_ui(self, label, xml):
@@ -160,12 +161,12 @@ class Journey:
     def key(self, name):
         self.shell("input", "keyevent", name)
 
-    def recover_system_ui(self, label):
+    def recover_system_anr(self, label):
         xml, nodes = self.ui()
-        button = self.system_ui_wait_button(nodes)
-        if button is None:
+        dialog = self.system_anr_dialog(nodes)
+        if dialog is None:
             return False
-        self.wait_for_system_ui(label, xml, button)
+        self.wait_for_system_anr(label, xml, *dialog)
         return True
 
     def confirm_slow_launch(self, label, component, marker):
@@ -194,7 +195,7 @@ class Journey:
             result = self.shell("am", "start", "-W", "--user", "0", *intent, check=False)
             output = (result.stdout + result.stderr).decode(errors="replace")
             if (expected and attempt == 0 and "Status: timeout" in output
-                    and self.recover_system_ui(label + "-launch-timeout")):
+                    and self.recover_system_anr(label + "-launch-timeout")):
                 self.output.joinpath(f"start-{label}-initial-timeout.txt").write_text(output)
                 continue
             self.output.joinpath(f"start-{label}.txt").write_text(output)
@@ -245,7 +246,7 @@ class Journey:
 
     def fresh_home(self):
         self.shell("am", "force-stop", "--user", "0", PACKAGE)
-        self.recover_system_ui("before-cold-launch")
+        self.recover_system_anr("before-cold-launch")
         self.launcher()
         self.home("home")
 
