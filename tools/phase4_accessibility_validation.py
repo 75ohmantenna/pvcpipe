@@ -31,6 +31,43 @@ POSTURE = re.compile(r"DeviceState\{identifier=(\d+), name='([^']+)'")
 TALKBACK_STAGES = ("library", "bookmarks-heading", "history-button", "history-heading")
 
 
+# InputReader reports both the app's logical coordinates and the physical touch surface.
+INPUT_VIEWPORT = re.compile(
+    r"Viewport INTERNAL: displayId=0,[^\n]*orientation=([0-3]), "
+    r"logicalFrame=\[([^\]]+)\], physicalFrame=\[([^\]]+)\], deviceSize=\[([^\]]+)\], isActive=\[1\]"
+)
+TOUCH_AXES = re.compile(r"Raw Touch Axes:\s+X: min=(-?\d+), max=(-?\d+)[^\n]*\n"
+                        r"\s+Y: min=(-?\d+), max=(-?\d+)")
+
+
+def raw_touch_point(input_dump, x, y):
+    for block in re.split(r"^  Device \d+: ", input_dump, flags=re.MULTILINE):
+        if not block.startswith("virtio_input_multi_touch_"):
+            continue
+        viewport = INPUT_VIEWPORT.search(block)
+        axes = TOUCH_AXES.search(block)
+        if viewport and axes and "Touch Input Mapper (mode - DIRECT)" in block:
+            break
+    else:
+        raise AssertionError("No active display-0 virtual touchscreen viewport")
+
+    require("OrientationAware: true" in block and "InputDeviceOrientation: 0" in block,
+            "Unexpected virtual touchscreen calibration")
+    rotation, logical, physical, device = viewport.groups()
+    left, top, right, bottom = map(int, logical.split(", "))
+    p_left, p_top, p_right, p_bottom = map(int, physical.split(", "))
+    device_width, device_height = map(int, device.split(", "))
+    require(left <= x < right and top <= y < bottom, f"Touch target {(x, y)} outside logical viewport {logical}")
+    require(0 <= p_left < p_right <= device_width and 0 <= p_top < p_bottom <= device_height,
+            f"Invalid physical touch viewport {physical} in {device}")
+    u = (p_left + (x - left) * (p_right - p_left) / (right - left)) / device_width
+    v = (p_top + (y - top) * (p_bottom - p_top) / (bottom - top)) / device_height
+    # Undo the display rotation to address the touchscreen's natural axes.
+    u, v = ((u, v), (1 - v, u), (1 - u, 1 - v), (v, 1 - u))[int(rotation)]
+    x_min, x_max, y_min, y_max = map(int, axes.groups())
+    return (round(x_min + u * (x_max - x_min)), round(y_min + v * (y_max - y_min)))
+
+
 class Foldable(Device):
     def __init__(self, run_id):
         self.api = 34
@@ -122,14 +159,30 @@ class AccessibilityJourney(Journey):
         return self.shell("cmd", "device_state", "print-state").stdout.decode().strip()
 
     def touch(self, target, double=False):
-        for index in range(2 if double else 1):
-            for pressed in ("1", "0"):
-                result = self.device.adb("emu", "event", "mouse", str(target["x"]), str(target["y"]), "0", pressed)
-                require(b"OK" in result.stdout and b"KO" not in result.stdout,
-                        "Emulator did not accept touchscreen input")
-                time.sleep(.05)
-            if index == 0 and double:
-                time.sleep(.04)
+        # Console event send writes Linux MT slot events directly to display 0.
+        # Console mouse input can be scaled differently by emulator feature flags.
+        dump = self.shell("dumpsys", "input").stdout.decode(errors="replace")
+        x, y = raw_touch_point(dump, target["x"], target["y"])
+        self.event("talkback-touch", label=target["label"], logical=[target["x"], target["y"]],
+                   raw=[x, y], gesture="double-tap" if double else "explore")
+        for contact in range(2 if double else 1):
+            tracking_id = (time.monotonic_ns() + contact) % 65535
+            press = ("3:47:0", f"3:57:{tracking_id}", f"3:53:{x}", f"3:54:{y}",
+                     "3:58:512", "3:48:96", "0:0:0")
+            release = ("3:47:0", "3:58:0", "3:57:-1", "0:0:0")
+            try:
+                self.send_touch_events(press)
+                # A held finger lets TalkBack synthesize its touch-exploration hover.
+                time.sleep(.06 if double else .65)
+            finally:
+                self.send_touch_events(release)
+            if double and contact == 0:
+                time.sleep(.06)
+
+    def send_touch_events(self, events):
+        result = self.device.adb("emu", "event", "send", *events)
+        require(b"OK" in result.stdout and b"KO" not in result.stdout,
+                f"Emulator rejected raw touchscreen input: {result.stdout!r}")
 
     def read_marker(self, exchange, name, process, timeout=100, on_poll=None):
         deadline = time.monotonic() + timeout
