@@ -180,9 +180,7 @@ public class MainActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, backCallback);
         setupBrowseNavigation();
         applyWindowInsets();
-        if (savedInstanceState == null) {
-            BrowseShortcuts.publish(this);
-        }
+        BrowseShortcuts.schedulePublication(getApplicationContext());
         if (DeviceUtils.isTv(this)) {
             FocusOverlayView.setupFocusObserver(this);
         }
