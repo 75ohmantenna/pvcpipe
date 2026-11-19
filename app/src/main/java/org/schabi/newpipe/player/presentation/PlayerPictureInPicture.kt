@@ -46,6 +46,8 @@ class PlayerPictureInPicture(private val activity: Activity) {
     private var occurrence: PlayQueueItem? = null
     private var token: String? = null
     private val pendingActions = mutableMapOf<Command, PendingIntent>()
+    private var lastAspectRatio: Double? = null
+    private var lastVideoBounds: Rect? = null
     private var slot: FrameLayout? = null
     private var windowUi: MainPlayerUi? = null
     private var inlineHost: ViewGroup? = null
@@ -53,7 +55,7 @@ class PlayerPictureInPicture(private val activity: Activity) {
     private var changingWindow = false
     private var browseRoot: View? = null
     private var inlineAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
-    private var pipAudioHandoff = false
+    private var autoEntryArmed = false
     private val actionFilter = activity.packageName + ".PLAYBACK_PIP"
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -71,13 +73,8 @@ class PlayerPictureInPicture(private val activity: Activity) {
         if (activity.isInPictureInPictureMode || !isSupported() || !isPermitted()) return false
         val selection = ownedOccurrence(player) ?: return false
         val engine = player.exoPlayer ?: return false
-        val surface = ui.binding.surfaceView
-        val bounds = Rect()
-        if (!engine.isPlaying || !engine.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO) ||
-            !surface.isShown || !surface.getGlobalVisibleRect(bounds) || bounds.isEmpty
-        ) {
-            return false
-        }
+        val bounds = visibleVideoBounds(ui) ?: return false
+        if (!engine.isPlaying || !engine.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) return false
 
         bind(player, selection)
         changingWindow = true
@@ -105,14 +102,45 @@ class PlayerPictureInPicture(private val activity: Activity) {
 
     fun onTransitionStarted() {
         changingWindow = true
-        windowPlayerUi()?.setPipPresentation(true)
+        windowPlayerUi()?.setCompactVideoPresentation(true)
     }
 
-    fun ownsVideoSlot(): Boolean = activity.isInPictureInPictureMode
+    fun ownsVideoSlot(): Boolean = isManagingWindow()
+
+    fun refreshAutoEntry(wantsPip: Boolean, away: Boolean) {
+        if (isManagingWindow()) {
+            if (activity.isInPictureInPictureMode) onPlayerChanged()
+            return
+        }
+        val active = PlayerHolder.getInstance().player.orElse(null)
+        val selection = active?.let(::ownedOccurrence)
+        val engine = active?.exoPlayer
+        val ui = active?.UIs()?.get(MainPlayerUi::class.java)?.orElse(null)
+        val bounds = ui?.let(::visibleVideoBounds)
+        val playingVideo = engine?.isPlaying == true && engine.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+        val armed = PipPolicy.canAutoEnter(
+            isSupported(),
+            isPermitted(),
+            wantsPip,
+            selection != null,
+            playingVideo,
+            bounds != null,
+            away
+        )
+        if (armed && active != null && selection != null) {
+            bind(active, selection)
+            activity.setPictureInPictureParams(parameters(active, bounds, autoEntry = true))
+        } else if (autoEntryArmed) {
+            activity.setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(false).build())
+            clearBinding()
+        }
+        autoEntryArmed = armed
+    }
 
     fun onModeChanged(active: Boolean) {
         changingWindow = true
         inWindow = active
+        autoEntryArmed = false
         if (active) {
             onPlayerChanged()
         } else {
@@ -141,7 +169,15 @@ class PlayerPictureInPicture(private val activity: Activity) {
         activity.unregisterReceiver(receiver)
     }
 
-    fun audioHandoffInProgress(): Boolean = pipAudioHandoff
+    private fun visibleVideoBounds(ui: MainPlayerUi): Rect? {
+        val surface = ui.binding.surfaceView
+        if (!surface.isShown || !surface.isAttachedToWindow || !surface.holder.surface.isValid ||
+            surface.windowToken != activity.window.decorView.windowToken
+        ) {
+            return null
+        }
+        return Rect().takeIf { surface.getGlobalVisibleRect(it) && !it.isEmpty }
+    }
 
     private fun isSupported() = activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
 
@@ -176,6 +212,8 @@ class PlayerPictureInPicture(private val activity: Activity) {
     private fun clearActions() {
         pendingActions.values.forEach(PendingIntent::cancel)
         pendingActions.clear()
+        lastAspectRatio = null
+        lastVideoBounds = null
         occurrence = null
         token = null
     }
@@ -199,7 +237,7 @@ class PlayerPictureInPicture(private val activity: Activity) {
             host,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
-        ui.setPipPresentation(true)
+        ui.setCompactVideoPresentation(true)
         ui.attachTo(host)
     }
 
@@ -208,7 +246,7 @@ class PlayerPictureInPicture(private val activity: Activity) {
         val host = inlineHost
         val overlay = slot
         if (ui != null) {
-            ui.setPipPresentation(false)
+            ui.setCompactVideoPresentation(false)
             if (ui.binding.root.parent === overlay) {
                 if (host?.isAttachedToWindow == true) {
                     ui.attachTo(host)
@@ -217,7 +255,7 @@ class PlayerPictureInPicture(private val activity: Activity) {
                 }
             }
         } else {
-            windowPlayerUi()?.setPipPresentation(false)
+            windowPlayerUi()?.setCompactVideoPresentation(false)
         }
         (overlay?.parent as? ViewGroup)?.removeView(overlay)
         browseRoot?.importantForAccessibility = inlineAccessibility
@@ -227,18 +265,28 @@ class PlayerPictureInPicture(private val activity: Activity) {
         inlineHost = null
     }
 
-    private fun parameters(player: Player, bounds: Rect? = null): PictureInPictureParams {
-        val builder = PictureInPictureParams.Builder()
+    private fun parameters(
+        player: Player,
+        bounds: Rect? = null,
+        autoEntry: Boolean = false
+    ): PictureInPictureParams {
+        val builder = PictureInPictureParams.Builder().setAutoEnterEnabled(autoEntry)
         val video = player.exoPlayer?.videoSize
         if (video != null) {
-            val ratio = PipPolicy.aspectRatio(video.width, video.height, video.pixelWidthHeightRatio, video.unappliedRotationDegrees)
-            if (ratio != null) {
-                // Round inward to stay in the platform's permitted range.
-                val numerator = (ratio * 10000).roundToInt().coerceIn(4185, 23900)
-                builder.setAspectRatio(Rational(numerator, 10000))
-            }
+            PipPolicy.aspectRatio(
+                video.width,
+                video.height,
+                video.pixelWidthHeightRatio,
+                video.unappliedRotationDegrees
+            )?.let { lastAspectRatio = it }
         }
-        if (bounds != null) builder.setSourceRectHint(bounds)
+        lastAspectRatio?.let { ratio ->
+            // Round inward to stay in the platform's permitted range.
+            val numerator = (ratio * 10000).roundToInt().coerceIn(4185, 23900)
+            builder.setAspectRatio(Rational(numerator, 10000))
+        }
+        if (bounds != null) lastVideoBounds = Rect(bounds)
+        lastVideoBounds?.let(builder::setSourceRectHint)
 
         val actions = buildList {
             if (player.playWhenReady) {
@@ -284,7 +332,6 @@ class PlayerPictureInPicture(private val activity: Activity) {
             Command.PLAY_PAUSE -> active.playPause()
 
             Command.AUDIO -> {
-                pipAudioHandoff = true
                 active.continuePlaybackAsAudio()
                 activity.finish()
             }

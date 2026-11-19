@@ -18,6 +18,7 @@ import static org.schabi.newpipe.player.helper.PlayerHelper.retrieveSeekDuration
 import static org.schabi.newpipe.util.SponsorBlockSeekBar.markSegments;
 
 import android.annotation.SuppressLint;
+import android.content.Context;
 import android.content.Intent;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
@@ -240,7 +241,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
             final PlayQueueItem currentItem = player.getCurrentItem();
             if (currentItem != null) {
                 final View sharedView = binding.getRoot();
-                ShareUtils.shareText(context, currentItem.getTitle(),
+                ShareUtils.shareText(getActivityContext(), currentItem.getTitle(),
                         player.getVideoUrlAtCurrentTime(), currentItem.getThumbnails(), null,
                         () -> binding != null && sharedView.isAttachedToWindow()
                                 && player.getCurrentItem() == currentItem);
@@ -1678,6 +1679,10 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         showControls(DEFAULT_CONTROLS_DURATION);
     }
 
+    protected Context getActivityContext() {
+        return context;
+    }
+
     private void onPlayWithKodiClicked() {
         if (player.getCurrentMetadata() != null) {
             playback.pause();
@@ -1687,7 +1692,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
 
     private void onOpenInBrowserClicked() {
         player.getCurrentStreamInfo().ifPresent(streamInfo ->
-                ShareUtils.openUrlInBrowser(player.getContext(), streamInfo.getOriginalUrl()));
+                ShareUtils.openUrlInBrowser(getActivityContext(), streamInfo.getOriginalUrl()));
     }
     //endregion
 

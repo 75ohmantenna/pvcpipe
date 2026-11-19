@@ -9,6 +9,7 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.Lifecycle;
 
+import org.schabi.newpipe.MainActivity;
 import org.schabi.newpipe.PvcDownloaderImplUtils;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.util.PermissionHelper;
@@ -30,6 +31,9 @@ final class LocalNetworkPermissionGate {
         this.fragment = fragment;
         permissionLauncher = fragment.registerForActivityResult(
                 new ActivityResultContracts.RequestPermission(), granted -> {
+                    if (fragment.getActivity() instanceof MainActivity main) {
+                        main.finishPlaybackPermission(MainActivity.PIP_PERMISSION_NETWORK);
+                    }
                     final Runnable action = pending;
                     pending = null;
                     if (action == null || !isVisible()) {
@@ -68,7 +72,14 @@ final class LocalNetworkPermissionGate {
                         action.run();
                     } else {
                         pending = action;
-                        permissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK);
+                        final Runnable launch = () -> permissionLauncher
+                                .launch(Manifest.permission.ACCESS_LOCAL_NETWORK);
+                        if (fragment.getActivity() instanceof MainActivity main) {
+                            main.requestPlaybackPermission(MainActivity.PIP_PERMISSION_NETWORK,
+                                    launch);
+                        } else {
+                            launch.run();
+                        }
                     }
                 }, error -> {
                     if (isVisible()) {
@@ -91,6 +102,10 @@ final class LocalNetworkPermissionGate {
     }
 
     void clear() {
+        if (fragment.getActivity() instanceof MainActivity main
+                && !main.isChangingConfigurations()) {
+            main.finishPlaybackPermission(MainActivity.PIP_PERMISSION_NETWORK);
+        }
         resolution.set(null);
         pending = null;
     }

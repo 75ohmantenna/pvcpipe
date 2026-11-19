@@ -4,5 +4,6 @@
     <string name="picture_in_picture">Picture-in-picture</string>
     <string name="pip_unavailable">Picture-in-picture is unavailable. Play a video and check this app’s picture-in-picture permission.</string>
     <string name="pip_audio">Continue as audio</string>
+    <string name="minimize_player">Minimize player</string>
     <string name="pip_close">Close and stop playback</string>
 </resources>

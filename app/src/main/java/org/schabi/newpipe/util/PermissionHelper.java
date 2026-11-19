@@ -17,6 +17,7 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
 import org.schabi.newpipe.App;
+import org.schabi.newpipe.MainActivity;
 import org.schabi.newpipe.R;
 
 public final class PermissionHelper {
@@ -32,8 +33,13 @@ public final class PermissionHelper {
             return true;
         }
         if (!App.getInstance().getNotificationsRequested()) {
-            ActivityCompat.requestPermissions(activity,
+            final Runnable launch = () -> ActivityCompat.requestPermissions(activity,
                     new String[]{Manifest.permission.POST_NOTIFICATIONS}, requestCode);
+            if (activity instanceof MainActivity main) {
+                main.requestPlaybackPermission(requestCode, launch);
+            } else {
+                launch.run();
+            }
             App.getInstance().setNotificationsRequested();
         }
         return false;

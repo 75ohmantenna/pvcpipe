@@ -557,11 +557,11 @@
     <string name="streams_notifications_network_title">Required network connection</string>
     <string name="any_network">Any network</string>
     <!-- Minimize to exit action -->
-    <string name="minimize_on_exit_title">Minimize on app switch</string>
-    <string name="minimize_on_exit_summary">Action when switching to other app from main video player — %s</string>
-    <string name="minimize_on_exit_none_description">None</string>
-    <string name="minimize_on_exit_background_description">Minimize to background player</string>
-    <string name="minimize_on_exit_popup_description">Minimize to popup player</string>
+    <string name="minimize_on_exit_title">When leaving the app</string>
+    <string name="minimize_on_exit_summary">Video playback when leaving the app. Uses audio if picture-in-picture is unavailable. Current setting is %s.</string>
+    <string name="minimize_on_exit_none_description">Stop</string>
+    <string name="minimize_on_exit_background_description">Continue as audio</string>
+    <string name="minimize_on_exit_popup_description">Picture-in-picture</string>
     <!-- Autoplay behavior -->
     <string name="autoplay_summary">Start playback automatically — %s</string>
     <string name="wifi_only">Only on Wi-Fi</string>
