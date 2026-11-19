@@ -283,7 +283,8 @@ class Journey:
             rows = list(csv.DictReader(stream, delimiter="\t"))
         require(rows, "The exported link corpus is empty")
         require(not only - {row["id"] for row in rows}, f"Unknown route IDs: {only}")
-        opened_actions = set()
+        opened_mirror = False
+        cancelled_chooser = False
         for row in rows:
             label, action, uri, accepted, service, dest = (
                 row[key] for key in ("id", "action", "uri", "manifest", "service", "type")
@@ -315,7 +316,8 @@ class Journey:
                 chooser = bool(matches(nodes, one_time_choice))
                 if chooser:
                     require(matches(nodes, named("Show info")), f"{label} lost the Show info choice")
-                should_open = bool(only) or dest != "STREAM" or action not in opened_actions
+                mirror = label.startswith("yt-mirror-")
+                should_open = bool(only) or not mirror or not opened_mirror
                 if chooser and should_open:
                     if not any(named("Show info")(n) and n.get("checked") == "true" for n in nodes):
                         self.tap(label + "-show-info", named("Show info"))
@@ -323,17 +325,28 @@ class Journey:
                 if not chooser or should_open:
                     self.route_destination(label, dest)
                     observed = "destination-ui"
-                    opened_actions.add(action)
+                    opened_mirror = opened_mirror or mirror
                 else:
                     observed = "choice-cancel"
+                    cancelled_chooser = True
                 self.key("KEYCODE_BACK")
             self.home(label + "-back-home")
-            self.event("exported-route", id=label, expected_service=service,
-                       expected_type=dest, observed=observed)
+            activity = self.shell("dumpsys", "activity", "activities").stdout.decode(errors="replace")
+            resumed = [line.strip() for line in activity.splitlines()
+                       if "topResumedActivity=" in line or "mResumedActivity:" in line]
+            require(any(f" {MAIN} " in line for line in resumed)
+                    and not any(f" {PACKAGE}/org.schabi.newpipe.RouterActivity " in line for line in resumed),
+                    f"{label}: expected MainActivity after Back, found {resumed}")
+            self.event("exported-route", id=label, expected_service=service, input_uri=uri,
+                       expected_type=dest, action=action, observed=observed, back="home",
+                       resumed=resumed)
             if dest == "STREAM" and observed == "destination-ui":
                 # Leaving detail can collapse it into a mini player. Keep that
                 # retained fragment from satisfying the next route assertion.
                 self.fresh_home()
+        if not only:
+            require(opened_mirror, "No declared Invidious mirror mounted a stream destination")
+            require(cancelled_chooser, "No router choice was canceled with Back")
 
     def actions(self):
         self.fresh_home()
