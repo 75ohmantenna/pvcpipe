@@ -96,7 +96,7 @@ class Phase5PipDeviceTest {
     }
 
     @Test
-    fun systemExpandAndCloseReturnAndReleaseTheOwnedPlayback() = withPlayingVideo { activity, player, engine, selection ->
+    fun systemExpandReturnsToTheOwnedPlayback() = withPlayingVideo { activity, player, engine, selection ->
         requestPictureInPicture(activity)
         performPinnedWindowAction(AccessibilityNodeInfo.ACTION_EXPAND, "expand")
         await("Android expands the same activity and the video is ready") {
@@ -107,8 +107,12 @@ class Phase5PipDeviceTest {
         }
         assertPlaybackOwner(player, engine, selection)
         assertVisibleAdvancingVideo(player)
+    }
 
+    @Test
+    fun systemCloseReleasesTheOwnedPlayback() = withPlayingVideo { activity, player, engine, selection ->
         requestPictureInPicture(activity)
+        assertPlaybackOwner(player, engine, selection)
         performPinnedWindowAction(AccessibilityNodeInfo.ACTION_DISMISS, "dismiss")
         await("PiP close finishes the host and releases playback", {
             main {
