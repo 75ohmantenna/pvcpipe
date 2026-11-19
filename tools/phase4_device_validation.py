@@ -252,7 +252,7 @@ class Journey:
 
     def mounted_destination(self, destination):
         fragment = FRAGMENTS[destination]
-        layout = self.shell("dumpsys", "activity", "top").stdout.decode(errors="replace")
+        layout = self.shell("dumpsys", "activity", MAIN).stdout.decode(errors="replace")
         return layout if re.search(r"#\d+: " + fragment + r"\{", layout) else None
 
     def route_surface(self, nodes, destination):
