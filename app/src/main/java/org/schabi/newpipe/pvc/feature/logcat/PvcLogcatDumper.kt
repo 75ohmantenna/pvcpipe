@@ -48,9 +48,11 @@ class PvcLogcatDumper {
 
         private const val CAPTURE_PERIOD_BEFORE_TIMESTAMP: Long = 30 * 1000
 
-        fun triggerLogCapture(): Long {
+        fun triggerLogCapture(): Long = triggerLogCapture(null)
+
+        fun triggerLogCapture(context: Context?): Long {
             return DiagnosticPrivacy.captureTimestamp(
-                isLogcatDumperEnabled(),
+                isLogcatDumperEnabled(context ?: App.instance),
                 System.currentTimeMillis()
             ) { time -> logcatDump.dump(time, CAPTURE_PERIOD_BEFORE_TIMESTAMP) }
         }

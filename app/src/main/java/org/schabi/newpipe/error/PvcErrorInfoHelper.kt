@@ -1,6 +1,8 @@
 package org.schabi.newpipe.error
 
+import android.content.Context
 import android.util.Log
+import org.schabi.newpipe.App
 import org.schabi.newpipe.error.ErrorInfo.Companion.throwableListToStringList
 import org.schabi.newpipe.error.ErrorInfo.Companion.throwableToStringList
 import org.schabi.newpipe.extractor.pvc.AttachException
@@ -21,19 +23,23 @@ object PvcErrorInfoHelper {
         return truncate(stackTraces)
     }
 
-    fun logStackTraces(throwable: Throwable): Array<String> {
+    fun logStackTraces(throwable: Throwable): Array<String> = logStackTraces(throwable, null)
+
+    fun logStackTraces(throwable: Throwable, context: Context?): Array<String> {
         val stackTraces: Array<String> = throwableToStringList(throwable)
         logDataIfAttachException(throwable)
-        logIfPvcLocatDumperIsEnabled(stackTraces)
+        logIfPvcLocatDumperIsEnabled(stackTraces, context)
         return truncate(stackTraces)
     }
 
-    fun logStackTraces(throwables: List<Throwable>): Array<String> {
+    fun logStackTraces(throwables: List<Throwable>): Array<String> = logStackTraces(throwables, null)
+
+    fun logStackTraces(throwables: List<Throwable>, context: Context?): Array<String> {
         val stackTraces: Array<String> = throwableListToStringList(throwables)
         throwables.forEach { throwable ->
             logDataIfAttachException(throwable)
         }
-        logIfPvcLocatDumperIsEnabled(stackTraces)
+        logIfPvcLocatDumperIsEnabled(stackTraces, context)
         return truncate(stackTraces)
     }
 
@@ -117,8 +123,8 @@ object PvcErrorInfoHelper {
         }
     }
 
-    private fun logIfPvcLocatDumperIsEnabled(stackTraces: Array<String>): Array<String> {
-        if (!PvcLogcatDumper.isLogcatDumperEnabled()) return stackTraces
+    private fun logIfPvcLocatDumperIsEnabled(stackTraces: Array<String>, context: Context? = null): Array<String> {
+        if (!PvcLogcatDumper.isLogcatDumperEnabled(context ?: App.instance)) return stackTraces
 
         // print stack trace once again for debugging:
         var count = 0 // how many traces do we have

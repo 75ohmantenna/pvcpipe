@@ -799,7 +799,7 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
             }
         } else {
             showError(new ErrorInfo(exception, UserAction.SEARCHED, searchString, serviceId,
-                    getOpenInBrowserUrlForErrors()));
+                    getOpenInBrowserUrlForErrors(), requireContext()));
         }
     }
 
@@ -910,7 +910,7 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
                 .collect(Collectors.toList());
         if (!failures.isEmpty()) {
             final ErrorInfo error = new ErrorInfo(failures, UserAction.SEARCHED,
-                    searchString, serviceId, getOpenInBrowserUrlForErrors());
+                    searchString, serviceId, getOpenInBrowserUrlForErrors(), requireContext());
             if (infoListAdapter.getItemsList().isEmpty()
                     && result.getRelatedItems().isEmpty()
                     && !Page.isValid(result.getNextPage())) {

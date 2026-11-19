@@ -85,8 +85,17 @@ class ErrorInfo private constructor(
         request: String,
         serviceId: Int? = null,
         openInBrowserUrl: String? = null
+    ) : this(throwable, userAction, request, serviceId, openInBrowserUrl, null)
+
+    constructor(
+        throwable: Throwable,
+        userAction: UserAction,
+        request: String,
+        serviceId: Int?,
+        openInBrowserUrl: String?,
+        context: Context?
     ) : this(
-        PvcErrorInfoHelper.logStackTraces(throwable),
+        PvcErrorInfoHelper.logStackTraces(throwable, context),
         userAction,
         request,
         serviceId,
@@ -95,7 +104,7 @@ class ErrorInfo private constructor(
         isRetryable(throwable),
         solvableCaptchaUrl(throwable),
         openInBrowserUrl,
-        PvcLogcatDumper.triggerLogCapture()
+        PvcLogcatDumper.triggerLogCapture(context)
     )
 
     @JvmOverloads
@@ -105,8 +114,17 @@ class ErrorInfo private constructor(
         request: String,
         serviceId: Int? = null,
         openInBrowserUrl: String? = null
+    ) : this(throwables, userAction, request, serviceId, openInBrowserUrl, null)
+
+    constructor(
+        throwables: List<Throwable>,
+        userAction: UserAction,
+        request: String,
+        serviceId: Int?,
+        openInBrowserUrl: String?,
+        context: Context?
     ) : this(
-        PvcErrorInfoHelper.logStackTraces(throwables),
+        PvcErrorInfoHelper.logStackTraces(throwables, context),
         userAction,
         request,
         serviceId,
@@ -115,7 +133,7 @@ class ErrorInfo private constructor(
         throwables.isEmpty() || throwables.any(::isRetryable),
         throwables.firstNotNullOfOrNull(::solvableCaptchaUrl),
         openInBrowserUrl,
-        PvcLogcatDumper.triggerLogCapture()
+        PvcLogcatDumper.triggerLogCapture(context)
     )
 
     // constructor to manually build ErrorInfo when no throwable is available
