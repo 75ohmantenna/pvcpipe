@@ -637,7 +637,7 @@ class Journey:
         try:
             result = self.shell("am", "instrument", "-w", "-r", "-e", "class", ACTIVE_WORK_TEST,
                                 "-e", "feedWorkerDisposable", "true", "-e", "feedWorkerNonce", nonce,
-                                TEST_PACKAGE + "/" + NORMAL, timeout=210, check=False)
+                                TEST_PACKAGE + "/" + NORMAL, timeout=270, check=False)
             output = (result.stdout + result.stderr).decode(errors="replace")
             self.output.joinpath("active-feed-instrumentation.txt").write_text(output)
             require(re.search(r"^OK \(1 test\)\s*$", output, re.MULTILINE)

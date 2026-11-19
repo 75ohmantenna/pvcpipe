@@ -13,6 +13,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkInfo
@@ -96,7 +97,6 @@ class FeedWorkerInterruptionDeviceTest {
             NewPipe.init(downloader, localization, country)
             phase = "Getting a validated default network before enqueue"
             enableNetwork(::diagnostics)
-            awaitPhase(30_000, ::diagnostics, ::hasValidatedNetwork)
             // A local informational activity grants the app foreground eligibility without
             // loading home feeds or using ActivityScenario's focus-changing EmptyActivity.
             host = instrumentation.startActivitySync(
@@ -124,7 +124,6 @@ class FeedWorkerInterruptionDeviceTest {
 
             phase = "Restoring a validated default network"
             enableNetwork(::diagnostics)
-            awaitPhase(30_000, ::diagnostics, ::hasValidatedNetwork)
             phase = "Waiting for the same job ID to complete the interrupted extraction"
             val complete = awaitWork(manager, ::diagnostics) { it.id == running.id && it.state.isFinished }
             check(complete.state == WorkInfo.State.SUCCEEDED) { diagnostics() }
@@ -188,15 +187,37 @@ class FeedWorkerInterruptionDeviceTest {
     }
 
     private suspend fun enableNetwork(diagnostics: () -> String) {
-        setNetwork(airplane = false, wifi = true, mobile = true)
-        if (!hasValidatedNetwork()) {
-            // Enabling the radio does not associate this disposable guest with its virtual AP.
-            awaitPhase(10_000, diagnostics) {
-                shell("cmd wifi status").startsWith("Wifi is enabled")
-            }
-            val output = shell("cmd wifi connect-network AndroidWifi open").trim()
-            Log.i(TAG, "Connecting the emulator's AndroidWifi network: $output")
+        radioCommand("cmd connectivity airplane-mode disable")
+        awaitPhase(15_000, diagnostics) {
+            shell("settings get global airplane_mode_on").trim() == "0"
         }
+        // The setting is visible before the Wi-Fi service handles the airplane-mode
+        // broadcast. Give it time to settle and retry if it still reports disabled.
+        delay(1_000)
+        radioCommand("svc wifi enable")
+        if (hasTelephony) radioCommand("svc data enable")
+
+        var lastWifiRequest = SystemClock.elapsedRealtime()
+        var lastAssociation: Long? = null
+        val validated = withTimeoutOrNull(60_000) {
+            while (!hasValidatedNetwork()) {
+                val wifi = shell("cmd wifi status")
+                val now = SystemClock.elapsedRealtime()
+                if (wifi.startsWith("Wifi is enabled") && !wifi.contains("AndroidWifi")) {
+                    val previousAssociation = lastAssociation
+                    if (previousAssociation == null || now - previousAssociation >= 10_000) {
+                        radioCommand("cmd wifi connect-network AndroidWifi open")
+                        lastAssociation = now
+                    }
+                } else if (wifi.startsWith("Wifi is disabled") && now - lastWifiRequest >= 4_000) {
+                    radioCommand("svc wifi enable")
+                    lastWifiRequest = now
+                }
+                delay(1_000)
+            }
+            true
+        }
+        check(validated == true) { "Default network was not validated after enabling the radios: ${diagnostics()}" }
     }
 
     private fun setNetwork(airplane: Boolean, wifi: Boolean, mobile: Boolean) {
@@ -204,9 +225,11 @@ class FeedWorkerInterruptionDeviceTest {
             add("cmd connectivity airplane-mode " + if (airplane) "enable" else "disable")
             add("svc wifi " + if (wifi) "enable" else "disable")
             if (hasTelephony) add("svc data " + if (mobile) "enable" else "disable")
-        }.forEach { command ->
-            Log.i(TAG, "$command: ${shell(command).trim()}")
-        }
+        }.forEach(::radioCommand)
+    }
+
+    private fun radioCommand(command: String) {
+        Log.i(TAG, "$command: ${shell(command).trim()}")
     }
 
     private fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(
