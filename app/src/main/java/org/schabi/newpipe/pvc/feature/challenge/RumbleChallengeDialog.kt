@@ -40,15 +40,13 @@ class RumbleChallengeDialog : DialogFragment() {
             settings.allowContentAccess = false
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
             webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                    supportedUrl(request.url.toString()) == null
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = supportedUrl(request.url.toString()) == null
 
-                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                    if (supportedUrl(request.url.toString()) == null) {
-                        WebResourceResponse("text/plain", "UTF-8", null)
-                    } else {
-                        null
-                    }
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? = if (supportedUrl(request.url.toString()) == null) {
+                    WebResourceResponse("text/plain", "UTF-8", null)
+                } else {
+                    null
+                }
             }
         }
         webView = page

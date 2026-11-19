@@ -17,7 +17,11 @@ internal object ForegroundLogcat {
 
     suspend fun read(): List<String> = withContext(Dispatchers.IO) {
         val process = ProcessBuilder(
-            "logcat", "--pid=${Process.myPid()}", "-d", "-t", MAX_LINES.toString()
+            "logcat",
+            "--pid=${Process.myPid()}",
+            "-d",
+            "-t",
+            MAX_LINES.toString()
         ).redirectErrorStream(true).start()
         try {
             val output = async {
@@ -53,6 +57,5 @@ internal object ForegroundLogcat {
         return recent.toList()
     }
 
-    fun filter(lines: List<String>, query: String): List<String> =
-        if (query.isEmpty()) lines else lines.filter { it.contains(query, ignoreCase = true) }
+    fun filter(lines: List<String>, query: String): List<String> = if (query.isEmpty()) lines else lines.filter { it.contains(query, ignoreCase = true) }
 }

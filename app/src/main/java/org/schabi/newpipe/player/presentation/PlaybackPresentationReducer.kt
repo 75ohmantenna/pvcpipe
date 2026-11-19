@@ -14,15 +14,17 @@ enum class PresentationEvent { OPEN, MINIMIZE, RESTORE, CLOSE }
 /** Reduces in-app presentation independently of the playback output and Android window state. */
 object PlaybackPresentationReducer {
     @JvmStatic
-    fun transition(state: PlaybackPresentation, event: PresentationEvent): PlaybackPresentation =
-        when (event) {
-            PresentationEvent.OPEN -> PlaybackPresentation.MAXIMIZED
-            PresentationEvent.MINIMIZE ->
-                if (state == PlaybackPresentation.MAXIMIZED) PlaybackPresentation.MINIMIZED else state
-            PresentationEvent.RESTORE ->
-                if (state == PlaybackPresentation.MINIMIZED) PlaybackPresentation.MAXIMIZED else state
-            PresentationEvent.CLOSE -> PlaybackPresentation.CLOSED
-        }
+    fun transition(state: PlaybackPresentation, event: PresentationEvent): PlaybackPresentation = when (event) {
+        PresentationEvent.OPEN -> PlaybackPresentation.MAXIMIZED
+
+        PresentationEvent.MINIMIZE ->
+            if (state == PlaybackPresentation.MAXIMIZED) PlaybackPresentation.MINIMIZED else state
+
+        PresentationEvent.RESTORE ->
+            if (state == PlaybackPresentation.MINIMIZED) PlaybackPresentation.MAXIMIZED else state
+
+        PresentationEvent.CLOSE -> PlaybackPresentation.CLOSED
+    }
 
     /**
      * Settles a vertical drag between the expanded player and the bar. Positive velocity points
