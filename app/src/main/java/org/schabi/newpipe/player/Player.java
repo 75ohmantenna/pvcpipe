@@ -1649,7 +1649,8 @@ public final class Player implements PlaybackListener, Listener, PlaybackControl
     }
 
     public void continuePlaybackAsAudio() {
-        if (!videoPlayerSelected() || casting.isActive() || playQueue == null || exoPlayerIsNull()) {
+        if (!videoPlayerSelected() || casting.isActive()
+                || playQueue == null || exoPlayerIsNull()) {
             return;
         }
         setRecovery();

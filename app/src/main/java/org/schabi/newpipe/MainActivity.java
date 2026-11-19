@@ -611,7 +611,8 @@ public class MainActivity extends AppCompatActivity {
         super.onCreateOptionsMenu(menu);
         menu.add(Menu.NONE, R.id.browse_downloads, Menu.NONE, R.string.downloads);
         menu.add(Menu.NONE, R.id.browse_about, Menu.NONE, R.string.tab_about);
-        menu.add(Menu.NONE, R.id.playback_picture_in_picture, Menu.NONE, R.string.picture_in_picture);
+        menu.add(Menu.NONE, R.id.playback_picture_in_picture, Menu.NONE,
+                R.string.picture_in_picture);
         toolbarLayoutBinding.toolbarSearchContainer.getRoot().setVisibility(View.GONE);
         updateToolbarNavigation();
         return true;

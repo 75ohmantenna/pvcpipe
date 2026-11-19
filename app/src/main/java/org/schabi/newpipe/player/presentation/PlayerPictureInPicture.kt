@@ -20,19 +20,21 @@ import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Process
 import android.util.Rational
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
 import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
+import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
+import java.util.UUID
+import kotlin.math.roundToInt
 import org.schabi.newpipe.R
 import org.schabi.newpipe.player.Player
 import org.schabi.newpipe.player.helper.PlayerHolder
 import org.schabi.newpipe.player.playqueue.PlayQueueItem
 import org.schabi.newpipe.player.ui.MainPlayerUi
-import java.util.UUID
-import kotlin.math.roundToInt
 
 /**
  * Owns the PiP window and its Android actions. The activity and detail view retain
@@ -43,12 +45,14 @@ class PlayerPictureInPicture(private val activity: Activity) {
     private var player: Player? = null
     private var occurrence: PlayQueueItem? = null
     private var token: String? = null
+    private val pendingActions = mutableMapOf<Command, PendingIntent>()
     private var slot: FrameLayout? = null
     private var windowUi: MainPlayerUi? = null
     private var inlineHost: ViewGroup? = null
     private var inWindow = false
     private var changingWindow = false
-    private var inlineAccessibility: Int? = null
+    private var browseRoot: View? = null
+    private var inlineAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
     private var pipAudioHandoff = false
     private val actionFilter = activity.packageName + ".PLAYBACK_PIP"
     private val receiver = object : BroadcastReceiver() {
@@ -69,9 +73,11 @@ class PlayerPictureInPicture(private val activity: Activity) {
         val engine = player.exoPlayer ?: return false
         val surface = ui.binding.surfaceView
         val bounds = Rect()
-        if (!engine.isPlaying || !engine.currentTracks.isTypeSelected(androidx.media3.common.C.TRACK_TYPE_VIDEO) ||
+        if (!engine.isPlaying || !engine.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO) ||
             !surface.isShown || !surface.getGlobalVisibleRect(bounds) || bounds.isEmpty
-        ) return false
+        ) {
+            return false
+        }
 
         bind(player, selection)
         changingWindow = true
@@ -120,8 +126,7 @@ class PlayerPictureInPicture(private val activity: Activity) {
         val active = PlayerHolder.getInstance().player.orElse(null) ?: player ?: return
         val selection = ownedOccurrence(active)
         if (selection == null) {
-            occurrence = null
-            token = null
+            clearActions()
             activity.setPictureInPictureParams(PictureInPictureParams.Builder().setActions(emptyList()).build())
             return
         }
@@ -138,12 +143,11 @@ class PlayerPictureInPicture(private val activity: Activity) {
 
     fun audioHandoffInProgress(): Boolean = pipAudioHandoff
 
-    private fun isSupported() =
-        activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    private fun isSupported() = activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
 
     private fun isPermitted(): Boolean {
         val appOps = activity.getSystemService(AppOpsManager::class.java) ?: return false
-        return appOps.unsafeCheckOpNoThrow(
+        return appOps.checkOpNoThrow(
             AppOpsManager.OPSTR_PICTURE_IN_PICTURE,
             Process.myUid(),
             activity.packageName
@@ -157,6 +161,7 @@ class PlayerPictureInPicture(private val activity: Activity) {
 
     private fun bind(player: Player, selection: PlayQueueItem) {
         if (this.player !== player || occurrence !== selection) {
+            clearActions()
             this.player = player
             occurrence = selection
             token = UUID.randomUUID().toString()
@@ -164,13 +169,18 @@ class PlayerPictureInPicture(private val activity: Activity) {
     }
 
     private fun clearBinding() {
+        clearActions()
         player = null
+    }
+
+    private fun clearActions() {
+        pendingActions.values.forEach(PendingIntent::cancel)
+        pendingActions.clear()
         occurrence = null
         token = null
     }
 
-    private fun windowPlayerUi(): MainPlayerUi? =
-        player?.UIs()?.get(MainPlayerUi::class.java)?.orElse(null)
+    private fun windowPlayerUi(): MainPlayerUi? = player?.UIs()?.get(MainPlayerUi::class.java)?.orElse(null)
 
     private fun attachWindow() {
         val ui = windowPlayerUi() ?: return
@@ -181,9 +191,10 @@ class PlayerPictureInPicture(private val activity: Activity) {
         inlineHost = ui.binding.root.parent as? ViewGroup
         windowUi = ui
         slot = host
-        val inlineRoot = activity.findViewById<android.view.View>(R.id.browse_content)
-        inlineAccessibility = inlineRoot.importantForAccessibility
-        inlineRoot.importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        browseRoot = content.getChildAt(0).also { root ->
+            inlineAccessibility = root.importantForAccessibility
+            root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
         content.addView(
             host,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -199,15 +210,18 @@ class PlayerPictureInPicture(private val activity: Activity) {
         if (ui != null) {
             ui.setPipPresentation(false)
             if (ui.binding.root.parent === overlay) {
-                if (host?.isAttachedToWindow == true) ui.attachTo(host)
-                else ui.removeViewFromParent()
+                if (host?.isAttachedToWindow == true) {
+                    ui.attachTo(host)
+                } else {
+                    ui.removeViewFromParent()
+                }
             }
         } else {
             windowPlayerUi()?.setPipPresentation(false)
         }
         (overlay?.parent as? ViewGroup)?.removeView(overlay)
-        inlineAccessibility?.let { activity.findViewById<android.view.View>(R.id.browse_content).importantForAccessibility = it }
-        inlineAccessibility = null
+        browseRoot?.importantForAccessibility = inlineAccessibility
+        browseRoot = null
         slot = null
         windowUi = null
         inlineHost = null
@@ -227,11 +241,14 @@ class PlayerPictureInPicture(private val activity: Activity) {
         if (bounds != null) builder.setSourceRectHint(bounds)
 
         val actions = buildList {
-            if (player.playWhenReady) add(action(Command.PLAY_PAUSE, R.drawable.ic_pause, R.string.pip_pause))
-            else add(action(Command.PLAY_PAUSE, R.drawable.ic_play_arrow, R.string.pip_play))
+            if (player.playWhenReady) {
+                add(action(Command.PLAY_PAUSE, R.drawable.ic_pause, R.string.pause))
+            } else {
+                add(action(Command.PLAY_PAUSE, R.drawable.ic_play_arrow, R.string.play))
+            }
             add(action(Command.AUDIO, R.drawable.ic_headset, R.string.pip_audio))
-            if (hasNext(player)) add(action(Command.NEXT, android.R.drawable.ic_media_next, R.string.pip_next))
-            if (hasPrevious(player)) add(action(Command.PREVIOUS, android.R.drawable.ic_media_previous, R.string.pip_previous))
+            if (hasNext(player)) add(action(Command.NEXT, R.drawable.ic_next, R.string.next_stream))
+            if (hasPrevious(player)) add(action(Command.PREVIOUS, R.drawable.ic_previous, R.string.previous_stream))
         }
         return builder.setActions(actions.take(activity.maxNumPictureInPictureActions))
             .setCloseAction(action(Command.CLOSE, R.drawable.ic_close, R.string.pip_close))
@@ -239,11 +256,17 @@ class PlayerPictureInPicture(private val activity: Activity) {
     }
 
     private fun action(command: Command, icon: Int, @StringRes label: Int): RemoteAction {
-        val identity = checkNotNull(token)
-        val intent = Intent(actionFilter)
-            .setPackage(activity.packageName)
-            .setData(Uri.Builder().scheme("pvcpipe-pip").appendPath(identity).appendPath(command.name).build())
-        val pending = PendingIntent.getBroadcast(activity, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+        val pending = pendingActions.getOrPut(command) {
+            val identity = checkNotNull(token)
+            val selection = checkNotNull(occurrence)
+            val uri = Uri.Builder().scheme("pvcpipe-pip")
+                .appendPath(identity)
+                .appendPath(selection.occurrenceId.toString())
+                .appendPath(command.name)
+                .build()
+            val intent = Intent(actionFilter).setPackage(activity.packageName).setData(uri)
+            PendingIntent.getBroadcast(activity, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+        }
         val title = activity.getText(label)
         return RemoteAction(Icon.createWithResource(activity, icon), title, title, pending)
     }
@@ -251,20 +274,30 @@ class PlayerPictureInPicture(private val activity: Activity) {
     private fun onAction(intent: Intent) {
         val active = player ?: return
         val segments = intent.data?.pathSegments ?: return
-        if (segments.size != 2 || segments.first() != token || ownedOccurrence(active) !== occurrence) return
+        val selection = ownedOccurrence(active) ?: return
+        if (segments.size != 3 || segments.first() != token || selection !== occurrence ||
+            segments[1] != selection.occurrenceId.toString()
+        ) {
+            return
+        }
         when (Command.entries.firstOrNull { it.name == segments.last() }) {
             Command.PLAY_PAUSE -> active.playPause()
+
             Command.AUDIO -> {
                 pipAudioHandoff = true
                 active.continuePlaybackAsAudio()
                 activity.finish()
             }
+
             Command.NEXT -> if (hasNext(active)) active.playNext()
+
             Command.PREVIOUS -> if (hasPrevious(active)) active.playPrevious()
+
             Command.CLOSE -> {
                 active.closePlayback()
                 activity.finish()
             }
+
             null -> return
         }
         onPlayerChanged()

@@ -3,10 +3,6 @@
     <item name="playback_picture_in_picture" type="id" />
     <string name="picture_in_picture">Picture-in-picture</string>
     <string name="pip_unavailable">Picture-in-picture is unavailable. Play a video and check this app’s picture-in-picture permission.</string>
-    <string name="pip_play">Play</string>
-    <string name="pip_pause">Pause</string>
     <string name="pip_audio">Continue as audio</string>
-    <string name="pip_next">Next</string>
-    <string name="pip_previous">Previous</string>
     <string name="pip_close">Close and stop playback</string>
 </resources>
