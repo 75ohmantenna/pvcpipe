@@ -50,6 +50,36 @@ class BrowseTalkBackDeviceTest {
             flags = flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
         }
         publish(exchange, "automation-connected", JSONObject())
+        var recoveries = 0
+        fun activeRoot(stage: String, phase: String): AccessibilityNodeInfo? {
+            val root = automation.rootInActiveWindow ?: return null
+            if (root.packageName?.toString() != "android" || recoveries >= 2) return root
+            val title = nodes(root).firstOrNull {
+                it.packageName?.toString() == "android" && it.isVisibleToUser &&
+                    it.viewIdResourceName == "android:id/alertTitle"
+            }?.text?.toString()
+            if (title != "Pixel Launcher isn't responding" && title != "System UI isn't responding") return root
+            val wait = nodes(root).firstOrNull {
+                it.packageName?.toString() == "android" && it.isVisibleToUser && it.isEnabled && it.isClickable &&
+                    it.viewIdResourceName == "android:id/aerr_wait"
+            } ?: return root
+            val attempt = ++recoveries
+            val clicked = wait.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            val event = JSONObject().put("title", title).put("stage", stage).put("phase", phase)
+                .put("attempt", attempt).put("clicked", clicked)
+            try {
+                if (clicked) {
+                    await("app after $title", timeoutMillis = 15_000) {
+                        automation.rootInActiveWindow?.takeIf { it.packageName?.toString() == context.packageName }
+                    }
+                    event.put("appRestored", true)
+                }
+            } finally {
+                publish(exchange, "dialog-recovery-$attempt", event)
+            }
+            return null
+        }
+
         fun probe(stage: String, label: Int, heading: Boolean, resourceId: String? = null) {
             val text = context.getString(label)
             fun hasLabel(node: AccessibilityNodeInfo) = node.text?.toString() == text || node.contentDescription?.toString() == text
@@ -79,7 +109,7 @@ class BrowseTalkBackDeviceTest {
                 "active window was ${root?.packageName}/${root?.className}"
             }
             val node = await("visible $text", failureDetails = failureDetails) {
-                automation.rootInActiveWindow?.let { root -> nodes(root).firstOrNull(::matches) }
+                activeRoot(stage, "target")?.let { root -> nodes(root).firstOrNull(::matches) }
             }
             val bounds = Rect().also(node::getBoundsInScreen)
             check(!bounds.isEmpty) { "Empty touch-exploration bounds for $text" }
@@ -87,7 +117,7 @@ class BrowseTalkBackDeviceTest {
                 .put("y", bounds.centerY()).put("activate", !heading)
             publish(exchange, "$stage-ready", target)
             val focused = await("TalkBack focus on $text", failureDetails = failureDetails) {
-                val root = automation.rootInActiveWindow ?: return@await null
+                val root = activeRoot(stage, "focus") ?: return@await null
                 val focus = root.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY) ?: return@await null
                 val currentTarget = nodes(root).firstOrNull(::matches) ?: return@await null
                 if (!focus.isAccessibilityFocused) return@await null

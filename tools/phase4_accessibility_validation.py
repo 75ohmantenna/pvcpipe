@@ -131,7 +131,7 @@ class AccessibilityJourney(Journey):
             if index == 0 and double:
                 time.sleep(.04)
 
-    def read_marker(self, exchange, name, process, timeout=100):
+    def read_marker(self, exchange, name, process, timeout=100, on_poll=None):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             result = self.shell("run-as", PACKAGE, "cat", f"{exchange}/{name}.json", check=False)
@@ -140,6 +140,8 @@ class AccessibilityJourney(Journey):
                 return json.loads(result.stdout)
             if process.poll() is not None:
                 break
+            if on_poll is not None:
+                on_poll()
             time.sleep(1)
         raise AssertionError(f"Missing TalkBack checkpoint {name}. See talkback-instrumentation.txt")
 
@@ -172,6 +174,23 @@ class AccessibilityJourney(Journey):
                 process = subprocess.Popen(
                     ["adb", "-s", self.device.serial, "shell", "-T", shlex.join(command)],
                     stdout=stream, stderr=subprocess.STDOUT)
+                recoveries = 0
+
+                def record_recovery(focus_stage=None, target=None):
+                    nonlocal recoveries
+                    if recoveries >= 2:
+                        return
+                    name = f"dialog-recovery-{recoveries + 1}"
+                    marker = self.shell("run-as", PACKAGE, "cat", f"{exchange}/{name}.json", check=False)
+                    if marker.returncode != 0:
+                        return
+                    recoveries += 1
+                    self.output.joinpath(name + ".json").write_bytes(marker.stdout)
+                    event = json.loads(marker.stdout)
+                    self.event("talkback-dialog-recovery", **event)
+                    if event.get("appRestored") and event["phase"] == "focus" and event["stage"] == focus_stage:
+                        self.touch(target)
+
                 try:
                     for stage, timeout in (("runner-started", 180), ("talkback-bound", 150),
                                            ("automation-connected", 90)):
@@ -184,7 +203,8 @@ class AccessibilityJourney(Journey):
                     for stage in TALKBACK_STAGES:
                         target = self.read_marker(exchange, stage + "-ready", process)
                         self.touch(target)
-                        focus = self.read_marker(exchange, stage + "-focused", process)
+                        focus = self.read_marker(exchange, stage + "-focused", process,
+                                                 on_poll=lambda: record_recovery(stage, target))
                         require(focus["accessibilityFocused"] and focus["heading"] == stage.endswith("-heading"),
                                 f"Unexpected accessibility focus for {stage}")
                         self.event("talkback-focus", stage=stage, **focus)
@@ -199,6 +219,8 @@ class AccessibilityJourney(Journey):
                         self.output.joinpath("failure-tree.json").write_bytes(tree.stdout)
                     raise
                 finally:
+                    record_recovery()
+                    record_recovery()
                     if process.poll() is None:
                         process.terminate()
                         process.wait(timeout=10)
