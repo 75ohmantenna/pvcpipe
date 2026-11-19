@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="search_copy_link">Copy link: %1$s</string>
+    <string name="search_open_link">Open link: %1$s</string>
 </resources>

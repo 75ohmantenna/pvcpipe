@@ -103,8 +103,10 @@ class SearchScreenshotTest {
             )
             when (result) {
                 Result.Results -> compose.onNodeWithText("Harbor field recordings").assertIsDisplayed()
+
                 Result.Empty -> compose.onNodeWithText(activity.getString(R.string.search_no_results))
                     .assertIsDisplayed()
+
                 Result.Refused -> {
                     val error = view.findViewById<TextView>(R.id.error_message_view)
                     assertTrue(error.isShown)

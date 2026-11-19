@@ -96,7 +96,7 @@ internal fun SearchFilterControls(
                             stringResource(R.string.filter_search_content_filters),
                             style = MaterialTheme.typography.titleMedium
                         )
-                        FilterGroups(content, chipStyle, logic::selectContentFilter)
+                        FilterGroups(content, chipStyle, content::select)
                     }
                     if (sort.groups.any { it.state.shown }) {
                         HorizontalDivider()
@@ -104,7 +104,7 @@ internal fun SearchFilterControls(
                             stringResource(R.string.filter_search_sort_filters),
                             style = MaterialTheme.typography.titleMedium
                         )
-                        FilterGroups(sort, chipStyle, logic::selectSortFilter)
+                        FilterGroups(sort, chipStyle, sort::select)
                     }
                 }
                 HorizontalDivider()
@@ -264,6 +264,16 @@ private class FilterOptions(
     override fun finish() = Unit
 
     override fun filtersVisible(areFiltersVisible: Boolean) = Unit
+
+    fun select(itemId: Int) {
+        if (sort) logic.selectSortFilter(itemId) else logic.selectContentFilter(itemId)
+        val selected = if (sort) logic.selectedSortFilters else logic.selectedContentFilters
+        for (group in groups) {
+            for (option in group.items) {
+                option.state.setChecked(option.item.identifier in selected)
+            }
+        }
+    }
 
     private fun register(id: Int): ItemState = ItemState(id, !sort).also {
         if (sort) {

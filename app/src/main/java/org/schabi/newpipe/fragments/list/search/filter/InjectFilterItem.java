@@ -1,8 +1,8 @@
 package org.schabi.newpipe.fragments.list.search.filter;
 
-import org.schabi.newpipe.App;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.extractor.NewPipe;
+import org.schabi.newpipe.extractor.ServiceList;
 import org.schabi.newpipe.extractor.exceptions.ExtractionException;
 import org.schabi.newpipe.extractor.search.filter.FilterContainer;
 import org.schabi.newpipe.extractor.search.filter.FilterGroup;
@@ -101,7 +101,7 @@ public abstract class InjectFilterItem {
         private static boolean isYoutubeMusicDividerInjected = false;
 
         protected DividerBetweenYoutubeAndYoutubeMusic() {
-            super(App.getInstance().getApplicationContext().getString(R.string.youtube),
+            super(ServiceList.YouTube.getServiceInfo().getName(),
                     YoutubeFilters.ID_CF_MAIN_PLAYLISTS,
                     new DividerItem(R.string.search_filters_youtube_music)
             );

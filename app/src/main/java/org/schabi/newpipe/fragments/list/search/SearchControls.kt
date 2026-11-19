@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
@@ -94,16 +95,18 @@ internal class SearchControls(
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 PvcAppTheme {
-                    SearchEditor(
-                        onFilterOpened = { requestKeyboard(false) },
-                        model = model
-                    )
+                    Surface {
+                        SearchEditor(
+                            onFilterOpened = { requestKeyboard(false) },
+                            model = model
+                        )
+                    }
                 }
             }
         }
         binding.suggestionsPanel.apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            setContent { PvcAppTheme { Suggestions() } }
+            setContent { PvcAppTheme { Surface { Suggestions() } } }
         }
     }
 
@@ -168,7 +171,7 @@ internal class SearchControls(
         }
 
         Column(
-            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+            Modifier.fillMaxWidth()
                 .semantics { testTagsAsResourceId = true }
         ) {
             Row(
@@ -261,7 +264,7 @@ internal class SearchControls(
         LaunchedEffect(items) {
             if (items.isNotEmpty()) listState.scrollToItem(0)
         }
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        Box(Modifier.fillMaxSize()) {
             LazyColumn(
                 modifier = Modifier.widthIn(max = 840.dp).fillMaxSize().align(Alignment.TopCenter),
                 state = listState
