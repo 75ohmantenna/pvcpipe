@@ -18,6 +18,8 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.Icon
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.util.Rational
 import android.view.View
@@ -56,6 +58,14 @@ class PlayerPictureInPicture(private val activity: Activity) {
     private var browseRoot: View? = null
     private var inlineAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
     private var autoEntryArmed = false
+    private var hostStopped = false
+    private var windowPlayback: WindowPlayback? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val reconcileDismissal = Runnable {
+        if (hostStopped && !activity.isInPictureInPictureMode && !activity.isChangingConfigurations) {
+            finishDismissedWindow(finishHost = true)
+        }
+    }
     private val actionFilter = activity.packageName + ".PLAYBACK_PIP"
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -96,8 +106,27 @@ class PlayerPictureInPicture(private val activity: Activity) {
 
     fun isManagingWindow(): Boolean = inWindow || changingWindow || activity.isInPictureInPictureMode
 
+    fun onHostStarted() {
+        hostStopped = false
+    }
+
     fun onHostResumed() {
-        if (!activity.isInPictureInPictureMode) changingWindow = false
+        if (!activity.isInPictureInPictureMode) {
+            changingWindow = false
+            windowPlayback = null
+        }
+    }
+
+    fun onHostStopped() {
+        hostStopped = true
+        scheduleDismissalCheck()
+    }
+
+    private fun scheduleDismissalCheck() {
+        if (windowPlayback != null && hostStopped) {
+            mainHandler.removeCallbacks(reconcileDismissal)
+            mainHandler.post(reconcileDismissal)
+        }
     }
 
     fun onTransitionStarted() {
@@ -146,6 +175,7 @@ class PlayerPictureInPicture(private val activity: Activity) {
         } else {
             restoreInline()
             clearBinding()
+            scheduleDismissalCheck()
         }
     }
 
@@ -159,15 +189,38 @@ class PlayerPictureInPicture(private val activity: Activity) {
             return
         }
         bind(active, selection)
+        if (windowPlayback?.player !== active || windowPlayback?.occurrence !== selection) {
+            windowPlayback = WindowPlayback(active, selection)
+        }
         attachWindow()
         activity.setPictureInPictureParams(parameters(active))
     }
 
     fun close() {
+        mainHandler.removeCallbacks(reconcileDismissal)
+        if (activity.isFinishing && !activity.isChangingConfigurations) {
+            finishDismissedWindow(finishHost = false)
+        }
         restoreInline()
         clearBinding()
         activity.unregisterReceiver(receiver)
     }
+
+    private fun finishDismissedWindow(finishHost: Boolean) {
+        val playback = windowPlayback ?: return
+        windowPlayback = null
+        val active = PlayerHolder.getInstance().player.orElse(null)
+        if (active === playback.player && active.playQueue?.item === playback.occurrence &&
+            active.videoPlayerSelected() && !active.casting.isActive
+        ) {
+            active.closePlayback()
+        }
+        if (finishHost && !activity.isFinishing && !activity.isDestroyed) {
+            activity.finish()
+        }
+    }
+
+    private class WindowPlayback(val player: Player, val occurrence: PlayQueueItem)
 
     private fun visibleVideoBounds(ui: MainPlayerUi): Rect? {
         val surface = ui.binding.surfaceView
