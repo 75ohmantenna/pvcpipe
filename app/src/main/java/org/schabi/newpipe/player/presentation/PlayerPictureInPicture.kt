@@ -62,7 +62,8 @@ class PlayerPictureInPicture(private val activity: Activity) {
     private var windowPlayback: WindowPlayback? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val reconcileDismissal = Runnable {
-        if (hostStopped && !activity.isInPictureInPictureMode && !activity.isChangingConfigurations) {
+        // A dismissed window can stop the host before Android clears the PiP mode flag.
+        if (hostStopped && !activity.isChangingConfigurations) {
             finishDismissedWindow(finishHost = true)
         }
     }

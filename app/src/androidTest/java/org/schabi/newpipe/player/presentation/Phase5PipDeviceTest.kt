@@ -110,7 +110,12 @@ class Phase5PipDeviceTest {
 
         requestPictureInPicture(activity)
         performPinnedWindowAction(AccessibilityNodeInfo.ACTION_DISMISS, "dismiss")
-        await("PiP close finishes the host and releases playback") {
+        await("PiP close finishes the host and releases playback", {
+            main {
+                " (destroyed=${activity.isDestroyed}, finishing=${activity.isFinishing}, " +
+                    "pinned=${activity.isInPictureInPictureMode}, playerOpen=${holder.isPlayerOpen})"
+            }
+        }) {
             main { activity.isDestroyed && !holder.isPlayerOpen }
         }
     }
