@@ -62,7 +62,7 @@ class FeedWorkerInterruptionDeviceTest {
     }
 
     @Test
-    fun runningJobRetriesOnlyUncommittedChannelsAfterConnectivityStopsWork() = runBlocking {
+    fun runningJobRetriesOnlyUncommittedChannelsAfterConnectivityStopsWork() = runBlocking<Unit> {
         requireDisposable()
         val manager = WorkManager.getInstance(context)
         check(work(manager).none { !it.state.isFinished }) { "Existing feed work must finish before this case" }
