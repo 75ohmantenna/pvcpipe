@@ -168,7 +168,28 @@ class Journey:
         self.wait_for_system_ui(label, xml, button)
         return True
 
-    def start(self, label, *intent, expected=MAIN):
+    def confirm_slow_launch(self, label, component, marker):
+        expected = re.compile(r"(?<![\w./])" + re.escape(component) + r"(?![\w./])")
+
+        def mounted(nodes):
+            if not any(node.get("package") == PACKAGE and identified(marker)(node) for node in nodes):
+                return False
+            output = self.shell("dumpsys", "activity", "activities").stdout.decode(errors="replace")
+            resumed = [line.strip() for line in output.splitlines()
+                       if "topResumedActivity" in line or "mResumedActivity" in line]
+            if not any(expected.search(line) for line in resumed):
+                return False
+            self.output.joinpath(f"start-{label}-resumed.txt").write_text("\n".join(resumed) + "\n")
+            return True
+
+        try:
+            self.wait_ui(label + "-mounted-after-timeout", mounted, seconds=30)
+        except AssertionError:
+            return False
+        self.event("launch-mounted-after-timeout", label=label, component=component, marker=marker)
+        return True
+
+    def start(self, label, *intent, expected=MAIN, slow_marker=None):
         for attempt in range(2):
             result = self.shell("am", "start", "-W", "--user", "0", *intent, check=False)
             output = (result.stdout + result.stderr).decode(errors="replace")
@@ -179,8 +200,11 @@ class Journey:
             self.output.joinpath(f"start-{label}.txt").write_text(output)
             break
         if expected:
-            require("Status: ok" in output or "intent has been delivered" in output,
-                    f"Activity launch failed ({label}): {output}")
+            started = "Status: ok" in output or "intent has been delivered" in output
+            if (not started and isinstance(expected, str) and slow_marker
+                    and "Status: timeout" in output):
+                started = self.confirm_slow_launch(label, expected, slow_marker)
+            require(started, f"Activity launch failed ({label}): {output}")
             actual = re.search(r"^Activity: (\S+)", output, re.MULTILINE)
             if actual and isinstance(expected, str):
                 require(actual[1] == expected, f"{label} opened {actual[1]} instead of {expected}")
@@ -199,11 +223,12 @@ class Journey:
         components = [line.strip() for line in output.splitlines() if "/" in line]
         require(result.returncode == 0 and components == [MAIN],
                 f"Expected {MAIN} as the sole {category} entry: {output}")
-        self.start(label, *intent, "-f", "0x10200000", "-n", MAIN)
+        self.start(label, *intent, "-f", "0x10200000", "-n", MAIN, slow_marker="browse_content")
 
     def shortcut(self, name):
+        marker = {"SEARCH": SEARCH, "FEED": "compose_feed_screen"}.get(name)
         self.start(name.lower(), "-a", ACTION_PREFIX + name, "-n", MAIN,
-                   expected=MAIN if name != "DOWNLOADS" else True)
+                   expected=MAIN if name != "DOWNLOADS" else True, slow_marker=marker)
 
     def home(self, label):
         def home_visible(nodes):
