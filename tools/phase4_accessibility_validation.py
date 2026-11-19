@@ -33,7 +33,7 @@ TALKBACK_STAGES = ("library", "bookmarks-heading", "history-button", "history-he
 
 # InputReader reports both the app's logical coordinates and the physical touch surface.
 INPUT_VIEWPORT = re.compile(
-    r"Viewport INTERNAL: displayId=0,[^\n]*orientation=([0-3]), "
+    r"Viewport INTERNAL: displayId=0,[^\n]*orientation=([0-3]), [^\n]*?"
     r"logicalFrame=\[([^\]]+)\], physicalFrame=\[([^\]]+)\], deviceSize=\[([^\]]+)\], isActive=\[1\]"
 )
 TOUCH_AXES = re.compile(r"Raw Touch Axes:\s+X: min=(-?\d+), max=(-?\d+)[^\n]*\n"
@@ -51,7 +51,8 @@ def raw_touch_point(input_dump, x, y):
     else:
         raise AssertionError("No active display-0 virtual touchscreen viewport")
 
-    require("OrientationAware: true" in block and "InputDeviceOrientation: 0" in block,
+    require("OrientationAware: true" in block
+            and re.search(r"^[ \t]+InputDeviceOrientation: (?:0|Rotation0)$", block, re.MULTILINE),
             "Unexpected virtual touchscreen calibration")
     rotation, logical, physical, device = viewport.groups()
     left, top, right, bottom = map(int, logical.split(", "))
@@ -265,6 +266,8 @@ class AccessibilityJourney(Journey):
                             # Let the exploration tap expire before sending a distinct double tap.
                             time.sleep(.45)
                             self.touch(target, double=True)
+                            # Give TalkBack time to place its initial focus on the new screen.
+                            time.sleep(.45)
                     require(process.wait(timeout=25) == 0, "TalkBack instrumentation command failed")
                 except (AssertionError, subprocess.TimeoutExpired):
                     tree = self.shell("run-as", PACKAGE, "cat", f"{exchange}/failure-tree.json", check=False)
