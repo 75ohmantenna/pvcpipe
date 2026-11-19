@@ -35,6 +35,12 @@ public class CustomBottomSheetBehavior extends BottomSheetBehavior<FrameLayout> 
     public boolean onInterceptTouchEvent(@NonNull final CoordinatorLayout parent,
                                          @NonNull final FrameLayout child,
                                          @NonNull final MotionEvent event) {
+        // Gesture insets give the empty holder a touchable peek on some devices.
+        if (child.getChildCount() == 0) {
+            skippingInterception = false;
+            return false;
+        }
+
         // Drop following when action ends
         if (event.getAction() == MotionEvent.ACTION_CANCEL
                 || event.getAction() == MotionEvent.ACTION_UP) {
@@ -81,4 +87,21 @@ public class CustomBottomSheetBehavior extends BottomSheetBehavior<FrameLayout> 
         return super.onInterceptTouchEvent(parent, child, event);
     }
 
+    @Override
+    public boolean onTouchEvent(@NonNull final CoordinatorLayout parent,
+                                @NonNull final FrameLayout child,
+                                @NonNull final MotionEvent event) {
+        return child.getChildCount() != 0 && super.onTouchEvent(parent, child, event);
+    }
+
+    @Override
+    public boolean onStartNestedScroll(@NonNull final CoordinatorLayout parent,
+                                       @NonNull final FrameLayout child,
+                                       @NonNull final View directTargetChild,
+                                       @NonNull final View target,
+                                       final int axes,
+                                       final int type) {
+        return child.getChildCount() != 0
+                && super.onStartNestedScroll(parent, child, directTargetChild, target, axes, type);
+    }
 }

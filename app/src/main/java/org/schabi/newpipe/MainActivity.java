@@ -266,11 +266,13 @@ public class MainActivity extends AppCompatActivity {
         final Insets bars = insets == null ? Insets.NONE : insets.getInsets(safeTypes);
         final Insets stableBars = insets == null ? Insets.NONE
                 : insets.getInsetsIgnoringVisibility(safeTypes);
+        final boolean playerExpanded =
+                browsePlayerExpanded && mainBinding.fragmentPlayerHolder.getChildCount() != 0;
         final Rect splitHinge = findLibraryHinge(
-                root, stableBars, density, configuration.fontScale);
+                root, stableBars, density, configuration.fontScale, playerExpanded);
         final boolean splitChanged = !Objects.equals(libraryHinge.getValue(), splitHinge);
         libraryHinge.setValue(splitHinge);
-        final Insets padding = browsePlayerExpanded || splitHinge != null ? Insets.NONE
+        final Insets padding = playerExpanded || splitHinge != null ? Insets.NONE
                 : BrowseHingeLayout.viewportPadding(root, browseHinge, stableBars);
         final boolean viewportChanged = !browseViewportPadding.equals(padding);
         if (viewportChanged) {
@@ -284,7 +286,7 @@ public class MainActivity extends AppCompatActivity {
                 : configuration.screenHeightDp;
         final boolean keyboard = insets != null && insets.isVisible(WindowInsetsCompat.Type.ime());
         final boolean shellChanged =
-                browseShell.updateLayout(widthDp, heightDp, browsePlayerExpanded, keyboard);
+                browseShell.updateLayout(widthDp, heightDp, playerExpanded, keyboard);
         if (viewportChanged || shellChanged || splitChanged) {
             ViewCompat.requestApplyInsets(root);
         }
@@ -292,8 +294,8 @@ public class MainActivity extends AppCompatActivity {
 
     @Nullable
     private Rect findLibraryHinge(final View root, final Insets bars, final float density,
-                                  final float fontScale) {
-        if (browseHinge == null || browsePlayerExpanded || fontScale >= 1.75f
+                                  final float fontScale, final boolean playerExpanded) {
+        if (browseHinge == null || playerExpanded || fontScale >= 1.75f
                 || browseNavigation.getCurrentDestination() != BrowseDestination.Library.INSTANCE
                 || (root.getHeight() - bars.top - bars.bottom) / density < 360) {
             return null;
