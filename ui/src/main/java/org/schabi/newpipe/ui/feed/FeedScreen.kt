@@ -118,111 +118,122 @@ fun FeedScreen(
     val scope = rememberCoroutineScope()
     var focusId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showGroups by rememberSaveable { mutableStateOf(false) }
-    PullToRefreshBox(
-        isRefreshing = state.refresh != null,
-        onRefresh = actions.refresh,
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)
-            .semantics { testTagsAsResourceId = true },
-        indicator = {}
-    ) {
-        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            // Leave the saved lazy index untouched until the first Room snapshot arrives.
-            if (state.loading && state.rows.isEmpty()) {
-                Column(Modifier.widthIn(max = PvcSpacing.readableWidth).fillMaxWidth().padding(PvcSpacing.medium)) {
-                    FeedStatus(state)
-                    if (state.refresh != null) {
-                        TextButton(actions.cancel, Modifier.testTag("feed-cancel")) { Text(labels.cancelRefresh) }
-                    }
-                }
-                return@BoxWithConstraints
-            }
-            val grid = layout == FeedLayout.Grid || (layout == FeedLayout.Auto && maxWidth >= 640.dp)
-            val columns = if (grid) GridCells.Adaptive(250.dp) else GridCells.Fixed(1)
-            LazyVerticalGrid(
-                columns = columns,
-                state = gridState,
-                modifier = Modifier.widthIn(max = if (grid) 1180.dp else PvcSpacing.readableWidth)
-                    .fillMaxSize().testTag("pvcpipe_feed_list"),
-                contentPadding = PaddingValues(PvcSpacing.medium),
-                verticalArrangement = Arrangement.spacedBy(PvcSpacing.small),
-                horizontalArrangement = Arrangement.spacedBy(PvcSpacing.small)
-            ) {
-                item(key = "controls", span = { GridItemSpan(maxLineSpan) }) {
-                    Column(verticalArrangement = Arrangement.spacedBy(PvcSpacing.small)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PvcSpacing.small)) {
-                            if (state.refresh == null) {
-                                Button(actions.refresh, Modifier.weight(1f).testTag("feed-refresh")) { Text(labels.refresh) }
-                            } else {
-                                Button(actions.cancel, Modifier.weight(1f).testTag("feed-cancel")) { Text(labels.cancelRefresh) }
-                            }
-                            TextButton(actions.filters, Modifier.weight(1f).testTag("feed-filters")) { Text(labels.filters) }
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PvcSpacing.small)) {
-                            if (state.groups.isNotEmpty()) {
-                                Box(Modifier.weight(1f)) {
-                                    TextButton(
-                                        onClick = { showGroups = true },
-                                        modifier = Modifier.semantics { contentDescription = labels.group }
-                                    ) {
-                                        Text(state.groups.firstOrNull { it.id == state.groupId }?.name ?: labels.group)
-                                    }
-                                    DropdownMenu(showGroups, { showGroups = false }) {
-                                        state.groups.forEach { group ->
-                                            DropdownMenuItem(
-                                                text = { Text(group.name) },
-                                                onClick = {
-                                                    showGroups = false
-                                                    if (state.groupId != group.id) actions.openGroup(group.id)
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            TextButton(actions.subscriptions, Modifier.weight(1f)) { Text(labels.subscriptions) }
-                        }
+    Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
+        PullToRefreshBox(
+            isRefreshing = state.refresh != null,
+            onRefresh = actions.refresh,
+            modifier = Modifier.fillMaxSize(),
+            indicator = {}
+        ) {
+            BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                // Leave the saved lazy index untouched until the first Room snapshot arrives.
+                if (state.loading && state.rows.isEmpty()) {
+                    Column(Modifier.widthIn(max = PvcSpacing.readableWidth).fillMaxWidth().padding(PvcSpacing.medium)) {
                         FeedStatus(state)
-                        if (state.rows.any { it.highlighted }) {
-                            TextButton(onClick = {
-                                actions.clearHighlights()
-                                scope.launch { gridState.scrollToItem(0) }
-                            }) { Text(labels.newItems) }
+                        if (state.refresh != null) {
+                            TextButton(actions.cancel, Modifier.testTag("feed-cancel")) { Text(labels.cancelRefresh) }
                         }
                     }
+                    return@BoxWithConstraints
                 }
-                if (state.rows.isEmpty() && !state.loading && state.refresh == null && state.error == null) {
-                    item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                        Text(labels.empty, Modifier.padding(PvcSpacing.medium).semantics { liveRegion = LiveRegionMode.Polite })
+                val grid = layout == FeedLayout.Grid || (layout == FeedLayout.Auto && maxWidth >= 640.dp)
+                val columns = if (grid) GridCells.Adaptive(250.dp) else GridCells.Fixed(1)
+                LazyVerticalGrid(
+                    columns = columns,
+                    state = gridState,
+                    modifier = Modifier.widthIn(max = if (grid) 1180.dp else PvcSpacing.readableWidth)
+                        .fillMaxSize().testTag("pvcpipe_feed_list"),
+                    contentPadding = PaddingValues(PvcSpacing.medium),
+                    verticalArrangement = Arrangement.spacedBy(PvcSpacing.small),
+                    horizontalArrangement = Arrangement.spacedBy(PvcSpacing.small)
+                ) {
+                    item(key = "controls", span = { GridItemSpan(maxLineSpan) }) {
+                        Column(verticalArrangement = Arrangement.spacedBy(PvcSpacing.small)) {
+                            FeedActionPair(
+                                first = { modifier ->
+                                    if (state.refresh == null) {
+                                        Button(actions.refresh, modifier.testTag("feed-refresh")) { Text(labels.refresh) }
+                                    } else {
+                                        Button(actions.cancel, modifier.testTag("feed-cancel")) { Text(labels.cancelRefresh) }
+                                    }
+                                },
+                                second = { modifier ->
+                                    TextButton(actions.filters, modifier.testTag("feed-filters")) { Text(labels.filters) }
+                                }
+                            )
+                            if (state.groups.isEmpty()) {
+                                TextButton(actions.subscriptions, Modifier.fillMaxWidth()) { Text(labels.subscriptions) }
+                            } else {
+                                FeedActionPair(
+                                    first = { modifier ->
+                                        Box(modifier) {
+                                            TextButton(
+                                                onClick = { showGroups = true },
+                                                modifier = Modifier.fillMaxWidth().semantics { contentDescription = labels.group }
+                                            ) {
+                                                Text(state.groups.firstOrNull { it.id == state.groupId }?.name ?: labels.group)
+                                            }
+                                            DropdownMenu(showGroups, { showGroups = false }) {
+                                                state.groups.forEach { group ->
+                                                    DropdownMenuItem(
+                                                        text = { Text(group.name) },
+                                                        onClick = {
+                                                            showGroups = false
+                                                            if (state.groupId != group.id) actions.openGroup(group.id)
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    },
+                                    second = { modifier ->
+                                        TextButton(actions.subscriptions, modifier) { Text(labels.subscriptions) }
+                                    }
+                                )
+                            }
+                            FeedStatus(state)
+                            if (state.rows.any { it.highlighted }) {
+                                TextButton(onClick = {
+                                    actions.clearHighlights()
+                                    scope.launch { gridState.scrollToItem(0) }
+                                }) { Text(labels.newItems) }
+                            }
+                        }
+                    }
+                    if (state.rows.isEmpty() && !state.loading && state.refresh == null && state.error == null) {
+                        item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                            Text(labels.empty, Modifier.padding(PvcSpacing.medium).semantics { liveRegion = LiveRegionMode.Polite })
+                        }
+                    }
+                    items(state.rows, key = { it.id }) { row ->
+                        FeedStream(
+                            row,
+                            grid || layout == FeedLayout.Card,
+                            labels.details,
+                            onClick = {
+                                focusId = row.id
+                                actions.openStream(row.id)
+                            },
+                            focusModifier = returnFocusToRow(focusId == row.id),
+                            onDetails = { actions.streamDetails(row.id) },
+                            thumbnail = thumbnail
+                        )
                     }
                 }
-                items(state.rows, key = { it.id }) { row ->
-                    FeedStream(
-                        row,
-                        grid || layout == FeedLayout.Card,
-                        labels.details,
-                        onClick = {
-                            focusId = row.id
-                            actions.openStream(row.id)
-                        },
-                        focusModifier = returnFocusToRow(focusId == row.id),
-                        onDetails = { actions.streamDetails(row.id) },
-                        thumbnail = thumbnail
-                    )
-                }
-            }
-            if (gridState.firstVisibleItemIndex > 0 && state.refresh != null) {
-                Surface(
-                    modifier = Modifier.widthIn(max = if (grid) 1180.dp else PvcSpacing.readableWidth)
-                        .fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = PvcSpacing.medium),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(PvcSpacing.small)
+                if (gridState.firstVisibleItemIndex > 0 && state.refresh != null) {
+                    Surface(
+                        modifier = Modifier.widthIn(max = if (grid) 1180.dp else PvcSpacing.readableWidth)
+                            .fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
-                        Box(Modifier.weight(1f)) { FeedStatus(FeedScreenState(refresh = state.refresh)) }
-                        TextButton(actions.cancel, Modifier.testTag("feed-cancel")) { Text(labels.cancelRefresh) }
+                        Row(
+                            Modifier.padding(horizontal = PvcSpacing.medium),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(PvcSpacing.small)
+                        ) {
+                            Box(Modifier.weight(1f)) { FeedStatus(FeedScreenState(refresh = state.refresh)) }
+                            TextButton(actions.cancel, Modifier.testTag("feed-cancel")) { Text(labels.cancelRefresh) }
+                        }
                     }
                 }
             }

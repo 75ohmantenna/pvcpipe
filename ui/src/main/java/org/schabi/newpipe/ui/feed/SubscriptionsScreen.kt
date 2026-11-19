@@ -1,6 +1,5 @@
 package org.schabi.newpipe.ui.feed
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -112,128 +111,131 @@ fun SubscriptionsScreen(
     var focusId by rememberSaveable { mutableStateOf<String?>(null) }
     val gridState = rememberLazyGridState()
     val columnWidth = if (LocalDensity.current.fontScale >= 1.5f) 228.dp else 168.dp
-    Box(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).semantics { testTagsAsResourceId = true },
-        contentAlignment = Alignment.TopCenter
-    ) {
-        // Waiting for Room here avoids clamping the restored scroll position to the header rows.
-        if (state.loading && state.sections.isEmpty()) {
-            LinearProgressIndicator(Modifier.widthIn(max = PvcSpacing.readableWidth).fillMaxWidth())
-            return@Box
-        }
-        LazyVerticalGrid(
-            state = gridState,
-            columns = if (state.grid || state.groupGrid) GridCells.Adaptive(columnWidth) else GridCells.Fixed(1),
-            modifier = Modifier.widthIn(max = if (state.grid || state.groupGrid) 1080.dp else PvcSpacing.readableWidth)
-                .fillMaxSize().testTag("pvcpipe_subscriptions_list"),
-            contentPadding = PaddingValues(PvcSpacing.medium),
-            verticalArrangement = Arrangement.spacedBy(PvcSpacing.small),
-            horizontalArrangement = Arrangement.spacedBy(PvcSpacing.small)
-        ) {
-            item(key = "transfer", span = { GridItemSpan(maxLineSpan) }) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PvcSpacing.small)) {
-                    Box(Modifier.weight(1f)) {
-                        Button({ showImports = true }, Modifier.fillMaxWidth()) { Text(labels.import) }
-                        DropdownMenu(showImports, { showImports = false }) {
-                            imports.forEach { option ->
-                                DropdownMenuItem(
-                                    text = { Text(option.label) },
-                                    onClick = {
-                                        showImports = false
-                                        option.onSelect()
+    Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            // Waiting for Room here avoids clamping the restored scroll position to the header rows.
+            if (state.loading && state.sections.isEmpty()) {
+                LinearProgressIndicator(Modifier.widthIn(max = PvcSpacing.readableWidth).fillMaxWidth())
+                return@Box
+            }
+            LazyVerticalGrid(
+                state = gridState,
+                columns = if (state.grid || state.groupGrid) GridCells.Adaptive(columnWidth) else GridCells.Fixed(1),
+                modifier = Modifier.widthIn(max = if (state.grid || state.groupGrid) 1080.dp else PvcSpacing.readableWidth)
+                    .fillMaxSize().testTag("pvcpipe_subscriptions_list"),
+                contentPadding = PaddingValues(PvcSpacing.medium),
+                verticalArrangement = Arrangement.spacedBy(PvcSpacing.small),
+                horizontalArrangement = Arrangement.spacedBy(PvcSpacing.small)
+            ) {
+                item(key = "transfer", span = { GridItemSpan(maxLineSpan) }) {
+                    FeedActionPair(
+                        first = { modifier ->
+                            Box(modifier) {
+                                Button({ showImports = true }, Modifier.fillMaxWidth()) { Text(labels.import) }
+                                DropdownMenu(showImports, { showImports = false }) {
+                                    imports.forEach { option ->
+                                        DropdownMenuItem(
+                                            text = { Text(option.label) },
+                                            onClick = {
+                                                showImports = false
+                                                option.onSelect()
+                                            }
+                                        )
                                     }
-                                )
+                                }
                             }
+                        },
+                        second = { modifier ->
+                            Button(actions.export, modifier) { Text(labels.export) }
                         }
-                    }
-                    Button(actions.export, Modifier.weight(1f)) { Text(labels.export) }
+                    )
                 }
-            }
-            item(key = "group-heading", span = { GridItemSpan(maxLineSpan) }) {
-                Column {
-                    Text(labels.groups, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-                    TextButton(actions.addGroup) { Text(labels.newGroup) }
-                    TextButton(actions.switchGroupLayout) { Text(labels.changeGroupLayout) }
-                    if (state.groups.count { it.editable } > 1) {
-                        TextButton(actions.reorderGroups) { Text(labels.reorder) }
-                    }
-                }
-            }
-            items(
-                items = state.groups,
-                key = { "group-${it.id}" },
-                span = { GridItemSpan(if (state.groupGrid) 1 else maxLineSpan) }
-            ) { group ->
-                val rowKey = "group-${group.id}"
-                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
-                    Row(
-                        returnFocusToRow(focusId == rowKey).fillMaxWidth()
-                            .combinedClickable(
-                                role = Role.Button,
-                                onClick = {
-                                    focusId = rowKey
-                                    actions.openGroup(group.id)
-                                },
-                                onLongClickLabel = if (group.editable) labels.editGroup else null,
-                                onLongClick = if (group.editable) ({ actions.editGroup(group.id) }) else null
-                            )
-                            .heightIn(min = PvcSpacing.minimumTouchTarget)
-                            .padding(PvcSpacing.small),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(PvcSpacing.small)
-                    ) {
-                        groupIcon(group.icon)
-                        Text(group.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                        if (group.editable) {
-                            SubscriptionRowMenu(labels.editGroup) { actions.editGroup(group.id) }
+                item(key = "group-heading", span = { GridItemSpan(maxLineSpan) }) {
+                    Column {
+                        Text(labels.groups, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                        TextButton(actions.addGroup) { Text(labels.newGroup) }
+                        TextButton(actions.switchGroupLayout) { Text(labels.changeGroupLayout) }
+                        if (state.groups.count { it.editable } > 1) {
+                            TextButton(actions.reorderGroups) { Text(labels.reorder) }
                         }
-                    }
-                }
-            }
-            item(key = "subscriptions-heading", span = { GridItemSpan(maxLineSpan) }) {
-                Column(Modifier.padding(top = PvcSpacing.medium)) {
-                    Text(labels.subscriptions, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-                    TextButton(actions.filters) { Text(labels.filters) }
-                }
-            }
-            state.error?.let { error ->
-                item(key = "error", span = { GridItemSpan(maxLineSpan) }) {
-                    Text(error, color = MaterialTheme.colorScheme.error)
-                }
-            }
-            if (state.loading) {
-                item(key = "loading", span = { GridItemSpan(maxLineSpan) }) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
-            } else if (state.sections.isEmpty() && state.error == null) {
-                item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                    Text(if (state.filtersActive) labels.noMatches else labels.empty)
-                }
-            }
-            state.sections.forEach { section ->
-                section.title?.let { title ->
-                    item(key = "service-${section.key}", span = { GridItemSpan(maxLineSpan) }) {
-                        Text(title, Modifier.padding(top = PvcSpacing.small).testTag("subscription-heading").semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                     }
                 }
                 items(
-                    items = section.rows,
-                    key = { "subscription-${it.id}" },
-                    span = { GridItemSpan(if (state.grid) 1 else maxLineSpan) }
-                ) { channel ->
-                    val rowKey = "subscription-${channel.id}"
-                    SubscriptionChannel(
-                        channel = channel,
-                        grid = state.grid,
-                        actionLabel = labels.actions,
-                        onOpen = {
-                            focusId = rowKey
-                            actions.openChannel(channel.id)
-                        },
-                        onActions = { actions.channelActions(channel.id) },
-                        focus = returnFocusToRow(focusId == rowKey),
-                        avatar = avatar
-                    )
+                    items = state.groups,
+                    key = { "group-${it.id}" },
+                    span = { GridItemSpan(if (state.groupGrid) 1 else maxLineSpan) }
+                ) { group ->
+                    val rowKey = "group-${group.id}"
+                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+                        Row(
+                            returnFocusToRow(focusId == rowKey).fillMaxWidth()
+                                .combinedClickable(
+                                    role = Role.Button,
+                                    onClick = {
+                                        focusId = rowKey
+                                        actions.openGroup(group.id)
+                                    },
+                                    onLongClickLabel = if (group.editable) labels.editGroup else null,
+                                    onLongClick = if (group.editable) ({ actions.editGroup(group.id) }) else null
+                                )
+                                .heightIn(min = PvcSpacing.minimumTouchTarget)
+                                .padding(PvcSpacing.small),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(PvcSpacing.small)
+                        ) {
+                            groupIcon(group.icon)
+                            Text(group.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            if (group.editable) {
+                                SubscriptionRowMenu(labels.editGroup) { actions.editGroup(group.id) }
+                            }
+                        }
+                    }
+                }
+                item(key = "subscriptions-heading", span = { GridItemSpan(maxLineSpan) }) {
+                    Column(Modifier.padding(top = PvcSpacing.medium)) {
+                        Text(labels.subscriptions, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                        TextButton(actions.filters) { Text(labels.filters) }
+                    }
+                }
+                state.error?.let { error ->
+                    item(key = "error", span = { GridItemSpan(maxLineSpan) }) {
+                        Text(error, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                if (state.loading) {
+                    item(key = "loading", span = { GridItemSpan(maxLineSpan) }) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                } else if (state.sections.isEmpty() && state.error == null) {
+                    item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                        Text(if (state.filtersActive) labels.noMatches else labels.empty)
+                    }
+                }
+                state.sections.forEach { section ->
+                    section.title?.let { title ->
+                        item(key = "service-${section.key}", span = { GridItemSpan(maxLineSpan) }) {
+                            Text(title, Modifier.padding(top = PvcSpacing.small).testTag("subscription-heading").semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                    items(
+                        items = section.rows,
+                        key = { "subscription-${it.id}" },
+                        span = { GridItemSpan(if (state.grid) 1 else maxLineSpan) }
+                    ) { channel ->
+                        val rowKey = "subscription-${channel.id}"
+                        SubscriptionChannel(
+                            channel = channel,
+                            grid = state.grid,
+                            actionLabel = labels.actions,
+                            onOpen = {
+                                focusId = rowKey
+                                actions.openChannel(channel.id)
+                            },
+                            onActions = { actions.channelActions(channel.id) },
+                            focus = returnFocusToRow(focusId == rowKey),
+                            avatar = avatar
+                        )
+                    }
                 }
             }
         }
