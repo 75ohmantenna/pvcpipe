@@ -155,8 +155,10 @@ class Phase5PipDeviceTest {
         automation.serviceInfo = config
 
         val id = UUID.randomUUID().toString()
-        val media = instrumentation.context.assets.open("phase5-pip.mp4").use { it.readBytes() }
-        val fixture = VideoFixture(media)
+        // The API 37 guest's goldfish H.264 decoder fails while queuing this fixture.
+        val format = if (Build.VERSION.SDK_INT == 37) MediaFormat.WEBM else MediaFormat.MPEG_4
+        val media = instrumentation.context.assets.open("phase5-pip.${format.suffix}").use { it.readBytes() }
+        val fixture = VideoFixture(media, format)
         val syntheticUrl = "https://example.invalid/pip-fixture-$id/"
         val serviceId = ServiceList.Bitchute.serviceId
         val prefs = SettingsPreferences.get(context)
@@ -185,7 +187,7 @@ class Phase5PipDeviceTest {
                     VideoStream.Builder()
                         .setId(id)
                         .setContent(fixture.url, true)
-                        .setMediaFormat(MediaFormat.MPEG_4)
+                        .setMediaFormat(format)
                         .setDeliveryMethod(DeliveryMethod.PROGRESSIVE_HTTP)
                         .setIsVideoOnly(false)
                         .setResolution("360p")
@@ -273,9 +275,10 @@ class Phase5PipDeviceTest {
     }
 
     /** Bounded loopback progressive media. Production player and queue still own the source. */
-    private class VideoFixture(bytes: ByteArray) : Closeable {
+    private class VideoFixture(bytes: ByteArray, format: MediaFormat) : Closeable {
         private val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
-        val url = "http://127.0.0.1:${server.localPort}/phase5-pip.mp4"
+        private val path = "/phase5-pip.${format.suffix}"
+        val url = "http://127.0.0.1:${server.localPort}$path"
         private val worker = Thread({
             while (!server.isClosed) {
                 try {
@@ -296,7 +299,7 @@ class Phase5PipDeviceTest {
                                 partial = true
                             }
                         }
-                        val found = request.startsWith("GET /phase5-pip.mp4 ")
+                        val found = request.startsWith("GET $path ")
                         val readable = found && offset in 0..end
                         val rangeHeader = if (partial && readable) "Content-Range: bytes $offset-$end/${bytes.size}\r\n" else ""
                         val status = when {
@@ -306,7 +309,7 @@ class Phase5PipDeviceTest {
                             else -> "200 OK"
                         }
                         val size = if (readable) end - offset + 1 else 0
-                        val headers = "HTTP/1.1 $status\r\nContent-Type: video/mp4\r\n" +
+                        val headers = "HTTP/1.1 $status\r\nContent-Type: ${format.mimeType}\r\n" +
                             "Accept-Ranges: bytes\r\n${rangeHeader}Content-Length: $size\r\nConnection: close\r\n\r\n"
                         socket.getOutputStream().apply {
                             write(headers.toByteArray())
