@@ -138,7 +138,8 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     private static final int POPUP_MENU_ID_CAPTION = 89;
 
     protected boolean isSomePopupMenuVisible = false;
-    private int controlsBeforePip = -1;
+    private boolean pipChromeHidden;
+    private int controlsBeforePip = View.INVISIBLE;
     private PopupMenu qualityPopupMenu;
     private PopupMenu audioTrackPopupMenu;
     protected PopupMenu playbackSpeedPopupMenu;
@@ -738,7 +739,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     }
 
     public void showControlsThenHide() {
-        if (destroyed || controlsBeforePip != -1) {
+        if (destroyed || pipChromeHidden) {
             return;
         }
         if (DEBUG) {
@@ -758,7 +759,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     }
 
     public void showControls(final long duration) {
-        if (destroyed || controlsBeforePip != -1) {
+        if (destroyed || pipChromeHidden) {
             return;
         }
         if (DEBUG) {
@@ -772,7 +773,11 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     }
 
     protected void setPipChromeHidden(final boolean hidden) {
-        if (hidden && controlsBeforePip == -1) {
+        if (pipChromeHidden == hidden) {
+            return;
+        }
+        pipChromeHidden = hidden;
+        if (hidden) {
             controlsBeforePip = binding.playbackControlRoot.getVisibility();
             for (final PopupMenu menu : new PopupMenu[]{qualityPopupMenu, audioTrackPopupMenu,
                     playbackSpeedPopupMenu, captionPopupMenu}) {
@@ -784,10 +789,9 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
             binding.playbackControlRoot.animate().setListener(null).cancel();
             binding.playbackControlRoot.setVisibility(View.INVISIBLE);
             binding.getRoot().setOnTouchListener(null);
-        } else if (!hidden && controlsBeforePip != -1) {
+        } else {
             binding.playbackControlRoot.setVisibility(controlsBeforePip);
             binding.getRoot().setOnTouchListener(playerGestureListener);
-            controlsBeforePip = -1;
         }
     }
 
