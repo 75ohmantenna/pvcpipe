@@ -197,7 +197,11 @@ class FeedFragment : BaseFragment() {
         val determinate = load.currentProgress >= 0 && load.maxProgress > 0
         return FeedProgress(
             if (determinate) {
-                getString(R.string.subscription_import_progress, load.currentProgress, load.maxProgress)
+                getString(
+                    R.string.subscription_import_progress,
+                    Localization.localizeNumber(load.currentProgress.toLong()),
+                    Localization.localizeNumber(load.maxProgress.toLong())
+                )
             } else {
                 load.updateDescription.ifBlank { getString(R.string.feed_notification_loading) }
             },
