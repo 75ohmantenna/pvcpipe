@@ -173,11 +173,11 @@ class Phase5PipDeviceTest {
                     assertSame("PiP retains the service Player", player, main { holder.player.orElse(null) })
                     assertSame("PiP retains the engine", engine, main { player.exoPlayer })
                     assertSame("PiP retains the selected occurrence", selected, main { player.playQueue?.item })
-                    assertVisibleAdvancingVideo(player)
+                    assertVisibleAdvancingVideo(player, pinned = true)
                 }
 
                 enterThroughPlayerControls()
-                tapVideo(player)
+                tapPinnedVideo()
                 performSystemAction("expand_button")
                 await("Android expands the same activity and the video is ready") {
                     main {
@@ -208,8 +208,8 @@ class Phase5PipDeviceTest {
                 }
                 assertSame(engine, main { player.exoPlayer })
                 assertSame(selected, main { player.playQueue?.item })
-                assertVisibleAdvancingVideo(player)
-                tapVideo(player)
+                assertVisibleAdvancingVideo(player, pinned = true)
+                tapPinnedVideo()
                 performSystemAction(id = "dismiss", label = context.getString(R.string.pip_close))
                 await("PiP close finishes the host and releases playback") {
                     main { activities.get().isDestroyed && !holder.isPlayerOpen }
@@ -342,13 +342,14 @@ class Phase5PipDeviceTest {
         return rect
     }
 
-    private fun assertVisibleAdvancingVideo(player: Player) {
+    private fun assertVisibleAdvancingVideo(player: Player, pinned: Boolean = false) {
         val position = main { player.exoPlayer.currentPosition }
         await("video transport clock advances on the same engine") {
             main { player.exoPlayer.currentPosition > position + 200 }
         }
         await("a decoded, colored frame is visible on the display") {
-            val bounds = main { surfaceBounds(player) } ?: return@await false
+            val bounds = if (pinned) pinnedBounds() else main { surfaceBounds(player) }
+            if (bounds == null) return@await false
             val bitmap = automation.takeScreenshot() ?: return@await false
             try {
                 if (bounds.left < 0 || bounds.top < 0 ||
@@ -374,10 +375,17 @@ class Phase5PipDeviceTest {
         }
     }
 
-    private fun tapVideo(player: Player) {
-        val bounds = checkNotNull(main { surfaceBounds(player) })
+    private fun pinnedBounds(): Rect? = automation.windows.firstOrNull { window ->
+        window.isInPictureInPictureMode && window.root?.packageName?.toString() == context.packageName
+    }?.let { window ->
+        Rect().apply(window::getBoundsInScreen).takeUnless { it.isEmpty }
+    }
+
+    private fun tapPinnedVideo() {
+        val bounds = checkNotNull(pinnedBounds())
         val now = SystemClock.uptimeMillis()
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            if (action == MotionEvent.ACTION_UP) SystemClock.sleep(50)
             val event = MotionEvent.obtain(
                 now,
                 SystemClock.uptimeMillis(),
