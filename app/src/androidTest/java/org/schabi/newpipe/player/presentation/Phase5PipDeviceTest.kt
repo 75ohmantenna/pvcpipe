@@ -157,6 +157,15 @@ class Phase5PipDeviceTest {
                         player.UIs().get(MainPlayerUi::class.java).orElseThrow().showControls(0)
                     }
                     onView(withId(R.id.moreOptionsButton)).perform(click())
+                    await("the PiP button is fully visible after expanding the controls") {
+                        main {
+                            val button = activities.get().findViewById<View>(R.id.pictureInPicture)
+                            val bounds = Rect()
+                            button != null && button.isShown && button.isEnabled &&
+                                button.getGlobalVisibleRect(bounds) &&
+                                bounds.width() >= button.width && bounds.height() >= button.height
+                        }
+                    }
                     onView(withId(R.id.pictureInPicture)).perform(click())
                     await("Android puts the activity in PiP") {
                         main { activities.get().isInPictureInPictureMode }
