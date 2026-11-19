@@ -52,6 +52,12 @@
             </intent-filter>
         </activity>
 
+        <!-- The toolkit still supplies the diagnostic capture and attachment provider. -->
+        <activity android:name="com.github.logviewer.LogcatActivity"
+            tools:node="remove" tools:selector="com.github.logviewer" />
+        <service android:name="com.github.logviewer.FloatingLogcatService"
+            tools:node="remove" tools:selector="com.github.logviewer" />
+
         <service
             android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
             android:enabled="false"

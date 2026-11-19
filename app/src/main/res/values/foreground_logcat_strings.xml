@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="foreground_logcat_refresh">Refresh</string>
+    <string name="foreground_logcat_empty">No matching log entries</string>
+    <string name="foreground_logcat_read_failed">Could not read the log buffer</string>
+</resources>
