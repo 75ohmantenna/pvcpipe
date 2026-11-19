@@ -7,9 +7,11 @@ package org.schabi.newpipe.local.feed.service
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkInfo
@@ -22,7 +24,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
@@ -71,44 +73,57 @@ class FeedWorkerInterruptionDeviceTest {
         val country = NewPipe.getPreferredContentCountry()
         val downloader = FeedFixtureDownloader()
         val database = TestDatabase.createReplacingNewPipeDatabase()
+        var phase = "Preparing fixtures"
+        fun diagnostics(): String {
+            val work = runCatching { work(manager) }.getOrNull()?.joinToString { "${it.id}: ${it.state}, attempt ${it.runAttemptCount}, stop ${it.stopReason}, output ${it.outputData}" }
+            val network = connectivity.activeNetwork
+            return "phase=$phase, network=$network, capabilities=${network?.let(connectivity::getNetworkCapabilities)}, " +
+                "work=$work, firstRequests=${downloader.calls(FIRST_CHANNEL)}, secondRequests=${downloader.calls(SECOND_CHANNEL)}, " +
+                "requestCanceled=${downloader.cancelledRequest}, feed=${count(database, "feed")}; " +
+                "wifi=${shell("cmd wifi status").trim()}, " +
+                "defaultNetwork=${shell("dumpsys connectivity").lineSequence().firstOrNull { it.startsWith("Active default network:") }}"
+        }
         try {
             seed(database)
             preferences.edit().putBoolean(fastKey, true).putString(thresholdKey, "300").apply()
             NewPipe.init(downloader, localization, country)
-            setNetwork(airplane = false, wifi = true, mobile = true)
-            withTimeout(30_000) { await { connectivity.activeNetwork != null } }
+            phase = "Getting a validated default network before enqueue"
+            enableNetwork(::diagnostics)
+            awaitPhase(30_000, ::diagnostics, ::hasValidatedNetwork)
             ActivityScenario.launch(MainActivity::class.java).use {
-                withTimeout(120_000) {
-                    FeedRefreshWorker.enqueue(context, FeedGroupEntity.GROUP_ALL_ID)
-                    val running = awaitWork(manager) { it.state == WorkInfo.State.RUNNING }
-                    await { count(database, "feed") == 1 && downloader.calls(SECOND_CHANNEL) == 1 }
-                    assertEquals(1, count(database, "feed_last_updated WHERE last_updated IS NOT NULL"))
+                phase = "Enqueuing the real WorkManager job"
+                FeedRefreshWorker.enqueue(context, FeedGroupEntity.GROUP_ALL_ID).result.get(10, TimeUnit.SECONDS)
+                val running = awaitWork(manager, ::diagnostics) { it.state == WorkInfo.State.RUNNING }
+                phase = "Waiting for one committed channel and one active extraction"
+                awaitPhase(30_000, ::diagnostics) { count(database, "feed") == 1 && downloader.calls(SECOND_CHANNEL) == 1 }
+                assertEquals(1, count(database, "feed_last_updated WHERE last_updated IS NOT NULL"))
 
-                    FeedRefreshWorker.enqueue(context, FeedGroupEntity.GROUP_ALL_ID)
-                    val active = work(manager).filterNot { it.state.isFinished }
-                    assertEquals(listOf(running.id), active.map { it.id })
+                phase = "Proving a duplicate request retains the running job"
+                FeedRefreshWorker.enqueue(context, FeedGroupEntity.GROUP_ALL_ID).result.get(10, TimeUnit.SECONDS)
+                val active = work(manager).filterNot { it.state.isFinished }
+                assertEquals(listOf(running.id), active.map { it.id })
 
-                    shell("cmd connectivity airplane-mode enable")
-                    shell("svc wifi disable")
-                    shell("svc data disable")
-                    await { connectivity.activeNetwork == null }
-                    awaitWork(manager) { it.id == running.id && it.state == WorkInfo.State.ENQUEUED }
-                    await { downloader.cancelledRequest }
-                    assertEquals(1, count(database, "feed"))
-                    assertEquals(1, count(database, "streams"))
+                phase = "Disconnecting the guest and waiting for the worker to stop"
+                setNetwork(airplane = true, wifi = false, mobile = false)
+                awaitPhase(15_000, ::diagnostics) { connectivity.activeNetwork == null }
+                awaitWork(manager, ::diagnostics) { it.id == running.id && it.state == WorkInfo.State.ENQUEUED }
+                awaitPhase(10_000, ::diagnostics) { downloader.cancelledRequest }
+                assertEquals(1, count(database, "feed"))
+                assertEquals(1, count(database, "streams"))
 
-                    setNetwork(airplane = false, wifi = true, mobile = true)
-                    await { connectivity.activeNetwork != null }
-                    val complete = awaitWork(manager) { it.id == running.id && it.state.isFinished }
-                    assertEquals(WorkInfo.State.SUCCEEDED, complete.state)
-                    assertTrue(complete.runAttemptCount > running.runAttemptCount)
-                    assertEquals(0, complete.outputData.getInt(FeedRefreshWorker.ERROR_COUNT, -1))
-                    assertEquals(1, downloader.calls(FIRST_CHANNEL))
-                    assertEquals(2, downloader.calls(SECOND_CHANNEL))
-                    assertEquals(2, count(database, "feed"))
-                    assertEquals(2, count(database, "streams"))
-                    assertEquals(2, count(database, "feed_last_updated WHERE last_updated IS NOT NULL"))
-                }
+                phase = "Restoring a validated default network"
+                enableNetwork(::diagnostics)
+                awaitPhase(30_000, ::diagnostics, ::hasValidatedNetwork)
+                phase = "Waiting for the same job ID to complete the interrupted extraction"
+                val complete = awaitWork(manager, ::diagnostics) { it.id == running.id && it.state.isFinished }
+                check(complete.state == WorkInfo.State.SUCCEEDED) { diagnostics() }
+                assertTrue(complete.runAttemptCount > running.runAttemptCount)
+                assertEquals(0, complete.outputData.getInt(FeedRefreshWorker.ERROR_COUNT, -1))
+                assertEquals(1, downloader.calls(FIRST_CHANNEL))
+                assertEquals(2, downloader.calls(SECOND_CHANNEL))
+                assertEquals(2, count(database, "feed"))
+                assertEquals(2, count(database, "streams"))
+                assertEquals(2, count(database, "feed_last_updated WHERE last_updated IS NOT NULL"))
             }
         } finally {
             try {
@@ -144,10 +159,31 @@ class FeedWorkerInterruptionDeviceTest {
         check(context.filesDir.resolve("phase4-feed-worker-allow").readText() == nonce)
     }
 
+    private fun hasValidatedNetwork(): Boolean {
+        val network = connectivity.activeNetwork ?: return false
+        return connectivity.getNetworkCapabilities(network)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    }
+
+    private suspend fun enableNetwork(diagnostics: () -> String) {
+        setNetwork(airplane = false, wifi = true, mobile = true)
+        if (!hasValidatedNetwork()) {
+            // Enabling the radio does not associate this disposable guest with its virtual AP.
+            awaitPhase(10_000, diagnostics) {
+                shell("cmd wifi status").startsWith("Wifi is enabled")
+            }
+            val output = shell("cmd wifi connect-network AndroidWifi open").trim()
+            Log.i(TAG, "Connecting the emulator's AndroidWifi network: $output")
+        }
+    }
+
     private fun setNetwork(airplane: Boolean, wifi: Boolean, mobile: Boolean) {
-        shell("cmd connectivity airplane-mode " + if (airplane) "enable" else "disable")
-        shell("svc wifi " + if (wifi) "enable" else "disable")
-        shell("svc data " + if (mobile) "enable" else "disable")
+        listOf(
+            "cmd connectivity airplane-mode " + if (airplane) "enable" else "disable",
+            "svc wifi " + if (wifi) "enable" else "disable",
+            "svc data " + if (mobile) "enable" else "disable"
+        ).forEach { command ->
+            Log.i(TAG, "$command: ${shell(command).trim()}")
+        }
     }
 
     private fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(
@@ -156,15 +192,25 @@ class FeedWorkerInterruptionDeviceTest {
 
     private fun work(manager: WorkManager): List<WorkInfo> = manager.getWorkInfosForUniqueWork(FeedRefreshWorker.WORK_NAME).get(10, TimeUnit.SECONDS)
 
-    private suspend fun awaitWork(manager: WorkManager, predicate: (WorkInfo) -> Boolean): WorkInfo {
-        while (true) {
-            work(manager).firstOrNull(predicate)?.let { return it }
-            delay(100)
+    private suspend fun awaitWork(
+        manager: WorkManager,
+        diagnostics: () -> String,
+        predicate: (WorkInfo) -> Boolean
+    ): WorkInfo {
+        var matched: WorkInfo? = null
+        awaitPhase(25_000, diagnostics) {
+            matched = work(manager).firstOrNull(predicate)
+            matched != null
         }
+        return checkNotNull(matched)
     }
 
-    private suspend fun await(predicate: () -> Boolean) {
-        while (!predicate()) delay(100)
+    private suspend fun awaitPhase(timeout: Long, diagnostics: () -> String, predicate: () -> Boolean) {
+        val reached = withTimeoutOrNull(timeout) {
+            while (!predicate()) delay(100)
+            true
+        }
+        check(reached == true) { "Timed out after ${timeout}ms: ${diagnostics()}" }
     }
 
     private fun count(database: AppDatabase, table: String): Int = database.query("SELECT COUNT(*) FROM $table", emptyArray()).use {
@@ -245,6 +291,7 @@ class FeedWorkerInterruptionDeviceTest {
     }
 
     companion object {
+        private const val TAG = "FeedWorkerDeviceTest"
         private const val FIRST_CHANNEL = "UC0123456789abcdefghijkl"
         private const val SECOND_CHANNEL = "UC1123456789abcdefghijkl"
 
