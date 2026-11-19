@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.media3.common.C
@@ -133,10 +134,12 @@ class Phase5PipDeviceTest {
                     InfoCache.getInstance().putInfo(serviceId, syntheticUrl, stream, InfoCache.Type.STREAM)
                     NavigationHelper.playOnMainPlayer(activity, queue)
                 }
-                await("real service owns a playing, visible video occurrence") {
+                await("real service owns a playing, visible video occurrence", {
+                    main { playbackDetails(activities.get(), occurrence) }
+                }) {
                     main {
                         val player = holder.player.orElse(null)
-                        player != null && player.playQueue?.item === occurrence &&
+                        player != null && player.playQueue?.item?.occurrenceId == occurrence.occurrenceId &&
                             player.isCurrentSourceSynchronized &&
                             player.isPlaying && surfaceBounds(player) != null &&
                             player.exoPlayer.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
@@ -144,6 +147,9 @@ class Phase5PipDeviceTest {
                 }
                 val player = main { holder.player.orElseThrow() }
                 val engine = main { player.exoPlayer }
+                // The authenticated start carries the queue through SerializedCache. Check
+                // the durable identity there, then require the live instance in every window.
+                val selected = main { checkNotNull(player.playQueue?.item) }
                 main { engine.repeatMode = EnginePlayer.REPEAT_MODE_ONE }
 
                 fun enterThroughPlayerControls() {
@@ -157,7 +163,7 @@ class Phase5PipDeviceTest {
                     }
                     assertSame("PiP retains the service Player", player, main { holder.player.orElse(null) })
                     assertSame("PiP retains the engine", engine, main { player.exoPlayer })
-                    assertSame("PiP retains the selected occurrence", occurrence, main { player.playQueue?.item })
+                    assertSame("PiP retains the selected occurrence", selected, main { player.playQueue?.item })
                     assertVisibleAdvancingVideo(player)
                 }
 
@@ -172,7 +178,7 @@ class Phase5PipDeviceTest {
                     }
                 }
                 assertSame(engine, main { player.exoPlayer })
-                assertSame(occurrence, main { player.playQueue?.item })
+                assertSame(selected, main { player.playQueue?.item })
                 assertVisibleAdvancingVideo(player)
 
                 main {
@@ -192,10 +198,10 @@ class Phase5PipDeviceTest {
                     main { activities.get().isInPictureInPictureMode }
                 }
                 assertSame(engine, main { player.exoPlayer })
-                assertSame(occurrence, main { player.playQueue?.item })
+                assertSame(selected, main { player.playQueue?.item })
                 assertVisibleAdvancingVideo(player)
                 tapVideo(player)
-                performSystemAction(label = context.getString(R.string.pip_close))
+                performSystemAction(id = "dismiss", label = context.getString(R.string.pip_close))
                 await("PiP close finishes the host and releases playback") {
                     main { activities.get().isDestroyed && !holder.isPlayerOpen }
                 }
@@ -295,6 +301,23 @@ class Phase5PipDeviceTest {
         }
     }
 
+    private fun playbackDetails(activity: MainActivity, expected: PlayQueueItem): String {
+        val player = holder.player.orElse(null) ?: return " (service has no stream player)"
+        val surface = player.UIs().get(MainPlayerUi::class.java).orElse(null)?.binding?.surfaceView
+        val sheet = activity.findViewById<View>(R.id.fragment_player_holder)
+        val engine = player.exoPlayer
+        val video = engine?.currentTracks?.isTypeSelected(C.TRACK_TYPE_VIDEO)
+        val error = engine?.playerError
+        val cause = generateSequence(error?.cause) { it.cause }
+            .take(3).joinToString("/") { it.javaClass.simpleName }
+        return " (occurrence=${player.playQueue?.item?.occurrenceId == expected.occurrenceId}, " +
+            "source=${player.isCurrentSourceSynchronized}, playing=${player.isPlaying}, " +
+            "video=$video, error=${error?.errorCodeName}, cause=$cause, " +
+            "sheetShown=${sheet?.isShown}, sheetHeight=${sheet?.height}, " +
+            "attached=${surface?.isAttachedToWindow}, shown=${surface?.isShown}, " +
+            "valid=${surface?.holder?.surface?.isValid}, bounds=${surfaceBounds(player)})"
+    }
+
     private fun surfaceBounds(player: Player): Rect? {
         val surface = player.UIs().get(MainPlayerUi::class.java).orElse(null)?.binding?.surfaceView
             ?: return null
@@ -392,13 +415,13 @@ class Phase5PipDeviceTest {
         }
     }
 
-    private fun await(description: String, condition: () -> Boolean) {
+    private fun await(description: String, details: () -> String = { "" }, condition: () -> Boolean) {
         val deadline = SystemClock.elapsedRealtime() + 45_000
         while (SystemClock.elapsedRealtime() < deadline) {
             if (condition()) return
             SystemClock.sleep(100)
         }
-        throw AssertionError("Timed out waiting for $description")
+        throw AssertionError("Timed out waiting for $description${details()}")
     }
 
     private fun <T> main(block: () -> T): T {
