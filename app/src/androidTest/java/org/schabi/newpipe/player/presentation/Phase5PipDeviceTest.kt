@@ -4,27 +4,33 @@
 
 package org.schabi.newpipe.player.presentation
 
+import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.Intent
 import android.graphics.Point
 import android.graphics.Rect
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.media3.common.C
 import androidx.media3.common.Player as EnginePlayer
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
-import androidx.test.espresso.Espresso.openActionBarOverflowOrOptionsMenu
 import androidx.test.espresso.action.ViewActions.click
-import androidx.test.espresso.matcher.ViewMatchers.withText
+import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import java.io.File
+import io.reactivex.rxjava3.core.Single
+import java.io.Closeable
+import java.io.IOException
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -41,6 +47,7 @@ import org.schabi.newpipe.extractor.stream.StreamType
 import org.schabi.newpipe.extractor.stream.VideoStream
 import org.schabi.newpipe.player.Player
 import org.schabi.newpipe.player.helper.PlayerHolder
+import org.schabi.newpipe.player.playqueue.PlayQueueItem
 import org.schabi.newpipe.player.playqueue.SinglePlayQueue
 import org.schabi.newpipe.player.ui.MainPlayerUi
 import org.schabi.newpipe.settings.SettingsPreferences
@@ -75,19 +82,19 @@ class Phase5PipDeviceTest {
         automation.serviceInfo = config
 
         val id = UUID.randomUUID().toString()
-        val media = File(context.cacheDir, "phase5-pip-$id.mp4")
-        val syntheticUrl = "https://www.bitchute.com/video/pip-fixture-$id/"
+        val media = instrumentation.context.assets.open("phase5-pip.mp4").use { it.readBytes() }
+        val fixture = VideoFixture(media)
+        val syntheticUrl = "https://example.invalid/pip-fixture-$id/"
         val serviceId = ServiceList.Bitchute.serviceId
         val prefs = SettingsPreferences.get(context)
         val autoplay = context.getString(R.string.autoplay_key)
         val oldAutoplay = prefs.getString(autoplay, null)
         val fullscreen = context.getString(R.string.start_main_player_fullscreen_key)
         val oldFullscreen = if (prefs.contains(fullscreen)) prefs.getBoolean(fullscreen, false) else null
+        val leaving = context.getString(R.string.minimize_on_exit_key)
+        val oldLeaving = prefs.getString(leaving, null)
         val activities = AtomicReference<MainActivity>()
         try {
-            instrumentation.context.assets.open("phase5-pip.mp4").use { fixture ->
-                media.outputStream().use { output -> fixture.copyTo(output) }
-            }
             val stream = StreamInfo(
                 serviceId,
                 syntheticUrl,
@@ -104,7 +111,7 @@ class Phase5PipDeviceTest {
                 videoStreams = listOf(
                     VideoStream.Builder()
                         .setId(id)
-                        .setContent(Uri.fromFile(media).toString(), true)
+                        .setContent(fixture.url, true)
                         .setMediaFormat(MediaFormat.MPEG_4)
                         .setDeliveryMethod(DeliveryMethod.PROGRESSIVE_HTTP)
                         .setIsVideoOnly(false)
@@ -112,10 +119,14 @@ class Phase5PipDeviceTest {
                         .build()
                 )
             }
-            val queue = SinglePlayQueue(stream)
-            val occurrence = queue.item
+            val occurrence = object : PlayQueueItem(stream) {
+                override fun getStream(): Single<StreamInfo> = Single.just(stream)
+            }
+            val queue = SinglePlayQueue(occurrence)
             prefs.edit().putString(autoplay, context.getString(R.string.autoplay_always_key))
-                .putBoolean(fullscreen, false).apply()
+                .putBoolean(fullscreen, false)
+                .putString(leaving, context.getString(R.string.minimize_on_exit_background_key))
+                .apply()
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
                     activities.set(activity)
@@ -135,10 +146,12 @@ class Phase5PipDeviceTest {
                 val engine = main { player.exoPlayer }
                 main { engine.repeatMode = EnginePlayer.REPEAT_MODE_ONE }
 
-                fun enterThroughAppMenu() {
-                    main { activities.get().invalidateOptionsMenu() }
-                    openActionBarOverflowOrOptionsMenu(context)
-                    onView(withText(R.string.picture_in_picture)).perform(click())
+                fun enterThroughPlayerControls() {
+                    main {
+                        player.UIs().get(MainPlayerUi::class.java).orElseThrow().showControls(0)
+                    }
+                    onView(withId(R.id.moreOptionsButton)).perform(click())
+                    onView(withId(R.id.pictureInPicture)).perform(click())
                     await("Android puts the activity in PiP") {
                         main { activities.get().isInPictureInPictureMode }
                     }
@@ -148,7 +161,7 @@ class Phase5PipDeviceTest {
                     assertVisibleAdvancingVideo(player)
                 }
 
-                enterThroughAppMenu()
+                enterThroughPlayerControls()
                 tapVideo(player)
                 performSystemAction("expand_button")
                 await("Android expands the same activity and the video is ready") {
@@ -162,7 +175,25 @@ class Phase5PipDeviceTest {
                 assertSame(occurrence, main { player.playQueue?.item })
                 assertVisibleAdvancingVideo(player)
 
-                enterThroughAppMenu()
+                main {
+                    prefs.edit().putString(leaving, context.getString(R.string.minimize_on_exit_popup_key)).apply()
+                    activities.get().updatePictureInPicture()
+                }
+                verifyPickerKeepsPipOff(activities.get(), id)
+                onView(withId(R.id.playback_drag_handle)).perform(click())
+                await("video is visible in the compact player") {
+                    main {
+                        player.isPlaying && player.isCurrentSourceSynchronized &&
+                            surfaceBounds(player)?.let { it.width() < 300 } == true
+                    }
+                }
+                assertTrue("Start Android Home", automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
+                await("Home opens PiP from the minimized player") {
+                    main { activities.get().isInPictureInPictureMode }
+                }
+                assertSame(engine, main { player.exoPlayer })
+                assertSame(occurrence, main { player.playQueue?.item })
+                assertVisibleAdvancingVideo(player)
                 tapVideo(player)
                 performSystemAction(label = context.getString(R.string.pip_close))
                 await("PiP close finishes the host and releases playback") {
@@ -174,9 +205,93 @@ class Phase5PipDeviceTest {
             val restore = prefs.edit()
             if (oldAutoplay == null) restore.remove(autoplay) else restore.putString(autoplay, oldAutoplay)
             if (oldFullscreen == null) restore.remove(fullscreen) else restore.putBoolean(fullscreen, oldFullscreen)
+            if (oldLeaving == null) restore.remove(leaving) else restore.putString(leaving, oldLeaving)
             restore.apply()
             InfoCache.getInstance().removeInfo(serviceId, syntheticUrl, InfoCache.Type.STREAM)
-            media.delete()
+            fixture.close()
+        }
+    }
+
+    private fun verifyPickerKeepsPipOff(activity: MainActivity, id: String) {
+        val returned = AtomicBoolean()
+        val launcher = main {
+            activity.activityResultRegistry.register(id, ActivityResultContracts.StartActivityForResult()) {
+                returned.set(true)
+            }
+        }
+        try {
+            main {
+                launcher.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/*"))
+            }
+            await("DocumentsUI opens without putting playback in PiP") {
+                val picker = automation.windows.any { window ->
+                    window.root?.packageName?.toString()?.contains("documentsui") == true
+                }
+                picker && main { !activity.isInPictureInPictureMode }
+            }
+            assertTrue("Cancel the document picker", automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+            await("the picker result returns to the same activity") {
+                returned.get() && main { activity.hasWindowFocus() && !activity.isInPictureInPictureMode }
+            }
+        } finally {
+            main { launcher.unregister() }
+        }
+    }
+
+    /** Bounded loopback progressive media. Production player and queue still own the source. */
+    private class VideoFixture(bytes: ByteArray) : Closeable {
+        private val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+        val url = "http://127.0.0.1:${server.localPort}/phase5-pip.mp4"
+        private val worker = Thread({
+            while (!server.isClosed) {
+                try {
+                    server.accept().use { socket ->
+                        socket.soTimeout = 4000
+                        val reader = socket.getInputStream().bufferedReader()
+                        val request = reader.readLine().orEmpty()
+                        var offset = 0
+                        var end = bytes.lastIndex
+                        var partial = false
+                        while (true) {
+                            val header = reader.readLine().orEmpty()
+                            if (header.isEmpty()) break
+                            if (header.startsWith("Range: bytes=", ignoreCase = true)) {
+                                val range = header.substringAfter('=').split('-', limit = 2)
+                                offset = range.first().toIntOrNull() ?: -1
+                                end = minOf(range.getOrNull(1)?.toIntOrNull() ?: bytes.lastIndex, bytes.lastIndex)
+                                partial = true
+                            }
+                        }
+                        val found = request.startsWith("GET /phase5-pip.mp4 ")
+                        val readable = found && offset in 0..end
+                        val rangeHeader = if (partial && readable) "Content-Range: bytes $offset-$end/${bytes.size}\r\n" else ""
+                        val status = when {
+                            !found -> "404 Not Found"
+                            !readable -> "416 Range Not Satisfiable"
+                            partial -> "206 Partial Content"
+                            else -> "200 OK"
+                        }
+                        val size = if (readable) end - offset + 1 else 0
+                        val headers = "HTTP/1.1 $status\r\nContent-Type: video/mp4\r\n" +
+                            "Accept-Ranges: bytes\r\n${rangeHeader}Content-Length: $size\r\nConnection: close\r\n\r\n"
+                        socket.getOutputStream().apply {
+                            write(headers.toByteArray())
+                            if (readable) write(bytes, offset, size)
+                            flush()
+                        }
+                    }
+                } catch (_: IOException) {
+                    // Seek and teardown may cancel an in-flight response.
+                }
+            }
+        }, "phase5-pip-loopback").apply {
+            isDaemon = true
+            start()
+        }
+
+        override fun close() {
+            server.close()
+            worker.join(5000)
         }
     }
 
