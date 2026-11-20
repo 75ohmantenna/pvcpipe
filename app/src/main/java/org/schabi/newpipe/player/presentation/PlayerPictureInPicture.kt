@@ -21,10 +21,13 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
+import android.util.Log
 import android.util.Rational
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
@@ -32,11 +35,16 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import java.util.UUID
 import kotlin.math.roundToInt
+import org.schabi.newpipe.BuildConfig
 import org.schabi.newpipe.R
 import org.schabi.newpipe.player.Player
 import org.schabi.newpipe.player.helper.PlayerHolder
 import org.schabi.newpipe.player.playqueue.PlayQueueItem
 import org.schabi.newpipe.player.ui.MainPlayerUi
+
+private const val REENTRY_WINDOW_MS = 2_000L
+private const val REENTRY_INTERVAL_MS = 100L
+private const val TAG = "PlayerPictureInPicture"
 
 /**
  * Owns the PiP window and its Android actions. The activity and detail view retain
@@ -60,6 +68,8 @@ class PlayerPictureInPicture(private val activity: Activity) {
     private var autoEntryArmed = false
     private var hostStopped = false
     private var windowPlayback: WindowPlayback? = null
+    private var lastExpansion: Expansion? = null
+    private var pendingEntry: Runnable? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val reconcileDismissal = Runnable {
         // A dismissed window can stop the host before Android clears the PiP mode flag.
@@ -81,28 +91,74 @@ class PlayerPictureInPicture(private val activity: Activity) {
     }
 
     fun enter(player: Player, ui: MainPlayerUi): Boolean {
-        if (activity.isInPictureInPictureMode || !isSupported() || !isPermitted()) return false
+        cancelPendingEntry()
         val selection = ownedOccurrence(player) ?: return false
-        val engine = player.exoPlayer ?: return false
-        val bounds = visibleVideoBounds(ui) ?: return false
-        if (!engine.isPlaying || !engine.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) return false
+        val bounds = entryBounds(player, ui) ?: return false
+        if (enterWindow(player, selection, bounds)) return true
 
+        val expansion = lastExpansion ?: return false
+        val deadline = expansion.uptime + REENTRY_WINDOW_MS
+        if (selection.occurrenceId != expansion.occurrenceId ||
+            SystemClock.uptimeMillis() >= deadline || !activity.hasWindowFocus()
+        ) {
+            return false
+        }
+
+        // Android can still be finishing Expand after the inline video is visible again.
+        if (BuildConfig.DEBUG) Log.d(TAG, "Retrying explicit PiP entry after system expansion")
+        val retry = object : Runnable {
+            override fun run() {
+                pendingEntry = null
+                val active = PlayerHolder.getInstance().player.orElse(null)
+                if (!activity.hasWindowFocus() || activity.isFinishing || active !== player ||
+                    ownedOccurrence(player) !== selection ||
+                    player.UIs().get(MainPlayerUi::class.java).orElse(null) !== ui
+                ) {
+                    return
+                }
+                val currentBounds = entryBounds(player, ui) ?: return
+                if (SystemClock.uptimeMillis() >= deadline) {
+                    Toast.makeText(activity, R.string.pip_unavailable, Toast.LENGTH_SHORT).show()
+                    return
+                }
+                if (enterWindow(player, selection, currentBounds)) return
+                pendingEntry = this
+                mainHandler.postDelayed(this, REENTRY_INTERVAL_MS)
+            }
+        }
+        pendingEntry = retry
+        mainHandler.postDelayed(retry, REENTRY_INTERVAL_MS)
+        return true
+    }
+
+    private fun entryBounds(player: Player, ui: MainPlayerUi): Rect? {
+        if (activity.isInPictureInPictureMode || !isSupported() || !isPermitted()) return null
+        val engine = player.exoPlayer ?: return null
+        return if (engine.isPlaying && engine.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) {
+            visibleVideoBounds(ui)
+        } else {
+            null
+        }
+    }
+
+    private fun enterWindow(player: Player, selection: PlayQueueItem, bounds: Rect): Boolean {
         bind(player, selection)
         changingWindow = true
-        val parameters = parameters(player, bounds)
-        return try {
-            if (activity.enterPictureInPictureMode(parameters)) {
-                true
-            } else {
-                clearBinding()
-                changingWindow = false
-                false
-            }
+        val accepted = try {
+            activity.enterPictureInPictureMode(parameters(player, bounds))
         } catch (_: IllegalStateException) {
-            clearBinding()
-            changingWindow = false
             false
         }
+        if (!accepted) {
+            clearBinding()
+            changingWindow = false
+        }
+        return accepted
+    }
+
+    private fun cancelPendingEntry() {
+        pendingEntry?.let(mainHandler::removeCallbacks)
+        pendingEntry = null
     }
 
     fun isManagingWindow(): Boolean = inWindow || changingWindow || activity.isInPictureInPictureMode
@@ -114,8 +170,14 @@ class PlayerPictureInPicture(private val activity: Activity) {
     fun onHostResumed() {
         if (!activity.isInPictureInPictureMode) {
             changingWindow = false
+            windowPlayback?.let { lastExpansion = Expansion(it.occurrence.occurrenceId, SystemClock.uptimeMillis()) }
             windowPlayback = null
         }
+    }
+
+    fun onHostPaused() {
+        cancelPendingEntry()
+        lastExpansion = null
     }
 
     fun onHostStopped() {
@@ -172,6 +234,8 @@ class PlayerPictureInPicture(private val activity: Activity) {
         inWindow = active
         autoEntryArmed = false
         if (active) {
+            cancelPendingEntry()
+            lastExpansion = null
             onPlayerChanged()
         } else {
             restoreInline()
@@ -198,6 +262,7 @@ class PlayerPictureInPicture(private val activity: Activity) {
     }
 
     fun close() {
+        cancelPendingEntry()
         mainHandler.removeCallbacks(reconcileDismissal)
         if (activity.isFinishing && !activity.isChangingConfigurations) {
             finishDismissedWindow(finishHost = false)
@@ -222,6 +287,8 @@ class PlayerPictureInPicture(private val activity: Activity) {
     }
 
     private class WindowPlayback(val player: Player, val occurrence: PlayQueueItem)
+
+    private class Expansion(val occurrenceId: UUID, val uptime: Long)
 
     private fun visibleVideoBounds(ui: MainPlayerUi): Rect? {
         val surface = ui.binding.surfaceView
