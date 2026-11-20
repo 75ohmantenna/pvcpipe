@@ -240,6 +240,8 @@ class Phase5PipDeviceTest {
         }
         assertPlaybackOwner(player, engine, selection)
         assertVisibleAdvancingVideo(player)
+        main { activity.finish() }
+        await("the Feed route host finishes") { main { activity.isDestroyed } }
     }
 
     @Test
