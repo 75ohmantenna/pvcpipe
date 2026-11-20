@@ -125,7 +125,6 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     private boolean destroyed;
     @Nullable
     private SurfaceHolderCallback surfaceHolderCallback;
-    boolean surfaceIsSetup = false;
 
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -1799,23 +1798,13 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
      * be called many times and even while the UI is in unready states.
      */
     protected void setupVideoSurfaceIfNeeded() {
-        if (!surfaceIsSetup && player.getExoPlayer() != null
+        final ExoPlayer engine = player.getExoPlayer();
+        if (surfaceHolderCallback == null && engine != null
                 && binding.getRoot().getParent() != null) {
-            // make sure there is nothing left over from previous calls
-            clearVideoSurface();
-
-            surfaceHolderCallback = new SurfaceHolderCallback(context, player.getExoPlayer());
+            surfaceHolderCallback = new SurfaceHolderCallback(context, engine);
             binding.surfaceView.getHolder().addCallback(surfaceHolderCallback);
-
-            // ensure player is using an unreleased surface, which the surfaceView might not be
-            // when starting playback on background or during player switching
-            if (binding.surfaceView.getHolder().getSurface().isValid()) {
-                // initially set the surface manually otherwise
-                // onRenderedFirstFrame() will not be called
-                player.getExoPlayer().setVideoSurfaceHolder(binding.surfaceView.getHolder());
-            }
-
-            surfaceIsSetup = true;
+            // Use the same owner for an already-created surface and later replacements.
+            surfaceHolderCallback.surfaceCreated(binding.surfaceView.getHolder());
         }
     }
 
@@ -1825,8 +1814,6 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
             surfaceHolderCallback.release();
             surfaceHolderCallback = null;
         }
-        Optional.ofNullable(player.getExoPlayer()).ifPresent(ExoPlayer::clearVideoSurface);
-        surfaceIsSetup = false;
     }
     //endregion
 
