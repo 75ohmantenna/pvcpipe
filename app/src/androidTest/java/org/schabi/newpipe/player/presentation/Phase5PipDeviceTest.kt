@@ -208,6 +208,29 @@ class Phase5PipDeviceTest {
     @Test
     fun systemExpandReturnsToTheOwnedPlayback() = withPlayingVideo { activity, player, engine, selection ->
         requestPictureInPicture(activity)
+        expandPictureInPicture(activity, player)
+        assertPlaybackOwner(player, engine, selection)
+        assertVisibleAdvancingVideo(player)
+    }
+
+    @Test
+    fun canReenterPictureInPictureAfterExpansion() = withPlayingVideo { activity, player, engine, selection ->
+        requestPictureInPicture(activity)
+        repeat(2) {
+            expandPictureInPicture(activity, player)
+            assertVisibleAdvancingVideo(player)
+            main { activity.requestPlaybackPictureInPicture() }
+            await("Android reopens PiP after expansion", {
+                main { playbackDetails(activity, selection) }
+            }) {
+                main { activity.isInPictureInPictureMode }
+            }
+            assertPlaybackOwner(player, engine, selection)
+            assertVisibleAdvancingVideo(player, pinned = true)
+        }
+    }
+
+    private fun expandPictureInPicture(activity: MainActivity, player: Player) {
         performPinnedWindowAction(AccessibilityNodeInfo.ACTION_EXPAND, "expand")
         await("Android expands the same activity and the video is ready") {
             main {
@@ -215,8 +238,6 @@ class Phase5PipDeviceTest {
                     holder.player.orElse(null) === player && surfaceBounds(player) != null
             }
         }
-        assertPlaybackOwner(player, engine, selection)
-        assertVisibleAdvancingVideo(player)
     }
 
     @Test
@@ -474,7 +495,9 @@ class Phase5PipDeviceTest {
             "video=$video, error=${error?.errorCodeName}, cause=$cause, " +
             "sheetShown=${sheet?.isShown}, sheetHeight=${sheet?.height}, " +
             "attached=${surface?.isAttachedToWindow}, shown=${surface?.isShown}, " +
-            "valid=${surface?.holder?.surface?.isValid}, bounds=${surfaceBounds(player)})"
+            "valid=${surface?.holder?.surface?.isValid}, bounds=${surfaceBounds(player)}, " +
+            "sameWindow=${surface?.windowToken == activity.window.decorView.windowToken}, " +
+            "focused=${activity.hasWindowFocus()}, pinned=${activity.isInPictureInPictureMode})"
     }
 
     private fun surfaceBounds(player: Player): Rect? {
