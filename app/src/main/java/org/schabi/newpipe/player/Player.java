@@ -174,9 +174,9 @@ public final class Player implements PlaybackListener, Listener, PlaybackControl
     private PlaybackAudio playbackAudio;
 
     @NonNull
-    private final DefaultTrackSelector trackSelector;
+    private DefaultTrackSelector trackSelector;
     @NonNull
-    private final LoadController loadController;
+    private LoadController loadController;
     @NonNull
     private final DefaultRenderersFactory renderFactory;
 
@@ -545,6 +545,15 @@ public final class Player implements PlaybackListener, Listener, PlaybackControl
     private void initPlayer(final boolean playOnReady) {
         if (DEBUG) {
             Log.d(TAG, "initPlayer() called with: playOnReady = [" + playOnReady + "]");
+        }
+
+        if (!exoPlayerIsNull()) {
+            // A release timeout can leave the old engine's playback thread winding down.
+            // Keep its selector and load control with that engine, and carry over the settings.
+            final DefaultTrackSelector.Parameters parameters = trackSelector.getParameters();
+            trackSelector = new DefaultTrackSelector(context, PlayerHelper.getQualitySelector());
+            trackSelector.setParameters(parameters);
+            loadController = new LoadController();
         }
 
         simpleExoPlayer = new ExoPlayer.Builder(context, renderFactory)
