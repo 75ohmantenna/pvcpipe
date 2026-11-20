@@ -363,7 +363,13 @@ class Phase5PipDeviceTest {
     }
 
     private fun awaitExpandedPlayback(activity: MainActivity, player: Player) {
-        await("Android expands the same activity and the video is ready") {
+        await("Android expands the same activity and the video is ready", {
+            main {
+                " (destroyed=${activity.isDestroyed}, focused=${activity.hasWindowFocus()}, " +
+                    "pinned=${activity.isInPictureInPictureMode}, samePlayer=${holder.player.orElse(null) === player}, " +
+                    "surface=${surfaceBounds(player)})"
+            }
+        }) {
             main {
                 !activity.isInPictureInPictureMode && activity.hasWindowFocus() &&
                     holder.player.orElse(null) === player && surfaceBounds(player) != null
@@ -546,7 +552,13 @@ class Phase5PipDeviceTest {
                     InfoCache.getInstance().putInfo(serviceId, syntheticUrl, stream, InfoCache.Type.STREAM)
                     NavigationHelper.playOnMainPlayer(activity, queue)
                 }
-                await("the detail screen is ready for explicit playback") {
+                await("the detail screen is ready for explicit playback", {
+                    main {
+                        val activity = activities.get()
+                        " (destroyed=${activity.isDestroyed}, focused=${activity.hasWindowFocus()}, " +
+                            "detailButtonShown=${activity.findViewById<View>(R.id.detail_thumbnail_play_button)?.isShown})"
+                    }
+                }) {
                     main {
                         val activity = activities.get()
                         activity.hasWindowFocus() &&
@@ -572,7 +584,14 @@ class Phase5PipDeviceTest {
                 val selected = main { checkNotNull(player.playQueue?.item) }
                 main { engine.repeatMode = EnginePlayer.REPEAT_MODE_ONE }
 
-                observe(activities.get(), player, engine, selected)
+                val activity = activities.get()
+                try {
+                    observe(activity, player, engine, selected)
+                } finally {
+                    // ActivityScenario closes via a helper activity. Finish the playback host
+                    // first so that helper cannot interrupt the return from the pinned task.
+                    main { if (!activity.isDestroyed && !activity.isFinishing) activity.finish() }
+                }
             }
         } finally {
             main { if (holder.isPlayerOpen) holder.stopService() }
