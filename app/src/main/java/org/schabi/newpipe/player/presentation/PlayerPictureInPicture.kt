@@ -148,7 +148,8 @@ class PlayerPictureInPicture(private val activity: Activity) {
         changingWindow = true
         val accepted = try {
             activity.enterPictureInPictureMode(parameters(player, bounds))
-        } catch (_: IllegalStateException) {
+        } catch (failure: IllegalStateException) {
+            if (BuildConfig.DEBUG) Log.d(TAG, "Android rejected the PiP lifecycle state: ${failure.message}")
             false
         }
         if (!accepted) {

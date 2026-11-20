@@ -217,8 +217,16 @@ class Phase5PipDeviceTest {
     fun canReenterPictureInPictureAfterExpansion() = withPlayingVideo { activity, player, engine, selection ->
         assertVisibleAdvancingVideo(player)
         requestPictureInPicture(activity, selection)
+        val useMenu = InstrumentationRegistry.getArguments().getString("expandPipFromMenu") == "true"
         repeat(2) {
-            expandPictureInPicture(activity, player)
+            if (useMenu) {
+                clickPipMenuItem("Expand") { node ->
+                    node.findAccessibilityNodeInfosByViewId("com.android.systemui:id/expand_button")
+                }
+                awaitExpandedPlayback(activity, player)
+            } else {
+                expandPictureInPicture(activity, player)
+            }
             assertVisibleAdvancingVideo(player)
             requestPictureInPicture(activity, selection, "reopens PiP after expansion")
             assertPlaybackOwner(player, engine, selection)
@@ -228,6 +236,10 @@ class Phase5PipDeviceTest {
 
     private fun expandPictureInPicture(activity: MainActivity, player: Player) {
         performPinnedWindowAction(AccessibilityNodeInfo.ACTION_EXPAND, "expand")
+        awaitExpandedPlayback(activity, player)
+    }
+
+    private fun awaitExpandedPlayback(activity: MainActivity, player: Player) {
         await("Android expands the same activity and the video is ready") {
             main {
                 !activity.isInPictureInPictureMode && activity.hasWindowFocus() &&
@@ -256,15 +268,10 @@ class Phase5PipDeviceTest {
         assertVisibleAdvancingVideo(player)
         requestPictureInPicture(activity, selection)
         assertVisibleAdvancingVideo(player, pinned = true)
-        performPinnedWindowAction(AccessibilityNodeInfo.ACTION_CLICK, "menu")
         val label = context.getString(R.string.pip_audio)
-        await("Android exposes the PiP action $label") {
-            automation.windows.any { window ->
-                window.root?.findAccessibilityNodeInfosByText(label)?.any { node ->
-                    node.isVisibleToUser && node.isEnabled &&
-                        (node.contentDescription?.toString() == label || node.text?.toString() == label) &&
-                        node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                } == true
+        clickPipMenuItem(label) { root ->
+            root.findAccessibilityNodeInfosByText(label).filter { node ->
+                node.contentDescription?.toString() == label || node.text?.toString() == label
             }
         }
         await("PiP audio finishes the host while playback continues") {
@@ -277,6 +284,24 @@ class Phase5PipDeviceTest {
         assertPlaybackOwner(player, engine, selection)
         val position = main { engine.currentPosition }
         await("the audio clock advances after dismissing PiP") { main { engine.currentPosition > position + 200 } }
+    }
+
+    private fun clickPipMenuItem(label: String, matches: (AccessibilityNodeInfo) -> List<AccessibilityNodeInfo>) {
+        var nextOpen = 0L
+        await("Android exposes the PiP action $label") {
+            val clicked = automation.windows.any { window ->
+                window.root?.let(matches)?.any { node ->
+                    node.isVisibleToUser && node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                } == true
+            }
+            val now = SystemClock.elapsedRealtime()
+            if (!clicked && now >= nextOpen &&
+                pinnedWindow()?.root?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+            ) {
+                nextOpen = now + 1500
+            }
+            clicked
+        }
     }
 
     private fun requestPictureInPicture(
