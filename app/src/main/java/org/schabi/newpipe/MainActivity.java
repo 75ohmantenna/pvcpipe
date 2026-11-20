@@ -853,6 +853,16 @@ public class MainActivity extends AppCompatActivity {
 
     private void handleIntent(final Intent intent) {
         try {
+            if (NavigationHelper.ACTION_SHOW_MINI_PLAYER.equals(intent.getAction())) {
+                final Fragment player = getSupportFragmentManager()
+                        .findFragmentById(R.id.fragment_player_holder);
+                if (player instanceof VideoDetailFragment detail) {
+                    detail.showMiniPlayback();
+                } else {
+                    openMiniPlayerIfMissing();
+                }
+                return;
+            }
             final BrowseDestination destination = BrowseIntents.decode(this, intent);
             if (destination instanceof BrowseDestination.Stream stream) {
                 final String cacheKey = intent.getStringExtra(Player.PLAY_QUEUE_KEY);

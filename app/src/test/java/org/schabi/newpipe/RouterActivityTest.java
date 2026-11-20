@@ -7,7 +7,7 @@ import org.junit.Test;
 
 public class RouterActivityTest {
     @Test
-    public void choiceDialogKeepsRouterAliveForPopupPermissionRationale() {
+    public void choiceDialogKeepsRouterAliveForChallengedDownload() {
         assertFalse(RouterActivity.shouldFinishAfterChoiceDialogDismissed(false, true));
     }
 

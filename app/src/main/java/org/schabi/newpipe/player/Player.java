@@ -119,6 +119,7 @@ public final class Player implements PlaybackListener, Listener, PlaybackControl
     //////////////////////////////////////////////////////////////////////////*/
 
     public static final String PLAYBACK_QUALITY = "playback_quality";
+    public static final String PREFER_SMALL_VIDEO = "prefer_small_video";
     public static final String PLAY_QUEUE_KEY = "play_queue_key";
     public static final String RESUME_PLAYBACK = "resume_playback";
     public static final String PLAY_WHEN_READY = "play_when_ready";
@@ -194,6 +195,7 @@ public final class Player implements PlaybackListener, Listener, PlaybackControl
 
     // audio only mode does not mean that player type is background, but that the player was
     // minimized to background but will resume automatically to the original player type
+    private boolean preferSmallVideo;
     private boolean isAudioOnly = false;
     private boolean isPrepared = false;
     private boolean installingSource;
@@ -286,7 +288,7 @@ public final class Player implements PlaybackListener, Listener, PlaybackControl
         return new PlaybackSources.QualityResolver() {
             @Override
             public int getDefaultResolutionIndex(final List<VideoStream> sortedVideos) {
-                return videoPlayerSelected()
+                return videoPlayerSelected() && !preferSmallVideo
                         ? ListHelper.getDefaultResolutionIndex(context, sortedVideos)
                         : ListHelper.getPopupDefaultResolutionIndex(context, sortedVideos);
             }
@@ -316,7 +318,13 @@ public final class Player implements PlaybackListener, Listener, PlaybackControl
         // Timestamp requests keep the current player type. Set up UIs before dispatching
         // any queue or timestamp action.
         if (playerIntentType != PlayerIntentType.TimestampChange) {
-            playerType = IntentCompat.getSerializableExtra(intent, PLAYER_TYPE, PlayerType.class);
+            final PlayerType requested = IntentCompat.getSerializableExtra(
+                    intent, PLAYER_TYPE, PlayerType.class);
+            playerType = requested == PlayerType.POPUP ? PlayerType.MAIN : requested;
+            if (playerIntentType == PlayerIntentType.AllOthers || playQueue == null) {
+                preferSmallVideo = requested == PlayerType.POPUP
+                        || intent.getBooleanExtra(PREFER_SMALL_VIDEO, false);
+            }
         }
         UIs.selectMode(this, playerType);
         isAudioOnly = audioPlayerSelected();

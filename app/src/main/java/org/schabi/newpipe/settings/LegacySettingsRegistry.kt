@@ -66,6 +66,7 @@ internal object LegacySettingsRegistry {
             add(
                 SettingType.BOOLEAN,
                 R.string.playback_skip_silence_key,
+                R.string.popup_remember_size_pos_key,
                 R.string.playback_adjust_by_semitones_key,
                 R.string.feed_show_watched_items_key,
                 R.string.feed_show_partially_watched_items_key,

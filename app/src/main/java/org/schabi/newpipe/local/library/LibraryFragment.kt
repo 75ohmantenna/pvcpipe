@@ -478,7 +478,7 @@ class LibraryFragment : BaseFragment(), BackPressable {
     private fun playActions(streams: () -> List<StreamInfoItem>) = listOf(
         LibraryAction(R.string.background_player) { playBackground(streams(), 0, resume = false) },
         LibraryAction(R.string.popup_player) {
-            NavigationHelper.playOnPopupPlayer(requireContext(), SinglePlayQueue(streams(), 0), false)
+            NavigationHelper.playInMiniPlayer(requireContext(), SinglePlayQueue(streams(), 0), false)
         },
         enqueueAction(R.string.library_enqueue_video, PlayerType.MAIN, streams),
         enqueueAction(R.string.library_enqueue_audio, PlayerType.AUDIO, streams),

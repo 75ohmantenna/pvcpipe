@@ -290,9 +290,9 @@ Opening a new video still supplies its explicit autoplay request.
 
 [`PlayerUiList`](../app/src/main/java/org/schabi/newpipe/player/ui/PlayerUiList.java)
 owns mode UI selection and replacement. Re-selecting the current mode keeps its
-UI. Main and popup modes reuse the video binding only after the previous UI has
-finished engine teardown and terminal destruction; background mode discards it.
-Notification and media-session UIs survive mode changes. A replacement receives
+UI. Main, mini and native PiP use the same video UI. Switching to background
+audio discards the video binding after teardown. Notification and media-session
+UIs survive mode changes. A replacement receives
 the current fragment, engine and playback readiness in that order, where present.
 Engine teardown alone leaves the surviving UI usable; terminal destruction stops
 its delayed callbacks, animations and menus before another UI uses the binding.
@@ -301,8 +301,12 @@ its delayed callbacks, animations and menus before another UI uses the binding.
 container, compact preview and Android picture-in-picture. Repeating attachment
 to the same container keeps the view in place and retries surface readiness.
 Engine creation also retries readiness for an already attached UI. The fragment
-owns inline layout, Android owns the PiP window, and the legacy popup UI still
-owns the explicit floating popup route.
+owns inline layout and Android owns the PiP window. Explicit popup routes,
+including saved share actions and the queue control, now open the in-app mini
+player. The service accepts serialized legacy `POPUP` requests as main-player
+requests. For a new compact playback queue, the existing popup-quality
+preference supplies the mini player's default resolution. Old geometry values
+remain readable in the settings projection used for rollback.
 
 Back closes an open queue or chapter panel, exits fullscreen, or returns
 through available detail and playback history. When Back would minimize the

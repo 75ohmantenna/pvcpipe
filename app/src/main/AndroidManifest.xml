@@ -8,7 +8,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" tools:node="remove" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
@@ -57,9 +57,9 @@
 
         <!-- The toolkit still supplies the diagnostic capture and attachment provider. -->
         <activity android:name="com.github.logviewer.LogcatActivity"
-            tools:node="remove" tools:selector="com.github.logviewer" />
+            tools:node="remove" />
         <service android:name="com.github.logviewer.FloatingLogcatService"
-            tools:node="remove" tools:selector="com.github.logviewer" />
+            tools:node="remove" />
 
         <service
             android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"

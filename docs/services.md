@@ -248,12 +248,13 @@ resolution. Read [the soundcloud implementation](../pvcpipe-extractor/extractor/
   the `cf-mitigated: challenge` header or both `challenge-platform` and
   `Just a moment` in the first 8 KiB. Ordinary refusals and POST requests
   keep their original response.
-- With interactive verification enabled, the report can open an in-app
-  WebView from an explicit tap. The dialog accepts HTTPS Rumble URLs on the
-  standard port. It uses the device's WebView session. The downloader
-  completes the challenged request with a retry-needed error and sends a
-  fresh request on retry. Live verification followed by successful extraction
-  still needs a device check.
+- With interactive verification enabled, the detail error panel and the
+  share router's challenged **Download** dialog can open an in-app WebView
+  from an explicit tap. Top-level pages stay on HTTPS Rumble hosts on the
+  standard port. The verification widget can load HTTPS subresources from
+  `challenges.cloudflare.com`. **Retry** reissues the request, including the
+  original **Download** choice in the share router. Live verification followed
+  by successful extraction still needs a device check.
 
 Creator continuations carry the preceding page's visible creator identities.
 A fully readable page with the same identity set stops pagination. Partial

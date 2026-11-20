@@ -37,4 +37,24 @@ class RumbleChallengeDialogTest {
         assertTrue(ErrorInfo.isRetryable(wrapped))
         assertFalse(ErrorInfo.isReportable(wrapped))
     }
+
+    @Test
+    fun cloudflareWidgetMayLoadInsideRumblePageOnly() {
+        val widget = "https://challenges.cloudflare.com/turnstile/v0/api.js"
+        assertTrue(RumbleChallengeDialog.isAllowedRequest(widget, mainFrame = false))
+        assertFalse(RumbleChallengeDialog.isAllowedRequest(widget, mainFrame = true))
+    }
+
+    @Test
+    fun verificationRequestsRequireStandardHttpsAndApprovedHosts() {
+        listOf(
+            "http://challenges.cloudflare.com/",
+            "https://challenges.cloudflare.com:8443/",
+            "https://name@challenges.cloudflare.com/",
+            "https://challenges.cloudflare.com.example.com/",
+            "https://rumble.com.example.com/"
+        ).forEach { url ->
+            assertFalse(RumbleChallengeDialog.isAllowedRequest(url, mainFrame = false))
+        }
+    }
 }
