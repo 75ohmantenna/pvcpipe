@@ -153,31 +153,37 @@ class Phase5PipDeviceTest {
     }
 
     @Test
-    fun rotatingWhilePinnedKeepsDecodedVideoAndPlaybackOwnership() = withPlayingVideo { activity, player, engine, selection ->
-        val display = checkNotNull(context.getSystemService(DisplayManager::class.java))
-            .getDisplay(Display.DEFAULT_DISPLAY)
-        val originalRotation = display.rotation
-        val rotated = (originalRotation + Surface.ROTATION_90) % 4
-        requestPictureInPicture(activity, selection)
-        assertVisibleAdvancingVideo(player, pinned = true)
-        try {
-            for (rotation in listOf(rotated, originalRotation)) {
-                assertTrue("Set display rotation to $rotation", automation.setRotation(rotation))
-                await("the display rotates to $rotation with PVCPipe pinned", {
-                    " (rotation=${display.rotation}, bounds=${pinnedBounds()}, " +
-                        "playback=${main { playbackDetails(activity, selection) }})"
-                }) {
-                    display.rotation == rotation && pinnedBounds() != null &&
-                        main { activity.isInPictureInPictureMode }
+    fun rotatingWhilePinnedKeepsDecodedVideoAndPlaybackOwnership() {
+        assumeTrue(
+            "Rotation requires a disposable display configured to honor the user rotation lock",
+            InstrumentationRegistry.getArguments().getString("rotatePipEmulator") == "true"
+        )
+        withPlayingVideo { activity, player, engine, selection ->
+            val display = checkNotNull(context.getSystemService(DisplayManager::class.java))
+                .getDisplay(Display.DEFAULT_DISPLAY)
+            val originalRotation = display.rotation
+            val rotated = (originalRotation + Surface.ROTATION_90) % 4
+            requestPictureInPicture(activity, selection)
+            assertVisibleAdvancingVideo(player, pinned = true)
+            try {
+                for (rotation in listOf(rotated, originalRotation)) {
+                    assertTrue("Set display rotation to $rotation", automation.setRotation(rotation))
+                    await("the display rotates to $rotation with PVCPipe pinned", {
+                        " (rotation=${display.rotation}, bounds=${pinnedBounds()}, " +
+                            "playback=${main { playbackDetails(activity, selection) }})"
+                    }) {
+                        display.rotation == rotation && pinnedBounds() != null &&
+                            main { activity.isInPictureInPictureMode }
+                    }
+                    assertPlaybackOwner(player, engine, selection)
+                    assertVisibleAdvancingVideo(player, pinned = true)
                 }
+                expandPictureInPicture(activity, player)
                 assertPlaybackOwner(player, engine, selection)
-                assertVisibleAdvancingVideo(player, pinned = true)
+                assertVisibleAdvancingVideo(player)
+            } finally {
+                assertTrue("Release the test rotation lock", automation.setRotation(UiAutomation.ROTATION_UNFREEZE))
             }
-            expandPictureInPicture(activity, player)
-            assertPlaybackOwner(player, engine, selection)
-            assertVisibleAdvancingVideo(player)
-        } finally {
-            assertTrue("Release the test rotation lock", automation.setRotation(UiAutomation.ROTATION_UNFREEZE))
         }
     }
 
