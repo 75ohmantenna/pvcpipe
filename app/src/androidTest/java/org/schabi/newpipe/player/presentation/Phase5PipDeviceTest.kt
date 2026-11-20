@@ -58,6 +58,7 @@ import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -538,6 +539,11 @@ class Phase5PipDeviceTest {
         val saved = prefs.getString(key, null)
         try {
             assertTrue(prefs.edit().putString(key, context.getString(R.string.popup_player_key)).commit())
+            val originalSelector = main {
+                player.trackSelector.apply {
+                    setParameters(buildUponParameters().setPreferredAudioLanguage("en"))
+                }
+            }
             main {
                 activity.startActivity(
                     Intent(Intent.ACTION_SEND)
@@ -554,6 +560,9 @@ class Phase5PipDeviceTest {
                 }
             }
             assertPlayingInMiniPlayer(player)
+            val replacementSelector = main { player.trackSelector }
+            assertNotSame("A replacement engine owns its own track selector", originalSelector, replacementSelector)
+            assertEquals(listOf("en"), main { replacementSelector.parameters.preferredAudioLanguages })
         } finally {
             val restore = prefs.edit()
             if (saved == null) restore.remove(key) else restore.putString(key, saved)
@@ -824,9 +833,12 @@ class Phase5PipDeviceTest {
         val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val activity = instrumentation.startActivitySync(intent) as MainActivity
         try {
+            await("the route fixture's activity is ready for navigation") {
+                main { resumedMainActivity() === activity && !activity.supportFragmentManager.isStateSaved }
+            }
             observe(activity)
         } finally {
-            main { if (!activity.isDestroyed) activity.finishAndRemoveTask() }
+            main { if (!activity.isDestroyed) activity.finish() }
         }
     }
 
