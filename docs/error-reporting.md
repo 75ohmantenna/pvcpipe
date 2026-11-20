@@ -43,6 +43,13 @@ fields. `AcraReportSender` reads the stored stack trace into a new `ErrorInfo`
 and opens the report screen. Exports contain the trace and report fields.
 PVCPipe has no automatic network report sender.
 
+## Foreground Logcat viewer
+
+**Logcat viewer** in PVCPipe settings opens a local dialog with a bounded
+snapshot of retained Logcat output for the current app process. Refresh takes
+a new snapshot. Filter changes the visible lines, and Share uses the Android
+chooser for the filtered text. Each report still owns its attachment selection.
+
 ## Pagination diagnostics
 
 `SearchFragment.handleNextItems` includes the query, page URL and page IDs in

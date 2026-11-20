@@ -14,6 +14,7 @@ import androidx.media3.common.text.Cue;
 import androidx.media3.common.VideoSize;
 
 import org.schabi.newpipe.extractor.stream.StreamInfo;
+import org.schabi.newpipe.player.PlaybackController;
 import org.schabi.newpipe.player.Player;
 
 import java.util.List;
@@ -28,6 +29,7 @@ public abstract class PlayerUi {
 
     @NonNull protected final Context context;
     @NonNull protected final Player player;
+    @NonNull protected final PlaybackController playback;
 
     /**
      * Creates a UI connected to the supplied player and its context.
@@ -38,6 +40,7 @@ public abstract class PlayerUi {
     protected PlayerUi(@NonNull final Player player) {
         this.context = player.getContext();
         this.player = player;
+        this.playback = player;
     }
 
     /**

@@ -98,11 +98,15 @@ final class DetailStack {
      */
     @Nullable
     StackItem goBack() {
-        if (items.size() <= 1) {
+        if (!hasPrevious()) {
             return null;
         }
         items.pop();
         return items.peek();
+    }
+
+    boolean hasPrevious() {
+        return items.size() > 1;
     }
 
     @Nullable

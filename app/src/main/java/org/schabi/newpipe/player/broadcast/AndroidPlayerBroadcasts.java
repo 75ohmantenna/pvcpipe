@@ -10,6 +10,7 @@ import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
 
 import org.schabi.newpipe.MainActivity;
+import org.schabi.newpipe.fragments.detail.VideoDetailFragment;
 
 import java.util.function.Consumer;
 
@@ -26,6 +27,7 @@ public final class AndroidPlayerBroadcasts {
     private final BroadcastReceiver receiver;
     @NonNull
     private final IntentFilter filter = new IntentFilter();
+    private final IntentFilter lifecycleFilter = new IntentFilter();
     private boolean registered = false;
 
     /**
@@ -52,7 +54,14 @@ public final class AndroidPlayerBroadcasts {
                 observer.accept(intent);
             }
         };
-        PlayerBroadcasts.actions().forEach(filter::addAction);
+        for (final String action : PlayerBroadcasts.actions()) {
+            if (VideoDetailFragment.ACTION_VIDEO_FRAGMENT_RESUMED.equals(action)
+                    || VideoDetailFragment.ACTION_VIDEO_FRAGMENT_STOPPED.equals(action)) {
+                lifecycleFilter.addAction(action);
+            } else {
+                filter.addAction(action);
+            }
+        }
     }
 
     /** Registers the receiver. Does nothing if it is registered already. */
@@ -62,6 +71,13 @@ public final class AndroidPlayerBroadcasts {
         }
         ContextCompat.registerReceiver(context, receiver, filter,
                 ContextCompat.RECEIVER_EXPORTED);
+        try {
+            ContextCompat.registerReceiver(context, receiver, lifecycleFilter,
+                    ContextCompat.RECEIVER_NOT_EXPORTED);
+        } catch (final RuntimeException failure) {
+            context.unregisterReceiver(receiver);
+            throw failure;
+        }
         registered = true;
     }
 

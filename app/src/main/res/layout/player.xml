@@ -441,6 +441,18 @@
                         tools:ignore="RtlHardcoded" />
 
                     <androidx.appcompat.widget.AppCompatImageButton
+                        android:id="@+id/pictureInPicture"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/picture_in_picture"
+                        android:focusable="true"
+                        android:padding="@dimen/player_main_buttons_padding"
+                        android:visibility="gone"
+                        app:srcCompat="@drawable/ic_picture_in_picture"
+                        app:tint="@android:color/white" />
+
+                    <androidx.appcompat.widget.AppCompatImageButton
                         android:id="@+id/fullScreenButton"
                         android:layout_width="40dp"
                         android:layout_height="40dp"

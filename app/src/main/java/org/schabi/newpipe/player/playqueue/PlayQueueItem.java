@@ -10,13 +10,18 @@ import org.schabi.newpipe.extractor.stream.StreamType;
 import org.schabi.newpipe.util.ExtractorHelper;
 import org.schabi.newpipe.util.SponsorBlockSegment;
 
+import java.io.Serial;
 import java.io.Serializable;
 import java.util.List;
+import java.util.UUID;
 
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 
 public class PlayQueueItem implements Serializable {
+    // Match queue items written before occurrences had explicit IDs.
+    @Serial
+    private static final long serialVersionUID = -6367065150131599510L;
     public static final long RECOVERY_UNSET = Long.MIN_VALUE;
     private static final String EMPTY_STRING = "";
 
@@ -34,6 +39,7 @@ public class PlayQueueItem implements Serializable {
     @NonNull
     private final StreamType streamType;
 
+    private UUID occurrenceId = UUID.randomUUID();
     private boolean isAutoQueued;
 
     private long recoveryPosition;
@@ -88,6 +94,15 @@ public class PlayQueueItem implements Serializable {
         // that we can keep the same stream running.
         return serviceId == other.serviceId
                 && url.equals(other.url);
+    }
+
+    @NonNull
+    public synchronized UUID getOccurrenceId() {
+        if (occurrenceId == null) {
+            // An item read from a legacy serialized queue has no occurrence field.
+            occurrenceId = UUID.randomUUID();
+        }
+        return occurrenceId;
     }
 
     @NonNull

@@ -18,6 +18,7 @@ import static org.schabi.newpipe.player.helper.PlayerHelper.retrieveSeekDuration
 import static org.schabi.newpipe.util.SponsorBlockSeekBar.markSegments;
 
 import android.annotation.SuppressLint;
+import android.content.Context;
 import android.content.Intent;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
@@ -124,7 +125,6 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     private boolean destroyed;
     @Nullable
     private SurfaceHolderCallback surfaceHolderCallback;
-    boolean surfaceIsSetup = false;
 
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -137,6 +137,8 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     private static final int POPUP_MENU_ID_CAPTION = 89;
 
     protected boolean isSomePopupMenuVisible = false;
+    private boolean pipChromeHidden;
+    private int controlsBeforePip = View.INVISIBLE;
     private PopupMenu qualityPopupMenu;
     private PopupMenu audioTrackPopupMenu;
     protected PopupMenu playbackSpeedPopupMenu;
@@ -215,7 +217,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         binding.playbackSeekBar.setOnSeekBarChangeListener(this);
         binding.captionTextView.setOnClickListener(makeOnClickListener(this::onCaptionClicked));
         binding.resizeTextView.setOnClickListener(makeOnClickListener(this::onResizeClicked));
-        binding.playbackLiveSync.setOnClickListener(makeOnClickListener(player::seekToDefault));
+        binding.playbackLiveSync.setOnClickListener(makeOnClickListener(playback::seekToDefault));
 
         playerGestureListener = buildGestureListener();
         gestureDetector = new GestureDetector(context, playerGestureListener);
@@ -229,9 +231,9 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         binding.repeatButton.setOnClickListener(v -> onRepeatClicked());
         binding.shuffleButton.setOnClickListener(v -> onShuffleClicked());
 
-        binding.playPauseButton.setOnClickListener(makeOnClickListener(player::playPause));
-        binding.playPreviousButton.setOnClickListener(makeOnClickListener(player::playPrevious));
-        binding.playNextButton.setOnClickListener(makeOnClickListener(player::playNext));
+        binding.playPauseButton.setOnClickListener(makeOnClickListener(playback::playPause));
+        binding.playPreviousButton.setOnClickListener(makeOnClickListener(playback::playPrevious));
+        binding.playNextButton.setOnClickListener(makeOnClickListener(playback::playNext));
 
         binding.moreOptionsButton.setOnClickListener(
                 makeOnClickListener(this::onMoreOptionsClicked));
@@ -239,7 +241,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
             final PlayQueueItem currentItem = player.getCurrentItem();
             if (currentItem != null) {
                 final View sharedView = binding.getRoot();
-                ShareUtils.shareText(context, currentItem.getTitle(),
+                ShareUtils.shareText(getActivityContext(), currentItem.getTitle(),
                         player.getVideoUrlAtCurrentTime(), currentItem.getThumbnails(), null,
                         () -> binding != null && sharedView.isAttachedToWindow()
                                 && player.getCurrentItem() == currentItem);
@@ -387,9 +389,9 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                     public void seek(final boolean forward) {
                         playerGestureListener.keepInDoubleTapMode();
                         if (forward) {
-                            player.fastForward();
+                            playback.fastForward();
                         } else {
-                            player.fastRewind();
+                            playback.fastRewind();
                         }
                     }
                 });
@@ -701,9 +703,9 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
             Log.d(TAG, "onStopTrackingTouch() called with: seekBar = [" + seekBar + "]");
         }
 
-        player.seekTo(seekBar.getProgress());
+        playback.seekTo(seekBar.getProgress());
         if (player.getDuration() == seekBar.getProgress()) {
-            player.play();
+            playback.play();
         }
 
         binding.playbackCurrentTime.setText(getTimeString(seekBar.getProgress()));
@@ -736,7 +738,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     }
 
     public void showControlsThenHide() {
-        if (destroyed) {
+        if (destroyed || pipChromeHidden) {
             return;
         }
         if (DEBUG) {
@@ -756,7 +758,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     }
 
     public void showControls(final long duration) {
-        if (destroyed) {
+        if (destroyed || pipChromeHidden) {
             return;
         }
         if (DEBUG) {
@@ -767,6 +769,29 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         controlsVisibilityHandler.removeCallbacksAndMessages(null);
         showHideShadow(true, duration);
         animate(binding.playbackControlRoot, true, duration);
+    }
+
+    protected void setPipChromeHidden(final boolean hidden) {
+        if (pipChromeHidden == hidden) {
+            return;
+        }
+        pipChromeHidden = hidden;
+        if (hidden) {
+            controlsBeforePip = binding.playbackControlRoot.getVisibility();
+            for (final PopupMenu menu : new PopupMenu[]{qualityPopupMenu, audioTrackPopupMenu,
+                    playbackSpeedPopupMenu, captionPopupMenu}) {
+                if (menu != null) {
+                    menu.dismiss();
+                }
+            }
+            controlsVisibilityHandler.removeCallbacksAndMessages(null);
+            binding.playbackControlRoot.animate().setListener(null).cancel();
+            binding.playbackControlRoot.setVisibility(View.INVISIBLE);
+            binding.getRoot().setOnTouchListener(null);
+        } else {
+            binding.playbackControlRoot.setVisibility(controlsBeforePip);
+            binding.getRoot().setOnTouchListener(playerGestureListener);
+        }
     }
 
     public void hideControls(final long duration, final long delay) {
@@ -1002,14 +1027,14 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         if (DEBUG) {
             Log.d(TAG, "onRepeatClicked() called");
         }
-        player.cycleNextRepeatMode();
+        playback.cycleNextRepeatMode();
     }
 
     public void onShuffleClicked() {
         if (DEBUG) {
             Log.d(TAG, "onShuffleClicked() called");
         }
-        player.toggleShuffleModeEnabled();
+        playback.toggleShuffleModeEnabled();
     }
 
     @Override
@@ -1657,16 +1682,20 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         showControls(DEFAULT_CONTROLS_DURATION);
     }
 
+    protected Context getActivityContext() {
+        return context;
+    }
+
     private void onPlayWithKodiClicked() {
         if (player.getCurrentMetadata() != null) {
-            player.pause();
+            playback.pause();
             KoreUtils.playWithKore(context, Uri.parse(player.getVideoUrl()));
         }
     }
 
     private void onOpenInBrowserClicked() {
         player.getCurrentStreamInfo().ifPresent(streamInfo ->
-                ShareUtils.openUrlInBrowser(player.getContext(), streamInfo.getOriginalUrl()));
+                ShareUtils.openUrlInBrowser(getActivityContext(), streamInfo.getOriginalUrl()));
     }
     //endregion
 
@@ -1769,34 +1798,22 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
      * be called many times and even while the UI is in unready states.
      */
     protected void setupVideoSurfaceIfNeeded() {
-        if (!surfaceIsSetup && player.getExoPlayer() != null
+        final ExoPlayer engine = player.getExoPlayer();
+        if (surfaceHolderCallback == null && engine != null
                 && binding.getRoot().getParent() != null) {
-            // make sure there is nothing left over from previous calls
-            clearVideoSurface();
-
-            surfaceHolderCallback = new SurfaceHolderCallback(context, player.getExoPlayer());
+            surfaceHolderCallback = new SurfaceHolderCallback(context, engine);
             binding.surfaceView.getHolder().addCallback(surfaceHolderCallback);
-
-            // ensure player is using an unreleased surface, which the surfaceView might not be
-            // when starting playback on background or during player switching
-            if (binding.surfaceView.getHolder().getSurface().isValid()) {
-                // initially set the surface manually otherwise
-                // onRenderedFirstFrame() will not be called
-                player.getExoPlayer().setVideoSurfaceHolder(binding.surfaceView.getHolder());
-            }
-
-            surfaceIsSetup = true;
+            // Use the same owner for an already-created surface and later replacements.
+            surfaceHolderCallback.surfaceCreated(binding.surfaceView.getHolder());
         }
     }
 
-    private void clearVideoSurface() {
+    protected void clearVideoSurface() {
         if (surfaceHolderCallback != null) {
             binding.surfaceView.getHolder().removeCallback(surfaceHolderCallback);
             surfaceHolderCallback.release();
             surfaceHolderCallback = null;
         }
-        Optional.ofNullable(player.getExoPlayer()).ifPresent(ExoPlayer::clearVideoSurface);
-        surfaceIsSetup = false;
     }
     //endregion
 

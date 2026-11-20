@@ -98,7 +98,7 @@ import io.reactivex.rxjava3.schedulers.Schedulers;
 import org.schabi.newpipe.settings.SettingsPreferences;
 
 @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
-public final class Player implements PlaybackListener, Listener {
+public final class Player implements PlaybackListener, Listener, PlaybackController {
     public static final boolean DEBUG = MainActivity.DEBUG;
     public static final String TAG = Player.class.getSimpleName();
 
@@ -119,6 +119,7 @@ public final class Player implements PlaybackListener, Listener {
     //////////////////////////////////////////////////////////////////////////*/
 
     public static final String PLAYBACK_QUALITY = "playback_quality";
+    public static final String PREFER_SMALL_VIDEO = "prefer_small_video";
     public static final String PLAY_QUEUE_KEY = "play_queue_key";
     public static final String RESUME_PLAYBACK = "resume_playback";
     public static final String PLAY_WHEN_READY = "play_when_ready";
@@ -173,9 +174,9 @@ public final class Player implements PlaybackListener, Listener {
     private PlaybackAudio playbackAudio;
 
     @NonNull
-    private final DefaultTrackSelector trackSelector;
+    private DefaultTrackSelector trackSelector;
     @NonNull
-    private final LoadController loadController;
+    private LoadController loadController;
     @NonNull
     private final DefaultRenderersFactory renderFactory;
 
@@ -188,11 +189,13 @@ public final class Player implements PlaybackListener, Listener {
     // Player states
     //////////////////////////////////////////////////////////////////////////*/
 
+    @Nullable private DownloadedPlayback download;
     private PlayerType playerType = PlayerType.MAIN;
     private int currentState = STATE_PREFLIGHT;
 
     // audio only mode does not mean that player type is background, but that the player was
     // minimized to background but will resume automatically to the original player type
+    private boolean preferSmallVideo;
     private boolean isAudioOnly = false;
     private boolean isPrepared = false;
     private boolean installingSource;
@@ -285,7 +288,7 @@ public final class Player implements PlaybackListener, Listener {
         return new PlaybackSources.QualityResolver() {
             @Override
             public int getDefaultResolutionIndex(final List<VideoStream> sortedVideos) {
-                return videoPlayerSelected()
+                return videoPlayerSelected() && !preferSmallVideo
                         ? ListHelper.getDefaultResolutionIndex(context, sortedVideos)
                         : ListHelper.getPopupDefaultResolutionIndex(context, sortedVideos);
             }
@@ -315,7 +318,13 @@ public final class Player implements PlaybackListener, Listener {
         // Timestamp requests keep the current player type. Set up UIs before dispatching
         // any queue or timestamp action.
         if (playerIntentType != PlayerIntentType.TimestampChange) {
-            playerType = IntentCompat.getSerializableExtra(intent, PLAYER_TYPE, PlayerType.class);
+            final PlayerType requested = IntentCompat.getSerializableExtra(
+                    intent, PLAYER_TYPE, PlayerType.class);
+            playerType = requested == PlayerType.POPUP ? PlayerType.MAIN : requested;
+            if (playerIntentType == PlayerIntentType.AllOthers || playQueue == null) {
+                preferSmallVideo = requested == PlayerType.POPUP
+                        || intent.getBooleanExtra(PREFER_SMALL_VIDEO, false);
+            }
         }
         UIs.selectMode(this, playerType);
         isAudioOnly = audioPlayerSelected();
@@ -490,6 +499,24 @@ public final class Player implements PlaybackListener, Listener {
         return SerializedCache.getInstance().take(queueCache, PlayQueue.class);
     }
 
+    void startDownload(@NonNull final DownloadedPlayback source) {
+        download = source;
+        final boolean autoPlay = !context.getString(R.string.autoplay_never_key)
+                .equals(prefs.getString(context.getString(R.string.autoplay_key), ""));
+        initPlayer(autoPlay);
+        final PlaybackParameters saved = retrievePlaybackParametersFromPrefs(this);
+        setPlaybackParameters(saved.speed, saved.pitch, prefs.getBoolean(
+                context.getString(R.string.playback_skip_silence_key), getPlaybackSkipSilence()));
+        simpleExoPlayer.setMediaSource(source.createMediaSource(context));
+        simpleExoPlayer.prepare();
+        playbackAudio.onPlaybackEvent(PlaybackAudio.Event.INITIALIZED);
+    }
+
+    @Nullable
+    public DownloadedPlayback getDownload() {
+        return download;
+    }
+
     private void initPlayback(@NonNull final PlayQueue queue,
                               final boolean playOnReady) {
         if (queue != playQueue) {
@@ -518,6 +545,15 @@ public final class Player implements PlaybackListener, Listener {
     private void initPlayer(final boolean playOnReady) {
         if (DEBUG) {
             Log.d(TAG, "initPlayer() called with: playOnReady = [" + playOnReady + "]");
+        }
+
+        if (!exoPlayerIsNull()) {
+            // A release timeout can leave the old engine's playback thread winding down.
+            // Keep its selector and load control with that engine, and carry over the settings.
+            final DefaultTrackSelector.Parameters parameters = trackSelector.getParameters();
+            trackSelector = new DefaultTrackSelector(context, PlayerHelper.getQualitySelector());
+            trackSelector.setParameters(parameters);
+            loadController = new LoadController();
         }
 
         simpleExoPlayer = new ExoPlayer.Builder(context, renderFactory)
@@ -683,8 +719,7 @@ public final class Player implements PlaybackListener, Listener {
         if (DEBUG) {
             Log.d(TAG, "onPlaybackShutdown() called");
         }
-        // destroys the service, which in turn will destroy the player
-        service.destroyPlayerAndStopService();
+        closePlayback();
     }
 
     public void smoothStopForImmediateReusing() {
@@ -726,7 +761,7 @@ public final class Player implements PlaybackListener, Listener {
 
         @Override
         public void close() {
-            service.destroyPlayerAndStopService();
+            closePlayback();
         }
 
         @Override
@@ -870,7 +905,11 @@ public final class Player implements PlaybackListener, Listener {
                 casting.isActive() ? 100 : simpleExoPlayer.getBufferedPercentage());
 
         if (isPrepared) {
-            sponsorBlock.skip(this, currentProgress, isRewind);
+            if (download == null) {
+                sponsorBlock.skip(this, currentProgress, isRewind);
+            } else if (isPlaying()) {
+                download.skipSegment(context, prefs, simpleExoPlayer, currentProgress);
+            }
         }
     }
 
@@ -1100,13 +1139,13 @@ public final class Player implements PlaybackListener, Listener {
         if (DEBUG) {
             Log.d(TAG, "onCompleted() called" + (playQueue == null ? ". playQueue is null" : ""));
         }
-        if (playQueue == null) {
+        if (playQueue == null && download == null) {
             return;
         }
 
         UIs.call(PlayerUi::onCompleted);
 
-        if (playQueue.getIndex() < playQueue.size() - 1) {
+        if (playQueue != null && playQueue.getIndex() < playQueue.size() - 1) {
             playQueue.offsetIndex(+1);
         }
         if (isProgressLoopRunning()) {
@@ -1127,6 +1166,7 @@ public final class Player implements PlaybackListener, Listener {
         return exoPlayerIsNull() ? REPEAT_MODE_OFF : simpleExoPlayer.getRepeatMode();
     }
 
+    @Override
     public void cycleNextRepeatMode() {
         if (!exoPlayerIsNull()) {
             @RepeatMode final int repeatMode;
@@ -1142,6 +1182,13 @@ public final class Player implements PlaybackListener, Listener {
                     repeatMode = REPEAT_MODE_OFF;
                     break;
             }
+            setRepeatMode(repeatMode);
+        }
+    }
+
+    @Override
+    public void setRepeatMode(@RepeatMode final int repeatMode) {
+        if (!exoPlayerIsNull()) {
             simpleExoPlayer.setRepeatMode(repeatMode);
         }
     }
@@ -1175,9 +1222,16 @@ public final class Player implements PlaybackListener, Listener {
         notifyPlaybackUpdateToListeners();
     }
 
+    @Override
     public void toggleShuffleModeEnabled() {
         if (!exoPlayerIsNull()) {
-            simpleExoPlayer.setShuffleModeEnabled(!simpleExoPlayer.getShuffleModeEnabled());
+            setShuffleModeEnabled(!simpleExoPlayer.getShuffleModeEnabled());
+        }
+    }
+    @Override
+    public void setShuffleModeEnabled(final boolean enabled) {
+        if (!exoPlayerIsNull()) {
+            simpleExoPlayer.setShuffleModeEnabled(enabled);
         }
     }
     //endregion
@@ -1356,6 +1410,10 @@ public final class Player implements PlaybackListener, Listener {
     public void onPlayerError(@NonNull final PlaybackException error) {
         Log.e(TAG, "ExoPlayer - onPlayerError() called with:", error);
 
+        if (download != null) {
+            listeners.onPlayerError(error, false);
+            return;
+        }
         saveStreamProgressState();
         final PlayQueueItem item = playQueue == null ? null : playQueue.getItem();
         final boolean youtubeRefusal = PlaybackErrors.isYoutubeMediaRefusal(error);
@@ -1582,6 +1640,7 @@ public final class Player implements PlaybackListener, Listener {
         }
     }
 
+    @Override
     public void seekTo(final long positionMillis) {
         if (casting.isActive()) {
             casting.seek(positionMillis);
@@ -1592,8 +1651,10 @@ public final class Player implements PlaybackListener, Listener {
         }
         if (!exoPlayerIsNull()) {
             // prevent invalid positions when fast-forwarding/-rewinding
-            simpleExoPlayer.seekTo(MathUtils.clamp(positionMillis, 0,
-                    simpleExoPlayer.getDuration()));
+            final long duration = simpleExoPlayer.getDuration();
+            if (download == null || duration != C.TIME_UNSET) {
+                simpleExoPlayer.seekTo(MathUtils.clamp(positionMillis, 0, duration));
+            }
         }
     }
 
@@ -1604,6 +1665,7 @@ public final class Player implements PlaybackListener, Listener {
         seekTo(getCurrentPosition() + offsetMillis);
     }
 
+    @Override
     public void seekToDefault() {
         if (casting.isActive()) {
             casting.seek(0);
@@ -1622,6 +1684,33 @@ public final class Player implements PlaybackListener, Listener {
     //////////////////////////////////////////////////////////////////////////*/
     //region Player actions (play, pause, previous, fast-forward, ...)
 
+    @Override
+    public void stopPlayback() {
+        if (!exoPlayerIsNull()) {
+            if (casting.isActive() || casting.getSession().getConnectionState() != 0) {
+                casting.stop(false);
+            }
+            simpleExoPlayer.stop();
+        }
+    }
+
+    public void continuePlaybackAsAudio() {
+        if (!videoPlayerSelected() || casting.isActive()
+                || playQueue == null || exoPlayerIsNull()) {
+            return;
+        }
+        setRecovery();
+        playerType = PlayerType.AUDIO;
+        UIs.selectMode(this, playerType);
+        useVideoAndSubtitles(false);
+    }
+
+    @Override
+    public void closePlayback() {
+        service.destroyPlayerAndStopService();
+    }
+
+    @Override
     public void play() {
         if (casting.isActive()) {
             casting.play();
@@ -1630,14 +1719,14 @@ public final class Player implements PlaybackListener, Listener {
         if (DEBUG) {
             Log.d(TAG, "play() called");
         }
-        if (playbackAudio == null || playQueue == null || exoPlayerIsNull()) {
+        if (playbackAudio == null || (playQueue == null && download == null) || exoPlayerIsNull()) {
             return;
         }
 
         playbackAudio.onPlaybackEvent(PlaybackAudio.Event.PLAY_REQUESTED);
 
         if (currentState == STATE_COMPLETED) {
-            if (playQueue.getIndex() == 0) {
+            if (playQueue == null || playQueue.getIndex() == 0) {
                 seekToDefault();
             } else {
                 playQueue.setIndex(0);
@@ -1648,6 +1737,7 @@ public final class Player implements PlaybackListener, Listener {
         saveStreamProgressState();
     }
 
+    @Override
     public void pause() {
         if (casting.isActive()) {
             casting.pause();
@@ -1665,6 +1755,7 @@ public final class Player implements PlaybackListener, Listener {
         saveStreamProgressState();
     }
 
+    @Override
     public void playPause() {
         if (DEBUG) {
             Log.d(TAG, "onPlayPause() called");
@@ -1679,6 +1770,7 @@ public final class Player implements PlaybackListener, Listener {
         }
     }
 
+    @Override
     public void playPrevious() {
         if (DEBUG) {
             Log.d(TAG, "onPlayPrevious() called");
@@ -1701,6 +1793,7 @@ public final class Player implements PlaybackListener, Listener {
         triggerProgressUpdate();
     }
 
+    @Override
     public void playNext() {
         if (DEBUG) {
             Log.d(TAG, "onPlayNext() called");
@@ -1714,6 +1807,7 @@ public final class Player implements PlaybackListener, Listener {
         triggerProgressUpdate();
     }
 
+    @Override
     public void fastForward() {
         if (DEBUG) {
             Log.d(TAG, "fastForward() called");
@@ -1722,6 +1816,7 @@ public final class Player implements PlaybackListener, Listener {
         triggerProgressUpdate();
     }
 
+    @Override
     public void fastRewind() {
         if (DEBUG) {
             Log.d(TAG, "fastRewind() called");
@@ -1758,11 +1853,15 @@ public final class Player implements PlaybackListener, Listener {
     }
 
     public void saveStreamProgressState() {
-        playbackHistory.record(PlaybackHistory.Event.PROGRESS, historySnapshot());
+        if (download == null) {
+            playbackHistory.record(PlaybackHistory.Event.PROGRESS, historySnapshot());
+        }
     }
 
     public void saveStreamProgressStateCompleted() {
-        playbackHistory.record(PlaybackHistory.Event.COMPLETED, historySnapshot());
+        if (download == null) {
+            playbackHistory.record(PlaybackHistory.Event.COMPLETED, historySnapshot());
+        }
     }
     //endregion
 
@@ -1812,6 +1911,9 @@ public final class Player implements PlaybackListener, Listener {
 
     @NonNull
     public String getVideoTitle() {
+        if (download != null) {
+            return download.title(context);
+        }
         return currentMetadata == null
                 ? context.getString(R.string.unknown_content)
                 : currentMetadata.getTitle();
@@ -1851,6 +1953,7 @@ public final class Player implements PlaybackListener, Listener {
         }
     }
 
+    @Override
     public void selectQueueItem(final PlayQueueItem item) {
         if (playQueue == null || exoPlayerIsNull()) {
             return;

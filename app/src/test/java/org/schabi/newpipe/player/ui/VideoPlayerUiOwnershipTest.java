@@ -164,7 +164,8 @@ public class VideoPlayerUiOwnershipTest {
         assertEquals(1, changes[0]);
         assertEquals(0, changes[1]);
         assertSame(host, binding.getRoot().getParent());
-        verify(engine).setVideoSurfaceHolder(binding.surfaceView.getHolder());
+        verify(engine).setVideoSurface(binding.surfaceView.getHolder().getSurface());
+        verify(engine, never()).setVideoSurfaceHolder(any());
     }
 
     @Test
@@ -174,7 +175,7 @@ public class VideoPlayerUiOwnershipTest {
         final ExoPlayer engine = mock(ExoPlayer.class);
         when(player.getExoPlayer()).thenReturn(engine);
         ui.initPlayer();
-        verify(engine).setVideoSurfaceHolder(binding.surfaceView.getHolder());
+        verify(engine).setVideoSurface(binding.surfaceView.getHolder().getSurface());
     }
 
     @Test
@@ -186,7 +187,7 @@ public class VideoPlayerUiOwnershipTest {
         assertFalse(binding.surfaceView.getHolder().getSurface().isValid());
         ui.attachTo(host);
         assertSame(host, binding.getRoot().getParent());
-        verify(engine, never()).setVideoSurfaceHolder(any());
+        verify(engine, never()).setVideoSurface(any());
     }
 
     @Test
@@ -200,8 +201,8 @@ public class VideoPlayerUiOwnershipTest {
         when(player.getExoPlayer()).thenReturn(replacement);
         ui.attachTo(host);
         assertSame(host, binding.getRoot().getParent());
-        verify(engine).setVideoSurfaceHolder(binding.surfaceView.getHolder());
-        verify(replacement).setVideoSurfaceHolder(binding.surfaceView.getHolder());
+        verify(engine).setVideoSurface(binding.surfaceView.getHolder().getSurface());
+        verify(replacement).setVideoSurface(binding.surfaceView.getHolder().getSurface());
     }
 
     @Test

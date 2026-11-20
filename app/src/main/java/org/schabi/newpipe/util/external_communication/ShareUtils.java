@@ -22,6 +22,7 @@ import androidx.lifecycle.LifecycleOwner;
 
 import org.schabi.newpipe.BuildConfig;
 import org.schabi.newpipe.R;
+import org.schabi.newpipe.MainActivity;
 import org.schabi.newpipe.RouterActivity;
 import org.schabi.newpipe.extractor.Image;
 import org.schabi.newpipe.util.image.ImageStrategy;
@@ -42,6 +43,13 @@ public final class ShareUtils {
             }), runnable -> new Handler(Looper.getMainLooper()).post(runnable));
 
     private ShareUtils() {
+    }
+
+    private static void launchExternal(final Context context, final Intent intent) {
+        MainActivity.launchPlaybackExcursion(context, () -> {
+            context.startActivity(intent);
+            return true;
+        });
     }
 
 
@@ -72,7 +80,7 @@ public final class ShareUtils {
         // See https://stackoverflow.com/a/58801285 and `setSelector` documentation
         intent.setSelector(browserIntent);
         try {
-            context.startActivity(intent);
+            launchExternal(context, intent);
         } catch (final ActivityNotFoundException e) {
             // No browser is available. This should, in the end, yield a nice AOSP error message
             // indicating that no app is available to handle this action.
@@ -109,7 +117,7 @@ public final class ShareUtils {
     public static boolean tryOpenIntentInApp(@NonNull final Context context,
                                              @NonNull final Intent intent) {
         try {
-            context.startActivity(intent);
+            launchExternal(context, intent);
         } catch (final ActivityNotFoundException e) {
             return false;
         }
@@ -191,7 +199,7 @@ public final class ShareUtils {
         }
 
         try {
-            context.startActivity(chooserIntent);
+            launchExternal(context, chooserIntent);
         } catch (final ActivityNotFoundException e) {
             Toast.makeText(context, R.string.no_app_to_open_intent, Toast.LENGTH_LONG).show();
         }

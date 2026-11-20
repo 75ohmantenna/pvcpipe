@@ -14,6 +14,7 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.FragmentManager;
 
+import org.schabi.newpipe.MainActivity;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.databinding.DialogFcastAddressBinding;
 import org.schabi.newpipe.databinding.DialogFcastBinding;
@@ -33,6 +34,9 @@ public final class FCastDialog extends DialogFragment implements FCastDiscovery.
     private final Runnable changed = this::render;
     private final ActivityResultLauncher<String> permission = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(), granted -> {
+                if (getActivity() instanceof MainActivity main) {
+                    main.finishPlaybackPermission(MainActivity.PIP_PERMISSION_FCAST);
+                }
                 if (this.binding == null || !isResumed()) {
                     return;
                 }
@@ -116,7 +120,12 @@ public final class FCastDialog extends DialogFragment implements FCastDiscovery.
 
     private void requestNetwork() {
         permissionRequested = true;
-        permission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK);
+        final Runnable launch = () -> permission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK);
+        if (getActivity() instanceof MainActivity main) {
+            main.requestPlaybackPermission(MainActivity.PIP_PERMISSION_FCAST, launch);
+        } else {
+            launch.run();
+        }
     }
 
     private void startDiscovery() {
@@ -155,6 +164,14 @@ public final class FCastDialog extends DialogFragment implements FCastDiscovery.
         casting = null;
         player = null;
         super.onDestroyView();
+    }
+
+    @Override
+    public void onDestroy() {
+        if (getActivity() instanceof MainActivity main && !main.isChangingConfigurations()) {
+            main.finishPlaybackPermission(MainActivity.PIP_PERMISSION_FCAST);
+        }
+        super.onDestroy();
     }
 
     @Override

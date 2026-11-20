@@ -17,6 +17,7 @@ import static org.schabi.newpipe.player.notification.NotificationConstants.ACTIO
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.res.Resources;
 import android.database.ContentObserver;
@@ -47,6 +48,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.media3.ui.SubtitleView;
 import androidx.media3.common.VideoSize;
 
+import org.schabi.newpipe.MainActivity;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.databinding.PlayerBinding;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
@@ -73,7 +75,6 @@ import org.schabi.newpipe.player.playqueue.PlayQueueItemBuilder;
 import org.schabi.newpipe.player.playqueue.PlayQueueItemHolder;
 import org.schabi.newpipe.player.playqueue.PlayQueueItemTouchCallback;
 import org.schabi.newpipe.util.DeviceUtils;
-import org.schabi.newpipe.util.NavigationHelper;
 import org.schabi.newpipe.util.external_communication.KoreUtils;
 import org.schabi.newpipe.util.external_communication.ShareUtils;
 
@@ -144,9 +145,9 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
 
         // Note: This is for automatically playing (when "Resume playback" is off), see #6179
         if (player.getPlayWhenReady()) {
-            player.play();
+            playback.play();
         } else {
-            player.pause();
+            playback.pause();
         }
     }
 
@@ -173,6 +174,9 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
                 toggleFullscreen();
             }
         }));
+        binding.pictureInPicture.setOnClickListener(v -> getParentActivity()
+                .filter(MainActivity.class::isInstance).map(MainActivity.class::cast)
+                .ifPresent(MainActivity::requestPlaybackPictureInPicture));
         binding.queueButton.setOnClickListener(v -> openItemsList(true));
         binding.segmentsButton.setOnClickListener(v -> openItemsList(false));
         binding.castButton.setOnClickListener(v ->
@@ -211,6 +215,8 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.playbackControlRoot, null);
 
+        binding.pictureInPicture.setOnClickListener(null);
+        binding.pictureInPicture.setVisibility(View.GONE);
         binding.queueButton.setOnClickListener(null);
         binding.segmentsButton.setOnClickListener(null);
         binding.addToPlaylistButton.setOnClickListener(null);
@@ -261,6 +267,15 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
             host.addView(binding.getRoot());
         }
         setupVideoSurfaceIfNeeded();
+        updatePictureInPicture();
+    }
+
+    public void setCompactVideoPresentation(final boolean enabled) {
+        binding.surfaceView.setFitHost(enabled);
+        if (enabled) {
+            closeItemsList();
+        }
+        setPipChromeHidden(enabled);
     }
 
     @Override
@@ -268,6 +283,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
         // view was added to fragment
         final ViewParent parent = binding.getRoot().getParent();
         if (parent instanceof ViewGroup) {
+            clearVideoSurface();
             ((ViewGroup) parent).removeView(binding.getRoot());
         }
     }
@@ -378,6 +394,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
             // Restore video source when user returns to the fragment
             fragmentIsVisible = true;
             player.useVideoAndSubtitles(true);
+            updatePictureInPicture();
 
             // When a user returns from background, the system UI will always be shown even if
             // controls are invisible: hide it in that case
@@ -414,23 +431,20 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
      * next lines of code will enable audio-only playback only if needed
      */
     private void onFragmentStopped() {
+        if (getParentActivity().map(Activity::isInPictureInPictureMode).orElse(false)) {
+            return;
+        }
         if (player.getCasting().isActive()) {
             return; // Casting continues independently of local minimize/background preferences.
         }
         if (player.isPlaying() || player.isLoading()) {
             switch (getMinimizeOnExitAction(context)) {
                 case MINIMIZE_ON_EXIT_MODE_BACKGROUND:
+                case MINIMIZE_ON_EXIT_MODE_POPUP:
                     player.useVideoAndSubtitles(false);
                     break;
-                case MINIMIZE_ON_EXIT_MODE_POPUP:
-                    getParentActivity().ifPresent(activity -> {
-                        player.setRecovery();
-                        NavigationHelper.playOnPopupPlayer(
-                                activity, player.getPlayQueue(), true, true);
-                    });
-                    break;
                 case MINIMIZE_ON_EXIT_MODE_NONE: default:
-                    player.pause();
+                    playback.closePlayback();
                     break;
             }
         }
@@ -458,14 +472,38 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
     }
 
     @Override
+    public void onRenderedFirstFrame() {
+        super.onRenderedFirstFrame();
+        updatePictureInPicture();
+    }
+
+    @Override
     public void onPlaying() {
         super.onPlaying();
+        updatePictureInPicture();
         checkLandscape();
+    }
+
+    @Override
+    public void onPaused() {
+        super.onPaused();
+        updatePictureInPicture();
+    }
+
+    @Override
+    protected Context getActivityContext() {
+        return getParentContext().orElse(context);
+    }
+
+    private void updatePictureInPicture() {
+        getParentActivity().filter(MainActivity.class::isInstance).map(MainActivity.class::cast)
+                .ifPresent(MainActivity::updatePictureInPicture);
     }
 
     @Override
     public void onCompleted() {
         super.onCompleted();
+        updatePictureInPicture();
         if (isFullscreen) {
             toggleFullscreen();
         }
@@ -482,6 +520,9 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
     protected void showOrHideButtons() {
         super.showOrHideButtons();
         @Nullable final PlayQueue playQueue = player.getPlayQueue();
+        final boolean playingLocalVideo = playQueue != null && player.isPlaying()
+                && player.isCurrentSourceSynchronized() && !player.getCasting().isActive();
+        binding.pictureInPicture.setVisibility(playingLocalVideo ? View.VISIBLE : View.GONE);
         if (playQueue == null) {
             return;
         }
@@ -590,6 +631,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
     public void onLayoutChange(final View view, final int l, final int t, final int r, final int b,
                                final int ol, final int ot, final int or, final int ob) {
         if (l != ol || t != ot || r != or || b != ob) {
+            updatePictureInPicture();
             // Use a smaller value to be consistent across screen orientations, and to make usage
             // easier. Multiply by 3/4 to ensure the user does not need to move the finger up to the
             // screen border, in order to reach the maximum volume/brightness.
@@ -631,6 +673,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
     @Override
     public void onMetadataChanged(@NonNull final StreamInfo info) {
         super.onMetadataChanged(info);
+        updatePictureInPicture();
         showHideKodiButton();
         if (areSegmentsVisible) {
             if (segmentAdapter.setItems(info)) {
@@ -647,6 +690,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
     @Override
     public void onPlayQueueEdited() {
         super.onPlayQueueEdited();
+        updatePictureInPicture();
         showOrHideButtons();
     }
 
@@ -761,7 +805,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
             @Override
             public void onItemClick(@NonNull final StreamSegmentItem item, final int seconds) {
                 segmentAdapter.selectSegment(item);
-                player.seekTo(seconds * 1000L);
+                playback.seekTo(seconds * 1000L);
                 player.triggerProgressUpdate();
             }
 
@@ -826,7 +870,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
         return new PlayQueueItemBuilder.OnSelectedListener() {
             @Override
             public void selected(final PlayQueueItem item, final View view) {
-                player.selectQueueItem(item);
+                playback.selectQueueItem(item);
             }
 
             @Override
@@ -883,7 +927,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
     }
 
     @Override
-    protected boolean isAnyListViewOpen() {
+    public boolean isAnyListViewOpen() {
         return isQueueVisible || areSegmentsVisible;
     }
 
@@ -921,7 +965,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
     @Override
     public boolean onKeyDown(final int keyCode) {
         if (keyCode == KeyEvent.KEYCODE_SPACE && isFullscreen) {
-            player.playPause();
+            playback.playPause();
             if (player.isPlaying()) {
                 hideControls(0, 0);
             }
@@ -949,6 +993,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
     @Override
     public void onVideoSizeChanged(@NonNull final VideoSize videoSize) {
         super.onVideoSizeChanged(videoSize);
+        updatePictureInPicture();
         isVerticalVideo = videoSize.width < videoSize.height;
 
         if (globalScreenOrientationLocked(context)
@@ -1021,9 +1066,17 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
     }
 
     public Optional<AppCompatActivity> getParentActivity() {
-        return getParentContext()
-                .filter(AppCompatActivity.class::isInstance)
-                .map(AppCompatActivity.class::cast);
+        Context parent = getParentContext().orElse(null);
+        while (parent instanceof ContextWrapper wrapper) {
+            if (parent instanceof AppCompatActivity activity) {
+                return Optional.of(activity);
+            }
+            if (wrapper.getBaseContext() == parent) {
+                break;
+            }
+            parent = wrapper.getBaseContext();
+        }
+        return Optional.empty();
     }
 
     public boolean isLandscape() {

@@ -11,7 +11,7 @@
     <string name="no">No</string>
     <string name="open_in_browser">Open in browser</string>
     <string name="mark_as_watched">Mark as watched</string>
-    <string name="open_in_popup_mode">Open in popup mode</string>
+    <string name="open_in_popup_mode">Open in mini player</string>
     <string name="open_with">Open with</string>
     <string name="share">Share</string>
     <string name="download">Download</string>
@@ -38,7 +38,7 @@
     <string name="tab_bookmarks_short">Playlists</string>
     <string name="tab_choose">Choose tab</string>
     <string name="controls_background_title">Background</string>
-    <string name="controls_popup_title">Popup</string>
+    <string name="controls_popup_title">Mini player</string>
     <string name="controls_add_to_playlist_title">Add to</string>
     <string name="download_path_title">Video download folder</string>
     <string name="download_path_summary">Downloaded video files are stored here</string>
@@ -47,7 +47,7 @@
     <string name="download_path_audio_summary">Downloaded audio files are stored here</string>
     <string name="download_path_audio_dialog_title">Choose download folder for audio files</string>
     <string name="default_resolution_title">Default resolution</string>
-    <string name="default_popup_resolution_title">Default popup resolution</string>
+    <string name="default_popup_resolution_title">Default mini player resolution</string>
     <string name="show_higher_resolutions_title">Show higher resolutions</string>
     <string name="show_higher_resolutions_summary">Only some devices can play 2K/4K videos</string>
     <string name="play_with_kodi_title">Play with Kodi</string>
@@ -192,7 +192,7 @@
     <string name="error_report_channel_description">Notifications to report errors</string>
     <string name="unknown_content">[Unknown]</string>
     <string name="switch_to_background">Switch to background</string>
-    <string name="switch_to_popup">Switch to popup</string>
+    <string name="switch_to_popup">Switch to mini player</string>
     <string name="switch_to_main">Switch to main player</string>
     <string name="import_data_title">Import database</string>
     <string name="export_data_title">Export database</string>
@@ -429,7 +429,7 @@
     <string name="preferred_open_action_settings_summary">Default action when opening content — %s</string>
     <string name="video_player">Video player</string>
     <string name="background_player">Background player</string>
-    <string name="popup_player">Popup player</string>
+    <string name="popup_player">Open in mini player</string>
     <string name="always_ask_open_action">Always ask</string>
     <!-- Local Playlist -->
     <string name="create_playlist">New playlist</string>
@@ -557,11 +557,11 @@
     <string name="streams_notifications_network_title">Required network connection</string>
     <string name="any_network">Any network</string>
     <!-- Minimize to exit action -->
-    <string name="minimize_on_exit_title">Minimize on app switch</string>
-    <string name="minimize_on_exit_summary">Action when switching to other app from main video player — %s</string>
-    <string name="minimize_on_exit_none_description">None</string>
-    <string name="minimize_on_exit_background_description">Minimize to background player</string>
-    <string name="minimize_on_exit_popup_description">Minimize to popup player</string>
+    <string name="minimize_on_exit_title">When leaving the app</string>
+    <string name="minimize_on_exit_summary">Video playback when leaving the app. Uses audio if picture-in-picture is unavailable. Current setting is %s.</string>
+    <string name="minimize_on_exit_none_description">Stop</string>
+    <string name="minimize_on_exit_background_description">Continue as audio</string>
+    <string name="minimize_on_exit_popup_description">Picture-in-picture</string>
     <!-- Autoplay behavior -->
     <string name="autoplay_summary">Start playback automatically — %s</string>
     <string name="wifi_only">Only on Wi-Fi</string>
@@ -1077,10 +1077,12 @@
     <string name="channel_tab_podcasts">Podcasts</string>
     <string name="pvc_rumble_cf_exception_info">Rumble Cloudflare error. If not already enabled, turn on Settings → PVCPipe settings → Handle Rumble Cloudflare challenge</string>
     <string name="pvc_settings_handle_cf_challenge_category_title">Cloudflare challenge</string>
-    <string name="pvc_settings_handle_cf_challenge_description">Rumble sometimes requires a Cloudflare challenge in a WebView. Cookies are used.</string>
+    <string name="pvc_settings_handle_cf_challenge_description">Show when Rumble requires verification before retrying a request.</string>
     <string name="pvc_settings_handle_cf_challenge_title">Handle Rumble Cloudflare challenge</string>
-    <string name="pvc_settings_handle_cf_challenge_interactive_description">The window closes after a successful network request.</string>
-    <string name="pvc_settings_handle_cf_challenge_interactive_title">Show interactive floating WebView window</string>
+    <string name="pvc_settings_handle_cf_challenge_interactive_description">Offer to open Rumble verification from the error panel.</string>
+    <string name="pvc_settings_handle_cf_challenge_interactive_title">Offer in-app verification</string>
+    <string name="rumble_challenge_open">Open Rumble verification</string>
+    <string name="rumble_challenge_retry_required">Rumble requires verification before you can retry. If in-app verification is enabled, open it and follow Rumble’s instructions.</string>
     <string name="pvc_settings_category_debug_handling_title">Debug tools</string>
     <string name="pvc_settings_debug_logcat_viewer_title">Logcat viewer</string>
     <string name="pvc_settings_debug_logcat_viewer_summary">View, filter, and share PVCPipe\'s logcat output.</string>

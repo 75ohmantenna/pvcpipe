@@ -242,16 +242,19 @@ resolution. Read [the soundcloud implementation](../pvcpipe-extractor/extractor/
 - A channel has Videos and Livestreams tabs, still fetched through their existing
   HTML paths. Their API filtering equivalence is unproved; challenged tabs
   remain an explicit reliability limit. There is no Shorts tab.
-- "Handle Rumble Cloudflare challenge" in the PVCPipe settings adds an
-  interceptor for 403 answers from Rumble hosts
-  (`PvcCfChallenge403Interceptor`). Only GET responses identified as Cloudflare
-  challenges open the WebView. Both the original request and the response
-  after redirects must be GETs on Rumble hosts. Detection uses the
-  `cf-mitigated: challenge` header or the first 8 KiB of the response body
-  containing both `challenge-platform` and `Just a moment`. Ordinary refusals
-  and POST requests keep their original response. A WebView result replaces
-  it only when marked successful, nonblank and free of those challenge
-  markers. This needs a working WebView on the device.
+- "Handle Rumble Cloudflare challenge" adds `PvcCfChallenge403Interceptor`.
+  It reports a retry-needed error for a recognized 403 challenge when the
+  original and redirected requests are GETs on Rumble hosts. Detection uses
+  the `cf-mitigated: challenge` header or both `challenge-platform` and
+  `Just a moment` in the first 8 KiB. Ordinary refusals and POST requests
+  keep their original response.
+- With interactive verification enabled, the detail error panel and the
+  share router's challenged **Download** dialog can open an in-app WebView
+  from an explicit tap. Top-level pages stay on HTTPS Rumble hosts on the
+  standard port. The verification widget can load HTTPS subresources from
+  `challenges.cloudflare.com`. **Retry** reissues the request, including the
+  original **Download** choice in the share router. Live verification followed
+  by successful extraction still needs a device check.
 
 Creator continuations carry the preceding page's visible creator identities.
 A fully readable page with the same identity set stops pagination. Partial

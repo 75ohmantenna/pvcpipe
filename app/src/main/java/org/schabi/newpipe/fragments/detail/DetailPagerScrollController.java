@@ -155,6 +155,12 @@ final class DetailPagerScrollController {
         }
     }
 
+    boolean hasBackHistory() {
+        final Context context = fragment.getContext();
+        return context != null && PvcPreferences.commentRepliesInSameWindow(context)
+                && PvcHostFragment.hasBackHistory(fragment.getChildFragmentManager());
+    }
+
 
     /**
      * Starts following the "scroll only below player" setting for as long as the fragment's view

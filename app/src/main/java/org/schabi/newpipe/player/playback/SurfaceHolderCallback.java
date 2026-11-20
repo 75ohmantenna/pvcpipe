@@ -1,6 +1,7 @@
 package org.schabi.newpipe.player.playback;
 
 import android.content.Context;
+import android.view.Surface;
 import android.view.SurfaceHolder;
 
 import androidx.media3.common.Player;
@@ -34,7 +35,10 @@ public final class SurfaceHolderCallback implements SurfaceHolder.Callback {
 
     @Override
     public void surfaceCreated(final SurfaceHolder holder) {
-        player.setVideoSurface(holder.getSurface());
+        final Surface surface = holder.getSurface();
+        if (surface != null && surface.isValid()) {
+            player.setVideoSurface(surface);
+        }
     }
 
     @Override
@@ -53,6 +57,7 @@ public final class SurfaceHolderCallback implements SurfaceHolder.Callback {
     }
 
     public void release() {
+        player.clearVideoSurface();
         if (placeholderSurface != null) {
             placeholderSurface.release();
             placeholderSurface = null;

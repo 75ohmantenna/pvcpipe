@@ -47,6 +47,10 @@ final class DetailContentCoordinator {
             this::onPreferenceChanged;
 
     private void onPreferenceChanged(final SharedPreferences sharedPreferences, final String key) {
+        // A preference callback posted before unregistering can outlive the fragment.
+        if (!fragment.isAdded()) {
+            return;
+        }
         if (fragment.getString(R.string.show_comments_key).equals(key)) {
             showComments = sharedPreferences.getBoolean(key, true);
             tabSettingsChanged = true;

@@ -42,6 +42,8 @@ translation pass in November 2026.
 
 ## Historical records
 
+- The [Phase 5 player and diagnostics rehearsal](verification/2026-11-19-phase-5.md)
+  records the local preview's playback, reporting and outstanding release checks.
 - The [0.3.2 browsing follow-up](verification/2026-11-19-phase-4.md) records
   API 34 and 37 results, the fold fix, feed measurements and the exit gate.
 - The [0.3.2 browsing verification](verification/2026-11-18-phase-4.md) records

@@ -61,7 +61,7 @@ object PlayButtonHelper {
         when (playerType) {
             PlayerType.MAIN -> NavigationHelper.playOnMainPlayer(context, queue)
             PlayerType.AUDIO -> NavigationHelper.playOnBackgroundPlayer(context, queue, false)
-            PlayerType.POPUP -> NavigationHelper.playOnPopupPlayer(context, queue, false)
+            PlayerType.POPUP -> NavigationHelper.playInMiniPlayer(context, queue, false)
         }
         showHoldToAppendToastIfNeeded(context)
     }

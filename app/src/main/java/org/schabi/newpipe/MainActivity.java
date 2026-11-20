@@ -20,8 +20,10 @@
 
 package org.schabi.newpipe;
 
+import android.app.PictureInPictureUiState;
 import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
@@ -38,7 +40,9 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
+import android.widget.Toast;
 
+import androidx.activity.BackEventCompat;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -78,8 +82,12 @@ import org.schabi.newpipe.navigation.BrowseShell;
 import org.schabi.newpipe.navigation.BrowseShortcuts;
 import org.schabi.newpipe.player.Player;
 import org.schabi.newpipe.player.event.OnKeyDownListener;
+import org.schabi.newpipe.player.helper.PlayerHelper;
 import org.schabi.newpipe.player.helper.PlayerHolder;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
+import org.schabi.newpipe.player.presentation.PlaybackExcursions;
+import org.schabi.newpipe.player.presentation.PlayerPictureInPicture;
+import org.schabi.newpipe.player.ui.MainPlayerUi;
 import org.schabi.newpipe.settings.SettingsPreferences;
 import org.schabi.newpipe.settings.migration.MigrationManager;
 import org.schabi.newpipe.util.Constants;
@@ -95,6 +103,7 @@ import org.schabi.newpipe.views.FocusOverlayView;
 import org.schabi.newpipe.views.StatusBarBackground;
 
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 
 import kotlinx.coroutines.flow.MutableStateFlow;
 import kotlinx.coroutines.flow.StateFlow;
@@ -118,18 +127,63 @@ public class MainActivity extends AppCompatActivity {
     private Intent pendingBrowseIntent;
     private BrowseNavigationHost browseNavigation;
     private boolean browseResumed;
+    private boolean pendingPipExpansion;
+    private PlayerPictureInPicture pictureInPicture;
+    private final PlaybackExcursions playbackExcursions = new PlaybackExcursions();
+    public static final int PIP_PERMISSION_FCAST = -1;
+    public static final int PIP_PERMISSION_NETWORK = -2;
+    private static final String PLAYBACK_EXCURSIONS = "playback_excursions";
 
     private static final String PENDING_BROWSE_INTENT = "pending_browse_intent";
     public static final String KEY_IS_IN_BACKGROUND = "is_in_background";
 
     private SharedPreferences sharedPreferences;
     private SharedPreferences.Editor sharedPrefEditor;
+    @Nullable
+    private VideoDetailFragment backPreview;
     private final OnBackPressedCallback backCallback = new OnBackPressedCallback(true) {
         @Override
+        public void handleOnBackStarted(@NonNull final BackEventCompat event) {
+            cancelBackPreview();
+            if (ownsPipVideoSlot()) {
+                return;
+            }
+            final Fragment fragment = getSupportFragmentManager()
+                    .findFragmentById(R.id.fragment_player_holder);
+            if (fragment instanceof VideoDetailFragment detail
+                    && detail.startBackPreview(mainBinding.fragmentPlayerHolder)) {
+                backPreview = detail;
+            }
+        }
+
+        @Override
+        public void handleOnBackProgressed(@NonNull final BackEventCompat event) {
+            if (backPreview != null) {
+                backPreview.updateBackPreview(event.getProgress());
+            }
+        }
+
+        @Override
+        public void handleOnBackCancelled() {
+            cancelBackPreview();
+        }
+
+        @Override
         public void handleOnBackPressed() {
-            handleBackPressed();
+            final VideoDetailFragment detail = backPreview;
+            backPreview = null;
+            if (detail == null || !detail.commitBackPreview()) {
+                handleBackPressed();
+            }
         }
     };
+
+    private void cancelBackPreview() {
+        if (backPreview != null) {
+            backPreview.cancelBackPreview();
+            backPreview = null;
+        }
+    }
     /*//////////////////////////////////////////////////////////////////////////
     // Activity's LifeCycle
     //////////////////////////////////////////////////////////////////////////*/
@@ -165,6 +219,13 @@ public class MainActivity extends AppCompatActivity {
         mainBinding = ActivityMainBinding.inflate(getLayoutInflater());
         toolbarLayoutBinding = mainBinding.toolbarLayout;
         setContentView(mainBinding.getRoot());
+        pictureInPicture = new PlayerPictureInPicture(this);
+        if (savedInstanceState != null) {
+            final Bundle excursions = savedInstanceState.getBundle(PLAYBACK_EXCURSIONS);
+            if (excursions != null) {
+                playbackExcursions.restore(excursions);
+            }
+        }
         StatusBarBackground.install(this);
         if (savedInstanceState != null) {
             pendingBrowseIntent = savedInstanceState.getParcelable(
@@ -185,6 +246,10 @@ public class MainActivity extends AppCompatActivity {
             FocusOverlayView.setupFocusObserver(this);
         }
         openMiniPlayerUponPlayerStarted();
+        if (isInPictureInPictureMode()) {
+            pendingPipExpansion = true;
+            pictureInPicture.onModeChanged(true);
+        }
 
         if (PermissionHelper.checkPostNotificationsPermission(this,
                 PermissionHelper.POST_NOTIFICATIONS_REQUEST_CODE)) {
@@ -198,6 +263,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onStart() {
         super.onStart();
+        pictureInPicture.onHostStarted();
         sharedPrefEditor.putBoolean(KEY_IS_IN_BACKGROUND, false).apply();
         Log.d(TAG, "App moved to foreground");
     }
@@ -205,6 +271,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onStop() {
         super.onStop();
+        pictureInPicture.onHostStopped();
         sharedPrefEditor.putBoolean(KEY_IS_IN_BACKGROUND, true).apply();
         Log.d(TAG, "App moved to background");
     }
@@ -356,6 +423,9 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (pictureInPicture != null) {
+            pictureInPicture.close();
+        }
         super.onDestroy();
         if (!isChangingConfigurations()) {
             StateSaver.clearStateFiles();
@@ -405,18 +475,182 @@ public class MainActivity extends AppCompatActivity {
     protected void onPostResume() {
         super.onPostResume();
         browseResumed = true;
+        pictureInPicture.onHostResumed();
+        playbackExcursions.onResume();
+        completePictureInPictureReturn();
+        updatePictureInPicture();
         consumePendingBrowseIntent();
     }
 
     @Override
     protected void onPause() {
+        cancelBackPreview();
         browseResumed = false;
+        playbackExcursions.onPause();
         super.onPause();
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull final Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        if (pictureInPicture == null || !pictureInPicture.isManagingWindow()) {
+            ActivityCompat.recreate(this);
+        }
+    }
+
+    @androidx.annotation.RequiresApi(35)
+    @Override
+    public void onPictureInPictureUiStateChanged(@NonNull final PictureInPictureUiState state) {
+        super.onPictureInPictureUiStateChanged(state);
+        if (pictureInPicture != null && state.isTransitioningToPip()) {
+            pictureInPicture.onTransitionStarted();
+        }
+    }
+
+    public void requestPlaybackPermission(final int slot, final Runnable launch) {
+        if (playbackExcursions.hasResult(slot)) {
+            return;
+        }
+        final long token = playbackExcursions.beginResult(slot);
+        updatePictureInPicture();
+        try {
+            launch.run();
+        } catch (final RuntimeException failure) {
+            playbackExcursions.cancelResult(slot, token);
+            updatePictureInPicture();
+            throw failure;
+        }
+    }
+
+    public void finishPlaybackPermission(final int slot) {
+        playbackExcursions.finishResult(slot);
+        updatePictureInPicture();
+    }
+
+    private static boolean documentPicker(final Intent intent) {
+        final String action = intent.getAction();
+        return Intent.ACTION_OPEN_DOCUMENT.equals(action)
+                || Intent.ACTION_OPEN_DOCUMENT_TREE.equals(action)
+                || Intent.ACTION_CREATE_DOCUMENT.equals(action)
+                || Intent.ACTION_GET_CONTENT.equals(action);
+    }
+
+    @Override
+    public void startActivityForResult(final Intent intent, final int requestCode,
+                                       final Bundle options) {
+        if (requestCode < 0 || !documentPicker(intent)) {
+            super.startActivityForResult(intent, requestCode, options);
+            return;
+        }
+        final long token = playbackExcursions.beginResult(requestCode);
+        updatePictureInPicture();
+        try {
+            super.startActivityForResult(intent, requestCode, options);
+        } catch (final RuntimeException failure) {
+            playbackExcursions.cancelResult(requestCode, token);
+            updatePictureInPicture();
+            throw failure;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(final int requestCode, final int resultCode,
+                                    final Intent data) {
+        playbackExcursions.finishResult(requestCode);
+        try {
+            super.onActivityResult(requestCode, resultCode, data);
+        } finally {
+            updatePictureInPicture();
+        }
+    }
+
+    public static boolean launchPlaybackExcursion(final Context context,
+                                                 final BooleanSupplier launch) {
+        Context activityContext = context;
+        while (!(activityContext instanceof MainActivity)
+                && activityContext instanceof ContextWrapper wrapper) {
+            if (wrapper.getBaseContext() == activityContext) {
+                break;
+            }
+            activityContext = wrapper.getBaseContext();
+        }
+        if (activityContext instanceof MainActivity host) {
+            final long token = host.playbackExcursions.beginDeparture();
+            host.updatePictureInPicture();
+            boolean launched = false;
+            try {
+                launched = launch.getAsBoolean();
+                return launched;
+            } finally {
+                if (!launched) {
+                    host.playbackExcursions.cancelDeparture(token);
+                    host.updatePictureInPicture();
+                }
+            }
+        }
+        return launch.getAsBoolean();
+    }
+
+    public boolean ownsPipVideoSlot() {
+        return pictureInPicture != null && pictureInPicture.ownsVideoSlot();
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(final boolean active,
+                                              @NonNull final Configuration newConfig) {
+        super.onPictureInPictureModeChanged(active, newConfig);
+        if (pictureInPicture != null) {
+            pictureInPicture.onModeChanged(active);
+        }
+        if (active) {
+            pendingPipExpansion = true;
+        } else {
+            if (browseResumed && pictureInPicture != null) {
+                pictureInPicture.onHostResumed();
+            }
+            completePictureInPictureReturn();
+            updatePictureInPicture();
+            consumePendingBrowseIntent();
+        }
+    }
+
+    private void completePictureInPictureReturn() {
+        if (!pendingPipExpansion || !browseResumed || isFinishing() || isInPictureInPictureMode()) {
+            return;
+        }
+        pendingPipExpansion = false;
+        final Fragment fragment = getSupportFragmentManager()
+                .findFragmentById(R.id.fragment_player_holder);
+        if (fragment instanceof VideoDetailFragment detail) {
+            detail.restoreExpandedPlayback();
+        }
+    }
+
+    public void updatePictureInPicture() {
+        if (pictureInPicture != null) {
+            final boolean selected = PlayerHelper.getMinimizeOnExitAction(this)
+                    == PlayerHelper.MinimizeMode.MINIMIZE_ON_EXIT_MODE_POPUP;
+            pictureInPicture.refreshAutoEntry(selected, playbackExcursions.isActive());
+        }
+    }
+
+    public void requestPlaybackPictureInPicture() {
+        if (!enterPlaybackPictureInPicture()) {
+            Toast.makeText(this, R.string.pip_unavailable, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private boolean enterPlaybackPictureInPicture() {
+        return PlayerHolder.getInstance().getPlayer()
+                .flatMap(player -> player.UIs().get(MainPlayerUi.class)
+                        .map(ui -> pictureInPicture.enter(player, ui)))
+                .orElse(false);
     }
 
     private void consumePendingBrowseIntent() {
         final FragmentManager manager = getSupportFragmentManager();
-        if (!browseResumed || pendingBrowseIntent == null || manager.isStateSaved()
+        if (!browseResumed || isInPictureInPictureMode()
+                || pendingBrowseIntent == null || manager.isStateSaved()
                 || manager.findFragmentById(R.id.fragment_holder) == null) {
             return;
         }
@@ -428,6 +662,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onSaveInstanceState(@NonNull final Bundle state) {
         state.putParcelable(PENDING_BROWSE_INTENT, pendingBrowseIntent);
+        state.putBundle(PLAYBACK_EXCURSIONS, playbackExcursions.save());
         super.onSaveInstanceState(state);
     }
 
@@ -494,7 +729,12 @@ public class MainActivity extends AppCompatActivity {
     public void onRequestPermissionsResult(final int requestCode,
                                            @NonNull final String[] permissions,
                                            @NonNull final int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        playbackExcursions.finishResult(requestCode);
+        try {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        } finally {
+            updatePictureInPicture();
+        }
         for (final int i : grantResults) {
             if (i == PackageManager.PERMISSION_DENIED) {
                 return;
@@ -554,13 +794,31 @@ public class MainActivity extends AppCompatActivity {
         super.onCreateOptionsMenu(menu);
         menu.add(Menu.NONE, R.id.browse_downloads, Menu.NONE, R.string.downloads);
         menu.add(Menu.NONE, R.id.browse_about, Menu.NONE, R.string.tab_about);
+        menu.add(Menu.NONE, R.id.playback_picture_in_picture, Menu.NONE,
+                R.string.picture_in_picture);
         toolbarLayoutBinding.toolbarSearchContainer.getRoot().setVisibility(View.GONE);
         updateToolbarNavigation();
         return true;
     }
 
     @Override
+    public boolean onPrepareOptionsMenu(final Menu menu) {
+        final MenuItem action = menu.findItem(R.id.playback_picture_in_picture);
+        if (action != null) {
+            action.setVisible(PlayerHolder.getInstance().getPlayer()
+                    .map(player -> player.videoPlayerSelected() && player.isPlaying()
+                            && !player.getCasting().isActive())
+                    .orElse(false));
+        }
+        return super.onPrepareOptionsMenu(menu);
+    }
+
+    @Override
     public boolean onOptionsItemSelected(@NonNull final MenuItem item) {
+        if (item.getItemId() == R.id.playback_picture_in_picture) {
+            requestPlaybackPictureInPicture();
+            return true;
+        }
         if (item.getItemId() == R.id.browse_downloads) {
             NavigationHelper.openDownloads(this);
             return true;
@@ -595,6 +853,16 @@ public class MainActivity extends AppCompatActivity {
 
     private void handleIntent(final Intent intent) {
         try {
+            if (NavigationHelper.ACTION_SHOW_MINI_PLAYER.equals(intent.getAction())) {
+                final Fragment player = getSupportFragmentManager()
+                        .findFragmentById(R.id.fragment_player_holder);
+                if (player instanceof VideoDetailFragment detail) {
+                    detail.showMiniPlayback();
+                } else {
+                    openMiniPlayerIfMissing();
+                }
+                return;
+            }
             final BrowseDestination destination = BrowseIntents.decode(this, intent);
             if (destination instanceof BrowseDestination.Stream stream) {
                 final String cacheKey = intent.getStringExtra(Player.PLAY_QUEUE_KEY);
@@ -648,6 +916,7 @@ public class MainActivity extends AppCompatActivity {
                             VideoDetailFragment.ACTION_PLAYER_STARTED)
                             && PlayerHolder.getInstance().isPlayerOpen()) {
                         openMiniPlayerIfMissing();
+                        updatePictureInPicture();
                         // At this point the player is added 100%, we can unregister. Other actions
                         // are useless since the fragment will not be removed after that.
                         unregisterReceiver(broadcastReceiver);
@@ -658,7 +927,7 @@ public class MainActivity extends AppCompatActivity {
             final IntentFilter intentFilter = new IntentFilter();
             intentFilter.addAction(VideoDetailFragment.ACTION_PLAYER_STARTED);
             ContextCompat.registerReceiver(this, broadcastReceiver, intentFilter,
-                    ContextCompat.RECEIVER_EXPORTED);
+                    ContextCompat.RECEIVER_NOT_EXPORTED);
 
             // If the PlayerHolder is not bound yet, but the service is running, try to bind to it.
             // Once the connection is established, the ACTION_PLAYER_STARTED will be sent.

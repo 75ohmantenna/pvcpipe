@@ -145,7 +145,12 @@ public final class PlayerHolder {
             Log.d(TAG, "stopService() called");
         }
         if (playerService != null) {
-            playerService.destroyPlayerAndStopService();
+            final Player active = playerService.getPlayer();
+            if (active == null) {
+                playerService.destroyPlayerAndStopService();
+            } else {
+                active.closePlayback();
+            }
         }
         final Context context = getCommonContext();
         unbind();

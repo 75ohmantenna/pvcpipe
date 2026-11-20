@@ -430,8 +430,6 @@ dependencies {
     implementation(files("libs/slimhls-converter-7e7f373dbf-mov-aac.aar"))
     // Logcat toolkit
     implementation(libs.evermind.logcattoolkit)
-    // Cloudflare challenge helper
-    implementation(libs.evermind.challengefloatsaway)
 
     constraints {
         add("checkstyle", libs.guava.jre) {

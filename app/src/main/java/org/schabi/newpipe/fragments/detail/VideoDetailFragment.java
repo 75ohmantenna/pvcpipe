@@ -25,7 +25,9 @@ import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.WindowManager;
@@ -48,11 +50,13 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.fragment.app.Fragment;
 
 import androidx.media3.common.PlaybackException;
+import androidx.media3.common.C;
 import androidx.media3.common.PlaybackParameters;
 import com.google.android.material.appbar.AppBarLayout;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 
 import org.schabi.newpipe.App;
+import org.schabi.newpipe.MainActivity;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.database.stream.model.StreamEntity;
 import org.schabi.newpipe.databinding.FragmentVideoDetailBinding;
@@ -83,6 +87,9 @@ import org.schabi.newpipe.player.event.PlayerServiceExtendedEventListener;
 import org.schabi.newpipe.player.helper.PlayerHelper;
 import org.schabi.newpipe.player.helper.PlayerHolder;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
+import org.schabi.newpipe.player.presentation.PlaybackPresentation;
+import org.schabi.newpipe.player.presentation.PlaybackPresentationReducer;
+import org.schabi.newpipe.player.presentation.PresentationEvent;
 import org.schabi.newpipe.player.playqueue.PlayQueueItem;
 import org.schabi.newpipe.player.playqueue.SinglePlayQueue;
 import org.schabi.newpipe.player.ui.MainPlayerUi;
@@ -93,7 +100,6 @@ import org.schabi.newpipe.util.ExtractorHelper;
 import org.schabi.newpipe.util.ReturnYouTubeDislikeUtils;
 import org.schabi.newpipe.util.Localization;
 import org.schabi.newpipe.util.NavigationHelper;
-import org.schabi.newpipe.util.PermissionHelper;
 import org.schabi.newpipe.util.PlayButtonHelper;
 import org.schabi.newpipe.util.external_communication.KoreUtils;
 import org.schabi.newpipe.util.external_communication.ShareUtils;
@@ -207,6 +213,11 @@ public final class VideoDetailFragment
 
     private BottomSheetBehavior<FrameLayout> bottomSheetBehavior;
     private BottomSheetBehavior.BottomSheetCallback bottomSheetCallback;
+    @Nullable
+    private View backPreviewSheet;
+    private float backPreviewStartTranslation;
+    private float backPreviewStartOverlayAlpha;
+    private int backPreviewDistance;
     private int miniPlayerBottomInset = 0;
     private BroadcastReceiver broadcastReceiver;
 
@@ -351,7 +362,8 @@ public final class VideoDetailFragment
             Log.d(TAG, "onResume() called");
         }
 
-        activity.sendBroadcast(new Intent(ACTION_VIDEO_FRAGMENT_RESUMED));
+        activity.sendBroadcast(new Intent(ACTION_VIDEO_FRAGMENT_RESUMED)
+                .setPackage(activity.getPackageName()));
 
         updateOverlayPlayQueueButtonVisibility();
 
@@ -370,7 +382,8 @@ public final class VideoDetailFragment
         super.onStop();
 
         if (!activity.isChangingConfigurations()) {
-            activity.sendBroadcast(new Intent(ACTION_VIDEO_FRAGMENT_STOPPED));
+            activity.sendBroadcast(new Intent(ACTION_VIDEO_FRAGMENT_STOPPED)
+                    .setPackage(activity.getPackageName()));
         }
     }
 
@@ -414,6 +427,7 @@ public final class VideoDetailFragment
 
     @Override
     public void onDestroyView() {
+        cancelBackPreview();
         cancelPendingDetailRender();
         super.onDestroyView();
         pagerScroll.detach();
@@ -458,13 +472,19 @@ public final class VideoDetailFragment
             openVideoPlayerAutoFullscreen();
         });
 
-        final View.OnClickListener overlayListener = v -> bottomSheetBehavior
-                .setState(BottomSheetBehavior.STATE_EXPANDED);
+        final View.OnClickListener overlayListener = v ->
+                changePlayerPresentation(PresentationEvent.RESTORE);
         binding.overlayThumbnail.setOnClickListener(overlayListener);
+        binding.overlayVideoSlot.setOnClickListener(overlayListener);
+        binding.playbackDragHandle.setOnClickListener(v ->
+                changePlayerPresentation(PresentationEvent.MINIMIZE));
+        addMiniPlayerSwipeToClose(binding.overlayThumbnail);
+        addMiniPlayerSwipeToClose(binding.overlayVideoSlot);
+        addMiniPlayerSwipeToClose(binding.overlayMetadataLayout);
         binding.overlayMetadataLayout.setOnClickListener(overlayListener);
         binding.overlayButtonsLayout.setOnClickListener(overlayListener);
-        binding.overlayCloseButton.setOnClickListener(v -> bottomSheetBehavior
-                .setState(BottomSheetBehavior.STATE_HIDDEN));
+        binding.overlayCloseButton.setOnClickListener(v ->
+                changePlayerPresentation(PresentationEvent.CLOSE));
         binding.overlayPlayQueueButton.setOnClickListener(v -> openPlayQueue(requireContext()));
         binding.overlayPlayPauseButton.setOnClickListener(v -> {
             if (playerIsNotStopped()) {
@@ -710,6 +730,11 @@ public final class VideoDetailFragment
 
     @Override
     public boolean onBackPressed() {
+        final Optional<MainPlayerUi> playerUi = playerWithOpenItemsList();
+        if (playerUi.isPresent()) {
+            playerUi.get().closeItemsList();
+            return true;
+        }
         if (pagerScroll.onBackPressed()) {
             return true;
         }
@@ -746,6 +771,76 @@ public final class VideoDetailFragment
 
         setupFromHistoryItem(previous);
 
+        return true;
+    }
+
+    private Optional<MainPlayerUi> playerWithOpenItemsList() {
+        return Optional.ofNullable(player)
+                .flatMap(active -> active.UIs().get(MainPlayerUi.class))
+                .filter(MainPlayerUi::isAnyListViewOpen);
+    }
+
+    private boolean canPreviewMinimize() {
+        return binding != null && bottomSheetBehavior != null
+                && bottomSheetBehavior.getState() == BottomSheetBehavior.STATE_EXPANDED
+                && playerWithOpenItemsList().isEmpty() && !pagerScroll.hasBackHistory()
+                && !isFullscreen()
+                && !STACK.hasPrevious()
+                && (!isPlayerAvailable() || !player.videoPlayerSelected()
+                || player.getPlayQueue() == null || !player.getPlayQueue().hasPrevious());
+    }
+
+    public boolean startBackPreview(@NonNull final View sheet) {
+        if (!canPreviewMinimize() || !(sheet.getParent() instanceof View parent)) {
+            return false;
+        }
+        final int distance = parent.getHeight() - bottomSheetBehavior.getPeekHeight()
+                - sheet.getTop();
+        if (distance <= 0) {
+            return false;
+        }
+        backPreviewSheet = sheet;
+        backPreviewDistance = distance;
+        backPreviewStartTranslation = sheet.getTranslationY();
+        backPreviewStartOverlayAlpha = binding.overlayLayout.getAlpha();
+        return true;
+    }
+
+    public void updateBackPreview(final float progress) {
+        if (backPreviewSheet == null) {
+            return;
+        }
+        if (!canPreviewMinimize()) {
+            cancelBackPreview();
+            return;
+        }
+        backPreviewSheet.setTranslationY(backPreviewStartTranslation + backPreviewDistance
+                * progress);
+        binding.overlayLayout.setAlpha(backPreviewStartOverlayAlpha
+                + (MAX_OVERLAY_ALPHA - backPreviewStartOverlayAlpha) * progress);
+    }
+
+    public void cancelBackPreview() {
+        if (backPreviewSheet != null) {
+            backPreviewSheet.setTranslationY(backPreviewStartTranslation);
+            binding.overlayLayout.setAlpha(backPreviewStartOverlayAlpha);
+            backPreviewSheet = null;
+        }
+    }
+
+    public boolean commitBackPreview() {
+        final View sheet = backPreviewSheet;
+        final boolean minimize = sheet != null && canPreviewMinimize();
+        final int offset = minimize
+                ? Math.round(sheet.getTranslationY() - backPreviewStartTranslation) : 0;
+        cancelBackPreview();
+        if (!minimize) {
+            return false;
+        }
+        // Start the normal bottom-sheet settling animation at the gesture's visual position.
+        sheet.offsetTopAndBottom(offset);
+        restoreDefaultOrientation();
+        changePlayerPresentation(PresentationEvent.MINIMIZE);
         return true;
     }
 
@@ -946,10 +1041,6 @@ public final class VideoDetailFragment
     }
 
     private void openPopupPlayer(final boolean append) {
-        if (!PermissionHelper.isPopupEnabledElseAsk(activity)) {
-            return;
-        }
-
         // See UI changes while remote playQueue changes
         if (!isPlayerAvailable()) {
             playerHolder.startService(false, this);
@@ -965,7 +1056,7 @@ public final class VideoDetailFragment
             NavigationHelper.enqueueOnPlayer(activity, queue, PlayerType.POPUP);
         } else {
             replaceQueueIfUserConfirms(() -> NavigationHelper
-                    .playOnPopupPlayer(activity, queue, true,
+                    .playInMiniPlayer(activity, queue, true,
                             isPlayerAvailable() && queue == player.getPlayQueue()));
         }
     }
@@ -1154,17 +1245,98 @@ public final class VideoDetailFragment
 
             player.UIs().get(MainPlayerUi.class).ifPresent(playerUi -> {
                 // sometimes binding would be null here, even though getView() != null above u.u
-                if (binding != null) {
-                    binding.playerPlaceholder.attach(playerUi);
+                if (binding != null && !(activity instanceof MainActivity main
+                        && main.ownsPipVideoSlot())) {
+                    attachInlinePlayer(playerUi);
                 }
             });
+        });
+    }
+
+    private void attachInlinePlayer(final MainPlayerUi ui) {
+        final boolean miniVideo = lastStableBottomSheetState == BottomSheetBehavior.STATE_COLLAPSED
+                && !player.getCasting().isActive() && player.isCurrentSourceSynchronized()
+                && player.getExoPlayer().getCurrentTracks().isTypeSelected(C.TRACK_TYPE_VIDEO);
+        binding.overlayVideoSlot.setVisibility(miniVideo ? View.VISIBLE : View.GONE);
+        binding.overlayThumbnail.setVisibility(miniVideo ? View.INVISIBLE : View.VISIBLE);
+        binding.playbackDragHandle.setVisibility(
+                lastStableBottomSheetState == BottomSheetBehavior.STATE_EXPANDED
+                        ? View.VISIBLE : View.GONE);
+        ui.setCompactVideoPresentation(miniVideo);
+        if (miniVideo) {
+            ui.attachTo(binding.overlayVideoSlot);
+        } else {
+            binding.playerPlaceholder.attach(ui);
+        }
+    }
+
+    public void showMiniPlayback() {
+        restoreDefaultOrientation();
+        if (bottomSheetBehavior != null) {
+            bottomSheetBehavior.setState(BottomSheetBehavior.STATE_COLLAPSED);
+        }
+    }
+
+    public void restoreExpandedPlayback() {
+        if (isPlayerAvailable()) {
+            changePlayerPresentation(PresentationEvent.RESTORE);
+        }
+    }
+
+    private void changePlayerPresentation(final PresentationEvent event) {
+        if (bottomSheetBehavior == null) {
+            return;
+        }
+        final PlaybackPresentation current = switch (lastStableBottomSheetState) {
+            case BottomSheetBehavior.STATE_HIDDEN -> PlaybackPresentation.CLOSED;
+            case BottomSheetBehavior.STATE_COLLAPSED -> PlaybackPresentation.MINIMIZED;
+            default -> PlaybackPresentation.MAXIMIZED;
+        };
+        final PlaybackPresentation next = PlaybackPresentationReducer.transition(current, event);
+        if (current != next) {
+            if (next == PlaybackPresentation.CLOSED) {
+                bottomSheetBehavior.setHideable(true);
+            }
+            bottomSheetBehavior.setState(switch (next) {
+                case MAXIMIZED -> BottomSheetBehavior.STATE_EXPANDED;
+                case MINIMIZED -> BottomSheetBehavior.STATE_COLLAPSED;
+                case CLOSED -> BottomSheetBehavior.STATE_HIDDEN;
+            });
+        }
+    }
+
+    private void addMiniPlayerSwipeToClose(final View target) {
+        final int flingDistance = ViewConfiguration.get(target.getContext())
+                .getScaledTouchSlop() * 4;
+        target.setOnTouchListener(new View.OnTouchListener() {
+            private float startX;
+            private float startY;
+
+            @Override
+            public boolean onTouch(final View view, final MotionEvent event) {
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    startX = event.getRawX();
+                    startY = event.getRawY();
+                } else if (event.getActionMasked() == MotionEvent.ACTION_UP
+                        && lastStableBottomSheetState == BottomSheetBehavior.STATE_COLLAPSED) {
+                    final float horizontal = Math.abs(event.getRawX() - startX);
+                    final float vertical = Math.abs(event.getRawY() - startY);
+                    if (horizontal > Math.max(flingDistance, vertical)) {
+                        view.setPressed(false);
+                        changePlayerPresentation(PresentationEvent.CLOSE);
+                        return true;
+                    }
+                }
+                return false;
+            }
         });
     }
 
     private void removeVideoPlayerView() {
         makeDefaultHeightForVideoPlaceholder();
 
-        if (player != null) {
+        if (player != null && !(activity instanceof MainActivity main
+                && main.ownsPipVideoSlot())) {
             player.UIs().get(VideoPlayerUi.class).ifPresent(VideoPlayerUi::removeViewFromParent);
         }
     }
@@ -1291,7 +1463,7 @@ public final class VideoDetailFragment
                         bottomSheetBehavior.setState(BottomSheetBehavior.STATE_EXPANDED);
                         break;
                     case ACTION_HIDE_MAIN_PLAYER:
-                        bottomSheetBehavior.setState(BottomSheetBehavior.STATE_HIDDEN);
+                        changePlayerPresentation(PresentationEvent.CLOSE);
                         break;
                     case ACTION_PLAYER_STARTED:
                         // If the state is not hidden we don't need to show the mini player
@@ -1312,7 +1484,7 @@ public final class VideoDetailFragment
         intentFilter.addAction(ACTION_HIDE_MAIN_PLAYER);
         intentFilter.addAction(ACTION_PLAYER_STARTED);
         ContextCompat.registerReceiver(activity, broadcastReceiver, intentFilter,
-                ContextCompat.RECEIVER_EXPORTED);
+                ContextCompat.RECEIVER_NOT_EXPORTED);
     }
 
 
@@ -1536,6 +1708,7 @@ public final class VideoDetailFragment
 
         switch (state) {
             case Player.STATE_PLAYING:
+                tryAddVideoPlayerView();
                 if (binding.positionView.getAlpha() != 1.0f
                         && player.getPlayQueue() != null
                         && player.getPlayQueue().getItem() != null
@@ -1954,6 +2127,10 @@ public final class VideoDetailFragment
             @Override
             public void onStateChanged(@NonNull final View bottomSheet, final int newState) {
                 updateBottomSheetState(newState);
+                if (newState == BottomSheetBehavior.STATE_EXPANDED
+                        || newState == BottomSheetBehavior.STATE_COLLAPSED) {
+                    bottomSheetBehavior.setHideable(true);
+                }
 
                 switch (newState) {
                     case BottomSheetBehavior.STATE_HIDDEN:
@@ -1982,6 +2159,7 @@ public final class VideoDetailFragment
                                     .ifPresent(MainPlayerUi::toggleFullscreen);
                         }
                         setOverlayLook(binding.appBarLayout, behavior, 1);
+                        tryAddVideoPlayerView();
                         break;
                     case BottomSheetBehavior.STATE_COLLAPSED:
                         moveFocusToMainFragment(true);
@@ -1996,6 +2174,7 @@ public final class VideoDetailFragment
                                     .ifPresent(MainPlayerUi::closeItemsList);
                         }
                         setOverlayLook(binding.appBarLayout, behavior, 0);
+                        tryAddVideoPlayerView();
                         break;
                     case BottomSheetBehavior.STATE_DRAGGING:
                     case BottomSheetBehavior.STATE_SETTLING:
@@ -2076,6 +2255,7 @@ public final class VideoDetailFragment
 
     private void setOverlayElementsClickable(final boolean enable) {
         binding.overlayThumbnail.setClickable(enable);
+        binding.overlayVideoSlot.setClickable(enable);
         binding.overlayThumbnail.setLongClickable(enable);
         binding.overlayMetadataLayout.setClickable(enable);
         binding.overlayMetadataLayout.setLongClickable(enable);

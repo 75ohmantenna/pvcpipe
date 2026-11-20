@@ -203,12 +203,12 @@ class ErrorServiceLabelTest {
     private fun captured(id: Int?): ErrorInfo {
         // Already-captured fixture details avoid starting the optional log-capture subsystem.
         // Native tests exercise public construction, the actual activity and report builders.
-        val constructor = ErrorInfo::class.java.declaredConstructors.single { it.parameterCount == 10 }
+        val constructor = ErrorInfo::class.java.declaredConstructors.single { it.parameterCount == 11 }
         constructor.isAccessible = true
         return constructor.newInstance(
             arrayOf("fixture trace"), UserAction.USER_REPORT, "fixture request", id,
             ErrorInfo.getMessage(ReCaptchaException("fixture refusal", "https://fixture.invalid"), UserAction.USER_REPORT, id),
-            true, true, null, null, 1L
+            true, true, null, null, null, 1L
         ) as ErrorInfo
     }
 

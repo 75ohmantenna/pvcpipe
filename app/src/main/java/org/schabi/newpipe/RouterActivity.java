@@ -63,12 +63,12 @@ import org.schabi.newpipe.player.playqueue.ChannelTabPlayQueue;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
 import org.schabi.newpipe.player.playqueue.PlaylistPlayQueue;
 import org.schabi.newpipe.player.playqueue.SinglePlayQueue;
+import org.schabi.newpipe.pvc.feature.challenge.RumbleChallengeDialog;
 import org.schabi.newpipe.util.ChannelTabHelper;
 import org.schabi.newpipe.util.Constants;
 import org.schabi.newpipe.util.DeviceUtils;
 import org.schabi.newpipe.util.ExtractorHelper;
 import org.schabi.newpipe.util.NavigationHelper;
-import org.schabi.newpipe.util.PermissionHelper;
 import org.schabi.newpipe.util.ServiceHelper;
 import org.schabi.newpipe.util.ThemeHelper;
 import org.schabi.newpipe.util.external_communication.ShareUtils;
@@ -104,7 +104,7 @@ public class RouterActivity extends AppCompatActivity {
     private FetcherViewModel fetcher;
     private Runnable whenResumed;
     private boolean dispatchingResult;
-    private boolean awaitingPopupPermissionDialog;
+    private Choice challengedDownload;
     private AlertDialog alertDialogChoice = null;
     private FragmentManager.FragmentLifecycleCallbacks dismissListener = null;
 
@@ -151,6 +151,20 @@ public class RouterActivity extends AppCompatActivity {
                         "pendingChoice" + STATE_SUFFIX);
             }
         }
+        if (savedInstanceState != null) {
+            challengedDownload = savedInstanceState.getSerializable(
+                    "challengedDownload" + STATE_SUFFIX, Choice.class);
+        }
+        getSupportFragmentManager().setFragmentResultListener(
+                RumbleChallengeDialog.DOWNLOAD_RETRY_RESULT, this, (key, result) -> {
+                    if (challengedDownload != null) {
+                        pendingChoice = challengedDownload;
+                        challengedDownload = null;
+                        fetcher.retry(getApplicationContext(), pendingChoice);
+                        new LoadingDialog(R.string.loading_metadata_title)
+                                .show(getSupportFragmentManager(), "loadingDialog");
+                    }
+                });
         fetcher = new ViewModelProvider(this).get(FetcherViewModel.class);
         fetcher.ready.observe(this, ready -> dispatchResult());
 
@@ -167,7 +181,8 @@ public class RouterActivity extends AppCompatActivity {
                                                 @NonNull final Fragment f) {
                     super.onFragmentDestroyed(fm, f);
                     if (f instanceof DialogFragment && fm.getFragments().isEmpty()
-                            && !dispatchingResult) {
+                            && !isChangingConfigurations()
+                            && !dispatchingResult && pendingChoice == null) {
                         // No more DialogFragments, we're done
                         finish();
                     }
@@ -204,6 +219,7 @@ public class RouterActivity extends AppCompatActivity {
         outState.putSerializable("currentLinkType" + STATE_SUFFIX, currentLinkType);
         outState.putInt("selectedRadioPosition" + STATE_SUFFIX, selectedRadioPosition);
         outState.putSerializable("pendingChoice" + STATE_SUFFIX, pendingChoice);
+        outState.putSerializable("challengedDownload" + STATE_SUFFIX, challengedDownload);
     }
 
     @Override
@@ -485,7 +501,7 @@ public class RouterActivity extends AppCompatActivity {
                 .setPositiveButton(R.string.always, dialogButtonsClickListener)
                 .setOnDismissListener(dialog -> {
                     if (shouldFinishAfterChoiceDialogDismissed(
-                            pendingChoice != null, awaitingPopupPermissionDialog)) {
+                            pendingChoice != null, challengedDownload != null)) {
                         finish();
                     }
                 })
@@ -657,24 +673,12 @@ public class RouterActivity extends AppCompatActivity {
                     .apply();
         }
 
-        if (selectedChoiceKey.equals(getString(R.string.popup_player_key))) {
-            awaitingPopupPermissionDialog = true;
-            if (!PermissionHelper.isPopupEnabledElseAsk(this, () -> {
-                awaitingPopupPermissionDialog = false;
-                finish();
-            })) {
-                return;
-            }
-            awaitingPopupPermissionDialog = false;
-        }
-
         startExtraction(selectedChoiceKey);
     }
 
     static boolean shouldFinishAfterChoiceDialogDismissed(
-            final boolean hasPendingChoice,
-            final boolean isAwaitingPopupPermissionDialog) {
-        return !hasPendingChoice && !isAwaitingPopupPermissionDialog;
+            final boolean hasPendingChoice, final boolean hasChallengedDownload) {
+        return !hasPendingChoice && !hasChallengedDownload;
     }
 
     private void startExtraction(final String selectedChoiceKey) {
@@ -719,7 +723,14 @@ public class RouterActivity extends AppCompatActivity {
         }
         if (fetcher.error != null) {
             if (choice.playerChoice.equals(getString(R.string.download_key))) {
-                showUnsupportedUrlDialog(choice.url);
+                final String challengeUrl = fetcher.error.getRumbleChallengeUrl();
+                if (challengeUrl != null) {
+                    challengedDownload = choice;
+                    RumbleChallengeDialog.newDownloadRetryInstance(challengeUrl)
+                            .show(getSupportFragmentManager(), RumbleChallengeDialog.TAG);
+                } else {
+                    showUnsupportedUrlDialog(choice.url);
+                }
             } else {
                 handleError(this, fetcher.error);
             }
@@ -841,6 +852,14 @@ public class RouterActivity extends AppCompatActivity {
                     }, throwable -> fail(choice, action, throwable)));
         }
 
+        void retry(final Context context, final Choice choice) {
+            disposables.clear();
+            started = false;
+            error = null;
+            ready.setValue(false);
+            load(context, choice);
+        }
+
         private void fail(final Choice choice, final UserAction action,
                           final Throwable throwable) {
             error = new ErrorInfo(throwable, action,
@@ -918,7 +937,7 @@ public class RouterActivity extends AppCompatActivity {
             return;
         }
         if (playerChoice.equals(getString(R.string.popup_player_key))) {
-            NavigationHelper.playOnPopupPlayer(this, playQueue, true);
+            NavigationHelper.playInMiniPlayer(this, playQueue, true);
             return;
         }
         if (playerChoice.equals(getString(R.string.enqueue_key))) {

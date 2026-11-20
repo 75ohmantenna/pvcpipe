@@ -74,6 +74,8 @@ import java.util.Optional;
 public final class NavigationHelper {
     public static final String MAIN_FRAGMENT_TAG = "main_fragment_tag";
     public static final String SEARCH_FRAGMENT_TAG = "search_fragment_tag";
+    public static final String ACTION_SHOW_MINI_PLAYER =
+            "org.schabi.newpipe.action.SHOW_MINI_PLAYER";
 
     private static final String TAG = NavigationHelper.class.getSimpleName();
 
@@ -151,27 +153,28 @@ public final class NavigationHelper {
         }
     }
 
-    public static void playOnPopupPlayer(final Context context,
+    public static void playInMiniPlayer(final Context context,
                                          final PlayQueue queue,
                                          final boolean resumePlayback) {
-        playOnPopupPlayer(context, queue, resumePlayback, false);
+        playInMiniPlayer(context, queue, resumePlayback, false);
     }
 
-    public static void playOnPopupPlayer(final Context context,
+    public static void playInMiniPlayer(final Context context,
                                          final PlayQueue queue,
                                          final boolean resumePlayback,
                                          final boolean preserveCurrentPosition) {
-        if (!PermissionHelper.isPopupEnabledElseAsk(context)) {
-            return;
-        }
-
-        Toast.makeText(context, R.string.popup_playing_toast, Toast.LENGTH_SHORT).show();
-
-        final var intent = getPlayerIntent(context, PlayerService.class, queue,
+        final Intent intent = getPlayerIntent(context, PlayerService.class, queue,
                 PlayerIntentType.AllOthers, preserveCurrentPosition)
-                .putExtra(Player.PLAYER_TYPE, PlayerType.POPUP)
-                .putExtra(Player.RESUME_PLAYBACK, resumePlayback);
+                .putExtra(Player.RESUME_PLAYBACK, resumePlayback)
+                .putExtra(Player.PREFER_SMALL_VIDEO, true);
         context.startForegroundService(intent);
+        showMiniPlayerActivity(context);
+    }
+
+    private static void showMiniPlayerActivity(final Context context) {
+        context.startActivity(new Intent(context, MainActivity.class)
+                .setAction(ACTION_SHOW_MINI_PLAYER)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     public static void playOnBackgroundPlayer(final Context context,
@@ -198,9 +201,11 @@ public final class NavigationHelper {
     public static void enqueueOnPlayer(final Context context,
                                        final PlayQueue queue,
                                        final PlayerType playerType) {
-        if (playerType == PlayerType.POPUP && !PermissionHelper.isPopupEnabledElseAsk(context)) {
-            return;
-        }
+        final boolean showMini = playerType == PlayerType.POPUP;
+        final PlayerType currentType = PlayerHolder.getInstance().getType();
+        final PlayerType destination = showMini
+                ? (currentType == PlayerType.AUDIO ? PlayerType.AUDIO : PlayerType.MAIN)
+                : playerType;
 
         Toast.makeText(context, R.string.enqueued, Toast.LENGTH_SHORT).show();
 
@@ -214,8 +219,12 @@ public final class NavigationHelper {
         final Intent intent = getPlayerIntent(context, PlayerService.class, queue,
                 PlayerIntentType.Enqueue)
                 .putExtra(Player.RESUME_PLAYBACK, false)
-                .putExtra(Player.PLAYER_TYPE, playerType);
+                .putExtra(Player.PLAYER_TYPE, destination)
+                .putExtra(Player.PREFER_SMALL_VIDEO, showMini);
         context.startForegroundService(intent);
+        if (showMini) {
+            showMiniPlayerActivity(context);
+        }
     }
 
     public static void enqueueOnPlayer(final Context context, final PlayQueue queue) {
@@ -454,11 +463,13 @@ public final class NavigationHelper {
     }
 
     public static void expandMainPlayer(final Context context) {
-        context.sendBroadcast(new Intent(VideoDetailFragment.ACTION_SHOW_MAIN_PLAYER));
+        context.sendBroadcast(new Intent(VideoDetailFragment.ACTION_SHOW_MAIN_PLAYER)
+                .setPackage(context.getPackageName()));
     }
 
     public static void sendPlayerStartedEvent(final Context context) {
-        context.sendBroadcast(new Intent(VideoDetailFragment.ACTION_PLAYER_STARTED));
+        context.sendBroadcast(new Intent(VideoDetailFragment.ACTION_PLAYER_STARTED)
+                .setPackage(context.getPackageName()));
     }
 
     public static void showMiniPlayer(final FragmentManager fragmentManager) {
@@ -788,7 +799,10 @@ public final class NavigationHelper {
 
     public static void openSettings(final Context context) {
         final Intent intent = new Intent(context, SettingsActivity.class);
-        context.startActivity(intent);
+        MainActivity.launchPlaybackExcursion(context, () -> {
+            context.startActivity(intent);
+            return true;
+        });
     }
 
     public static void openDownloads(final Activity activity) {

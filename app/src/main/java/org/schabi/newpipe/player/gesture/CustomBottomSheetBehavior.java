@@ -15,8 +15,6 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior;
 
 import org.schabi.newpipe.R;
 
-import java.util.List;
-
 public class CustomBottomSheetBehavior extends BottomSheetBehavior<FrameLayout> {
 
     public CustomBottomSheetBehavior(@NonNull final Context context,
@@ -26,17 +24,12 @@ public class CustomBottomSheetBehavior extends BottomSheetBehavior<FrameLayout> 
 
     Rect globalRect = new Rect();
     private boolean skippingInterception = false;
-    private final List<Integer> skipInterceptionOfElements = List.of(
-            R.id.detail_content_root_layout, R.id.relatedItemsLayout,
-            R.id.itemsListPanel, R.id.view_pager, R.id.tab_layout, R.id.bottomControls,
-            R.id.playPauseButton, R.id.playPreviousButton, R.id.playNextButton);
-
     @Override
     public boolean onInterceptTouchEvent(@NonNull final CoordinatorLayout parent,
                                          @NonNull final FrameLayout child,
                                          @NonNull final MotionEvent event) {
         // Gesture insets give the empty holder a touchable peek on some devices.
-        if (child.getChildCount() == 0) {
+        if (child.getChildCount() == 0 || getState() == STATE_HIDDEN) {
             skippingInterception = false;
             return false;
         }
@@ -52,38 +45,22 @@ public class CustomBottomSheetBehavior extends BottomSheetBehavior<FrameLayout> 
             return false;
         }
 
-        // The interception listens for the child view with the id "fragment_player_holder",
-        // so the following two-finger gesture will be triggered only for the player view on
-        // portrait and for the top controls (visible) on landscape.
-        setSkipCollapsed(event.getPointerCount() == 2);
-        if (event.getPointerCount() == 2) {
-            return super.onInterceptTouchEvent(parent, child, event);
-        }
-
-        // Don't need to do anything if bottomSheet isn't expanded
         if (getState() == BottomSheetBehavior.STATE_EXPANDED
-                && event.getAction() == MotionEvent.ACTION_DOWN) {
-            // Without overriding scrolling will not work when user touches these elements
-            for (final int element : skipInterceptionOfElements) {
-                final View view = child.findViewById(element);
-                if (view != null) {
-                    final boolean visible = view.getGlobalVisibleRect(globalRect);
-                    if (visible
-                            && globalRect.contains((int) event.getRawX(), (int) event.getRawY())) {
-                        // Makes bottom part of the player draggable in portrait when
-                        // playbackControlRoot is hidden
-                        if (element == R.id.bottomControls
-                                && child.findViewById(R.id.playbackControlRoot)
-                                .getVisibility() != View.VISIBLE) {
-                            return super.onInterceptTouchEvent(parent, child, event);
-                        }
-                        skippingInterception = true;
-                        return false;
-                    }
-                }
+                && event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            final View handle = child.findViewById(R.id.playback_drag_handle);
+            skippingInterception = handle == null || !handle.isShown()
+                    || !handle.getGlobalVisibleRect(globalRect)
+                    || !globalRect.contains((int) event.getRawX(), (int) event.getRawY());
+            if (skippingInterception) {
+                return false;
             }
         }
 
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN
+                && parent.isPointInChildBounds(child, (int) event.getX(), (int) event.getY())) {
+            // Dragging changes presentation. Closing is an explicit mini-player action.
+            setHideable(false);
+        }
         return super.onInterceptTouchEvent(parent, child, event);
     }
 
@@ -91,7 +68,8 @@ public class CustomBottomSheetBehavior extends BottomSheetBehavior<FrameLayout> 
     public boolean onTouchEvent(@NonNull final CoordinatorLayout parent,
                                 @NonNull final FrameLayout child,
                                 @NonNull final MotionEvent event) {
-        return child.getChildCount() != 0 && super.onTouchEvent(parent, child, event);
+        return child.getChildCount() != 0 && getState() != STATE_HIDDEN
+                && super.onTouchEvent(parent, child, event);
     }
 
     @Override
@@ -102,6 +80,7 @@ public class CustomBottomSheetBehavior extends BottomSheetBehavior<FrameLayout> 
                                        final int axes,
                                        final int type) {
         return child.getChildCount() != 0
+                && getState() != STATE_EXPANDED && getState() != STATE_HIDDEN
                 && super.onStartNestedScroll(parent, child, directTargetChild, target, axes, type);
     }
 }

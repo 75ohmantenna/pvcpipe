@@ -3,26 +3,11 @@ package org.schabi.newpipe.pvc.feature.logcat
 import com.github.logviewer.LogFileFormat
 import com.github.logviewer.LogFileName
 import com.github.logviewer.LogItem
-import com.github.logviewer.Settings
 import java.io.BufferedWriter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import org.schabi.newpipe.BuildConfig
-
-object PvcLogcatUiSetup {
-
-    fun setLogcatOutputFileFormat() {
-        Settings.Default.update { current ->
-            current.copy(
-                logfileFormat = PvcLogFileFormat(),
-                logFileName = PvcLogFileName(),
-                logCleanupStrategy = commonCleanupStrategy(),
-                logStorageLocation = commonStorageLocation()
-            )
-        }
-    }
-}
 
 /**
  * have a more github friendly logcat format

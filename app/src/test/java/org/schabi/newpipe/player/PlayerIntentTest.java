@@ -41,7 +41,6 @@ import org.schabi.newpipe.player.playqueue.SinglePlayQueue;
 import org.schabi.newpipe.player.resolver.PlaybackSources;
 import org.schabi.newpipe.player.ui.MainPlayerUi;
 import org.schabi.newpipe.player.ui.PlayerUiList;
-import org.schabi.newpipe.player.ui.PopupPlayerUi;
 import org.schabi.newpipe.util.DependentPreferenceHelper;
 import org.schabi.newpipe.util.ExtractorHelper;
 import org.schabi.newpipe.util.NavigationHelper;
@@ -227,7 +226,7 @@ public class PlayerIntentTest {
     }
 
     @Test
-    public void popupHandoffDoesNotSeekToAnOldSingleItemSnapshot() throws Exception {
+    public void legacyPopupHandoffDoesNotSeekToAnOldSingleItemSnapshot() throws Exception {
         singleItemModeChange(true, false);
     }
 
@@ -237,7 +236,7 @@ public class PlayerIntentTest {
     }
 
     @Test
-    public void repeatedPopupHandoffDoesNotRewindOnceTheModeAlreadyChanged() throws Exception {
+    public void repeatedLegacyPopupHandoffDoesNotRewind() throws Exception {
         singleItemModeChange(true, true);
     }
 
@@ -248,7 +247,8 @@ public class PlayerIntentTest {
         final PlayQueue incoming = queue("current");
         incoming.setRecovery(0, 0);
         setField("playQueue", current);
-        setField("UIs", new PlayerUiList(mock(PopupPlayerUi.class)));
+        setField("playerType", PlayerType.AUDIO);
+        setField("isAudioOnly", true);
         setField("progressUpdateDisposable", new SerialDisposable());
         when(cache.take("queue", PlayQueue.class)).thenReturn(incoming);
         when(intent.getBooleanExtra(Player.PRESERVE_CURRENT_POSITION, false)).thenReturn(handoff);
@@ -263,16 +263,16 @@ public class PlayerIntentTest {
 
         try (MockedStatic<NavigationHelper> navigation = mockStatic(NavigationHelper.class)) {
             player.handleIntent(intent);
-            player.handleIntentPost(PlayerType.MAIN);
+            player.handleIntentPost(PlayerType.AUDIO);
             if (repeat) {
                 // A queued second tap arrives after the first intent already switched modes.
                 player.handleIntent(intent);
-                player.handleIntentPost(PlayerType.POPUP);
+                player.handleIntentPost(PlayerType.MAIN);
             }
         }
 
         assertSame(current, player.getPlayQueue());
-        assertSame(PlayerType.POPUP, player.getPlayerType());
+        assertSame(PlayerType.MAIN, player.getPlayerType());
         if (handoff) {
             verify(exoPlayer, never()).seekTo(anyInt(), anyLong());
             verify(exoPlayer, never()).seekToDefaultPosition(anyInt());

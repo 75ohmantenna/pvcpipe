@@ -84,8 +84,15 @@ defaults and player seek routing are unchanged by this label fallback.
 ## Media3 sessions and service
 
 The app uses AndroidX Media3 ExoPlayer and one `MediaLibrarySession` hosted by
-`PlayerService`. The separate downloaded-file player also uses Media3. The
-service's `PvcSessionPlayer` exposes PVCPipe's playback policies to controllers;
+`PlayerService`. Opening a completed download attaches the existing
+`LocalPlayerActivity` route to that service. The service prepares the file URI
+in its active engine and publishes the file's title and transport state in the
+same session. Starting a stream or another file replaces the active source.
+The download view and its notification close action check the owning
+occurrence before issuing a command. Downloaded playback leaves stream history
+alone.
+
+The service's `PvcSessionPlayer` exposes PVCPipe's playback policies to controllers;
 it does not give system controllers a second independently managed engine
 playlist. Next/previous, selection, seeks, repeat, shuffle and speed route through
 the application player, including active FCast playback. A floating queue window
@@ -283,18 +290,39 @@ Opening a new video still supplies its explicit autoplay request.
 
 [`PlayerUiList`](../app/src/main/java/org/schabi/newpipe/player/ui/PlayerUiList.java)
 owns mode UI selection and replacement. Re-selecting the current mode keeps its
-UI. Main and popup modes reuse the video binding only after the previous UI has
-finished engine teardown and terminal destruction; background mode discards it.
-Notification and media-session UIs survive mode changes. A replacement receives
+UI. Main, mini and native PiP use the same video UI. Switching to background
+audio discards the video binding after teardown. Notification and media-session
+UIs survive mode changes. A replacement receives
 the current fragment, engine and playback readiness in that order, where present.
 Engine teardown alone leaves the surviving UI usable; terminal destruction stops
 its delayed callbacks, animations and menus before another UI uses the binding.
 
-`MainPlayerUi.attachTo` owns transfer into the detail container and surface
-readiness. Repeating attachment to the same container keeps the view in place,
-while still connecting a newly available engine. Engine creation also retries
-surface readiness for an already attached UI. The fragment owns container geometry;
-popup window attachment remains with the popup UI.
+`MainPlayerUi.attachTo` moves the service-owned video view between the detail
+container, compact preview and Android picture-in-picture. Repeating attachment
+to the same container keeps the view in place and retries surface readiness.
+Engine creation also retries readiness for an already attached UI. The fragment
+owns inline layout and Android owns the PiP window. Explicit popup routes,
+including saved share actions and the queue control, now open the in-app mini
+player. The service accepts serialized legacy `POPUP` requests as main-player
+requests. For a new compact playback queue, the existing popup-quality
+preference supplies the mini player's default resolution. Old geometry values
+remain readable in the settings projection used for rollback.
+
+Back closes an open queue or chapter panel, exits fullscreen, or returns
+through available detail and playback history. When Back would minimize the
+expanded detail, the edge gesture previews the move to the mini player. A
+cancel keeps the expanded layout and focus. Completing the gesture minimizes
+the same playback occurrence. With the mini player already visible, Back
+uses the browse stack and applies the background behavior when leaving.
+
+**Continue as audio** is the default background behavior. An existing explicit
+popup background choice selects Android picture-in-picture. Automatic entry
+requires an active, playing local video and an attached visible surface.
+Starting a tracked picker or other deliberate activity excursion suppresses it
+until the result or foreground return. The app uses audio on background entry
+when video cannot enter PiP. The player controls also offer an explicit
+picture-in-picture action for playing video. PiP transport checks the active
+source occurrence before applying a command.
 
 `PlayerUiListTest` covers real main/popup UI construction, binding reuse and
 teardown with a controlled player, and separately controls replacement construction

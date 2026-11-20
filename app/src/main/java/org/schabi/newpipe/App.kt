@@ -34,7 +34,6 @@ import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.services.youtube.extractors.YoutubeStreamExtractor
 import org.schabi.newpipe.ktx.hasAssignableCause
-import org.schabi.newpipe.pvc.bus.PvcSharedPrefsListenerToEventsBridge
 import org.schabi.newpipe.settings.CaptchaCookies
 import org.schabi.newpipe.settings.DeviceCredentials
 import org.schabi.newpipe.settings.NewPipeSettings
@@ -71,7 +70,6 @@ open class App :
         private set
 
     // Held here because SharedPreferences only keeps weak references to its listeners.
-    private lateinit var prefsChangeListener: PvcSharedPrefsListenerToEventsBridge
 
     var notificationsRequested = false
         private set
@@ -110,9 +108,6 @@ open class App :
 
         SettingsPreferences.flushOnActivityStop(this)
         extractorSettings = PvcExtractorSettings(this).apply { initExtractorConfig() }
-        prefsChangeListener = PvcSharedPrefsListenerToEventsBridge(applicationContext)
-        SettingsPreferences.get(applicationContext)
-            .registerOnSharedPreferenceChangeListener(prefsChangeListener)
 
         // Initialize settings first because other initializations can use its values
         NewPipeSettings.initSettings(this)

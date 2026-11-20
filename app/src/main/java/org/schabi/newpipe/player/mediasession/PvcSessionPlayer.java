@@ -15,6 +15,8 @@ import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
 
 import org.schabi.newpipe.R;
+import org.schabi.newpipe.player.DownloadedPlayback;
+import org.schabi.newpipe.player.helper.PlayerHelper;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
 import org.schabi.newpipe.player.playqueue.PlayQueueItem;
 import org.schabi.newpipe.util.image.ImageStrategy;
@@ -98,6 +100,9 @@ public final class PvcSessionPlayer extends SimpleBasePlayer {
                 COMMAND_GET_TIMELINE, COMMAND_GET_CURRENT_MEDIA_ITEM, COMMAND_GET_METADATA,
                 COMMAND_SET_MEDIA_ITEM, COMMAND_PLAY_PAUSE, COMMAND_PREPARE, COMMAND_STOP);
         final State.Builder state = new State.Builder();
+        if (player != null && player.getDownload() != null && !player.exoPlayerIsNull()) {
+            return downloadState(player.getDownload(), commands, state);
+        }
         final PlayQueue queue = player == null ? null : player.getPlayQueue();
         // Mode changes can retire or empty a queue before the next metadata refresh.
         // Never reuse its cached timeline or consult a missing selected occurrence.
@@ -176,6 +181,41 @@ public final class PvcSessionPlayer extends SimpleBasePlayer {
             }
         }
         return state.setAvailableCommands(commands.build()).build();
+    }
+
+    private State downloadState(final DownloadedPlayback download, final Commands.Builder commands,
+                                final State.Builder state) {
+        final var engine = player.getExoPlayer();
+        final int seekIncrement = PlayerHelper.retrieveSeekDurationFromPreferences(player);
+        final long duration = engine.getDuration();
+        final int playbackState = engine.getPlaybackState();
+        commands.addAll(COMMAND_SEEK_TO_DEFAULT_POSITION, COMMAND_SET_SPEED_AND_PITCH,
+                COMMAND_SET_REPEAT_MODE);
+        if (engine.isCurrentMediaItemSeekable()) {
+            commands.addAll(COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, COMMAND_SEEK_BACK,
+                    COMMAND_SEEK_FORWARD);
+        }
+        return state.setAvailableCommands(commands.build())
+                .setPlaylist(List.of(new MediaItemData.Builder(download.occurrence())
+                        .setMediaItem(download.sessionItem(player.getContext()))
+                        .setDurationUs(duration > 0 ? duration * 1000 : C.TIME_UNSET)
+                        .setIsSeekable(engine.isCurrentMediaItemSeekable()).build()))
+                .setCurrentMediaItemIndex(0)
+                .setPlaybackState(playbackState)
+                .setPlayerError(engine.getPlayerError())
+                .setPlaybackSuppressionReason(engine.getPlaybackSuppressionReason())
+                .setIsLoading(playbackState != STATE_IDLE && playbackState != STATE_ENDED
+                        && engine.isLoading())
+                .setPlayWhenReady(engine.getPlayWhenReady(),
+                        PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+                .setPlaybackParameters(engine.getPlaybackParameters())
+                .setRepeatMode(engine.getRepeatMode())
+                .setContentPositionMs(engine.getCurrentPosition())
+                .setSeekBackIncrementMs(seekIncrement)
+                .setSeekForwardIncrementMs(seekIncrement)
+                .setContentBufferedPositionMs(PositionSupplier.getConstant(
+                        engine.getBufferedPosition()))
+                .build();
     }
 
     private List<MediaItemData> buildPlaylist(final PlayQueue queue) {
@@ -273,12 +313,8 @@ public final class PvcSessionPlayer extends SimpleBasePlayer {
         if (browserFuture != null) {
             browserFuture.cancel(false);
         }
-        if (player != null && !player.exoPlayerIsNull()) {
-            if (player.getCasting().isActive()
-                    || player.getCasting().getSession().getConnectionState() != 0) {
-                player.getCasting().stop(false);
-            }
-            player.getExoPlayer().stop();
+        if (player != null) {
+            player.stopPlayback();
         }
         return Futures.immediateVoidFuture();
     }
@@ -313,6 +349,14 @@ public final class PvcSessionPlayer extends SimpleBasePlayer {
     @Override
     protected ListenableFuture<?> handleSeek(final int index, final long positionMs,
                                              final int command) {
+        if (player != null && player.getDownload() != null) {
+            if (positionMs == C.TIME_UNSET) {
+                player.seekToDefault();
+            } else {
+                player.seekTo(positionMs);
+            }
+            return Futures.immediateVoidFuture();
+        }
         if (player != null && player.getPlayQueue() != null) {
             if (!player.getCasting().isActive() && !player.isCurrentSourceSynchronized()
                     && (command == COMMAND_SEEK_BACK || command == COMMAND_SEEK_FORWARD)) {
@@ -359,16 +403,16 @@ public final class PvcSessionPlayer extends SimpleBasePlayer {
 
     @Override
     protected ListenableFuture<?> handleSetRepeatMode(final int repeatMode) {
-        if (player != null && !player.exoPlayerIsNull()) {
-            player.getExoPlayer().setRepeatMode(repeatMode);
+        if (player != null) {
+            player.setRepeatMode(repeatMode);
         }
         return Futures.immediateVoidFuture();
     }
 
     @Override
     protected ListenableFuture<?> handleSetShuffleModeEnabled(final boolean enabled) {
-        if (player != null && !player.exoPlayerIsNull()) {
-            player.getExoPlayer().setShuffleModeEnabled(enabled);
+        if (player != null) {
+            player.setShuffleModeEnabled(enabled);
         }
         return Futures.immediateVoidFuture();
     }

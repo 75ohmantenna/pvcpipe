@@ -16,7 +16,7 @@
     <string name="library_stream_actions">Stream actions</string>
     <string name="library_enqueue_video">Enqueue all in video player</string>
     <string name="library_enqueue_audio">Enqueue all in background</string>
-    <string name="library_enqueue_popup">Enqueue all in popup</string>
+    <string name="library_enqueue_popup">Enqueue all in mini player</string>
     <string name="library_unbookmark_prompt">Remove this playlist from your bookmarks?</string>
     <string name="library_history_sort_key" translatable="false">library_history_most_played</string>
     <string name="library_clear_history">Clear watch history</string>

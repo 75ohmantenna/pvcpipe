@@ -15,3 +15,4 @@ ci ci-bootstrap:
 	$(CI_GRADLE) :ciLint
 	$(CI_GRADLE) :ciAssembleDebug
 	$(CI_GRADLE) :ciAssembleRelease
+	python3 tools/check_playback_apk_manifest.py app/build/outputs/apk/debug app/build/outputs/apk/release

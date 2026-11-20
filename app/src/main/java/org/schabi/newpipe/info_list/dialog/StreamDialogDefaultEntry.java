@@ -82,7 +82,7 @@ public enum StreamDialogDefaultEntry {
     START_HERE_ON_POPUP(R.string.start_here_on_popup, (fragment, item) -> {
             final Context ctx = fragment.requireContext().getApplicationContext();
             fetchItemInfoIfSparse(ctx, item, singlePlayQueue ->
-                NavigationHelper.playOnPopupPlayer(ctx, singlePlayQueue, true));
+                NavigationHelper.playInMiniPlayer(ctx, singlePlayQueue, true));
     }),
 
     SET_AS_PLAYLIST_THUMBNAIL(R.string.set_as_playlist_thumbnail, (fragment, item) -> {
