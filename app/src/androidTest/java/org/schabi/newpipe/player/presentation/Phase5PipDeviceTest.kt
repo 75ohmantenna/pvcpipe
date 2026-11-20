@@ -11,6 +11,8 @@ import android.graphics.Point
 import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,6 +25,7 @@ import androidx.test.espresso.matcher.ViewMatchers.isDisplayingAtLeast
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import io.reactivex.rxjava3.core.Single
 import java.io.Closeable
 import java.io.IOException
@@ -31,6 +34,7 @@ import java.net.ServerSocket
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -60,6 +64,72 @@ class Phase5PipDeviceTest {
     private val context = instrumentation.targetContext
     private val automation get() = instrumentation.uiAutomation
     private val holder = PlayerHolder.getInstance()
+
+    @Test
+    fun predictiveBackPreviewsCancelsAndMinimizesTheOwnedPlayback() = withPlayingVideo { activity, player, engine, selection ->
+        val sheet = main { activity.findViewById<View>(R.id.fragment_player_holder) }
+        val overlay = main { activity.findViewById<View>(R.id.overlay_layout) }
+        val behavior = main { BottomSheetBehavior.from(sheet) }
+        val initialTranslation = main { sheet.translationY }
+        val initialAlpha = main { overlay.alpha }
+        val focus = main { activity.currentFocus }
+        val y = main { activity.window.decorView.height * 0.55f }
+        val end = main { activity.window.decorView.width * 0.40f }
+
+        swipeBack(y, end, commit = false) {
+            await("edge Back moves the expanded sheet during the gesture") {
+                main {
+                    sheet.translationY > initialTranslation && overlay.alpha > initialAlpha &&
+                        behavior.state == BottomSheetBehavior.STATE_EXPANDED
+                }
+            }
+        }
+        await("cancel restores the layout and focus") {
+            main {
+                sheet.translationY == initialTranslation && overlay.alpha == initialAlpha &&
+                    activity.currentFocus === focus && behavior.state == BottomSheetBehavior.STATE_EXPANDED
+            }
+        }
+        assertPlaybackOwner(player, engine, selection)
+
+        swipeBack(y, end, commit = true) {
+            await("the second gesture previews minimization") { main { sheet.translationY > initialTranslation } }
+        }
+        await("completed Back settles in the mini player") {
+            main { behavior.state == BottomSheetBehavior.STATE_COLLAPSED && !activity.isFinishing }
+        }
+        assertEquals(initialTranslation, main { sheet.translationY })
+        assertPlaybackOwner(player, engine, selection)
+        assertVisibleAdvancingVideo(player)
+    }
+
+    private fun swipeBack(y: Float, end: Float, commit: Boolean, inspect: () -> Unit) {
+        val start = 1f
+        val downTime = SystemClock.uptimeMillis()
+        fun inject(action: Int, x: Float) {
+            val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            try {
+                assertTrue("Inject edge Back motion", automation.injectInputEvent(event, true))
+            } finally {
+                event.recycle()
+            }
+        }
+        inject(MotionEvent.ACTION_DOWN, start)
+        var position = start
+        var shouldCommit = false
+        try {
+            for (step in 1..8) {
+                SystemClock.sleep(35)
+                position = start + (end - start) * step / 8
+                inject(MotionEvent.ACTION_MOVE, position)
+            }
+            inspect()
+            shouldCommit = commit
+        } finally {
+            inject(if (shouldCommit) MotionEvent.ACTION_UP else MotionEvent.ACTION_CANCEL, position)
+        }
+    }
 
     @Test
     fun explicitControlShowsDecodedVideoInTheSamePlayback() = withPlayingVideo { activity, player, engine, selection ->

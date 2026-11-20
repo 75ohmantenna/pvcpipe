@@ -9,6 +9,7 @@ import java.io.ByteArrayOutputStream
 import java.io.ObjectInputStream
 import java.io.ObjectOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -36,6 +37,21 @@ class PlayQueueOccurrenceTest {
         assertEquals("Phase 4 item", item.title)
         assertEquals(1_200L, item.recoveryPosition)
         assertEquals(item.occurrenceId, roundTrip(item).occurrenceId)
+    }
+
+    @Test
+    fun queueWrittenBeforePredictiveBackRetainsSelectionAndHistory() {
+        val bytes = checkNotNull(javaClass.getResourceAsStream("/legacy/0.3.2/play-queue-before-predictive-back.ser"))
+        val queue = bytes.use { ObjectInputStream(it).use { input -> input.readObject() as PlayQueue } }
+
+        assertEquals(1, queue.index)
+        assertEquals("https://example.test/current", queue.item?.url)
+        assertEquals(7_300L, queue.item?.recoveryPosition)
+        assertTrue(queue.hasPrevious())
+        assertEquals(1, queue.index)
+        assertTrue(queue.previous())
+        assertEquals("https://example.test/previous", queue.item?.url)
+        assertFalse(queue.hasPrevious())
     }
 
     private fun newItem() = PlayQueueItem(

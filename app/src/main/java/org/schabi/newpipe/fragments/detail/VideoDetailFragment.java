@@ -214,6 +214,11 @@ public final class VideoDetailFragment
 
     private BottomSheetBehavior<FrameLayout> bottomSheetBehavior;
     private BottomSheetBehavior.BottomSheetCallback bottomSheetCallback;
+    @Nullable
+    private View backPreviewSheet;
+    private float backPreviewStartTranslation;
+    private float backPreviewStartOverlayAlpha;
+    private int backPreviewDistance;
     private int miniPlayerBottomInset = 0;
     private BroadcastReceiver broadcastReceiver;
 
@@ -423,6 +428,7 @@ public final class VideoDetailFragment
 
     @Override
     public void onDestroyView() {
+        cancelBackPreview();
         cancelPendingDetailRender();
         super.onDestroyView();
         pagerScroll.detach();
@@ -725,6 +731,11 @@ public final class VideoDetailFragment
 
     @Override
     public boolean onBackPressed() {
+        final Optional<MainPlayerUi> playerUi = playerWithOpenItemsList();
+        if (playerUi.isPresent()) {
+            playerUi.get().closeItemsList();
+            return true;
+        }
         if (pagerScroll.onBackPressed()) {
             return true;
         }
@@ -761,6 +772,76 @@ public final class VideoDetailFragment
 
         setupFromHistoryItem(previous);
 
+        return true;
+    }
+
+    private Optional<MainPlayerUi> playerWithOpenItemsList() {
+        return Optional.ofNullable(player)
+                .flatMap(active -> active.UIs().get(MainPlayerUi.class))
+                .filter(MainPlayerUi::isAnyListViewOpen);
+    }
+
+    private boolean canPreviewMinimize() {
+        return binding != null && bottomSheetBehavior != null
+                && bottomSheetBehavior.getState() == BottomSheetBehavior.STATE_EXPANDED
+                && playerWithOpenItemsList().isEmpty() && !pagerScroll.hasBackHistory()
+                && !isFullscreen()
+                && !STACK.hasPrevious()
+                && (!isPlayerAvailable() || !player.videoPlayerSelected()
+                || player.getPlayQueue() == null || !player.getPlayQueue().hasPrevious());
+    }
+
+    public boolean startBackPreview(@NonNull final View sheet) {
+        if (!canPreviewMinimize() || !(sheet.getParent() instanceof View parent)) {
+            return false;
+        }
+        final int distance = parent.getHeight() - bottomSheetBehavior.getPeekHeight()
+                - sheet.getTop();
+        if (distance <= 0) {
+            return false;
+        }
+        backPreviewSheet = sheet;
+        backPreviewDistance = distance;
+        backPreviewStartTranslation = sheet.getTranslationY();
+        backPreviewStartOverlayAlpha = binding.overlayLayout.getAlpha();
+        return true;
+    }
+
+    public void updateBackPreview(final float progress) {
+        if (backPreviewSheet == null) {
+            return;
+        }
+        if (!canPreviewMinimize()) {
+            cancelBackPreview();
+            return;
+        }
+        backPreviewSheet.setTranslationY(backPreviewStartTranslation + backPreviewDistance
+                * progress);
+        binding.overlayLayout.setAlpha(backPreviewStartOverlayAlpha
+                + (MAX_OVERLAY_ALPHA - backPreviewStartOverlayAlpha) * progress);
+    }
+
+    public void cancelBackPreview() {
+        if (backPreviewSheet != null) {
+            backPreviewSheet.setTranslationY(backPreviewStartTranslation);
+            binding.overlayLayout.setAlpha(backPreviewStartOverlayAlpha);
+            backPreviewSheet = null;
+        }
+    }
+
+    public boolean commitBackPreview() {
+        final View sheet = backPreviewSheet;
+        final boolean minimize = sheet != null && canPreviewMinimize();
+        final int offset = minimize
+                ? Math.round(sheet.getTranslationY() - backPreviewStartTranslation) : 0;
+        cancelBackPreview();
+        if (!minimize) {
+            return false;
+        }
+        // Start the normal bottom-sheet settling animation at the gesture's visual position.
+        sheet.offsetTopAndBottom(offset);
+        restoreDefaultOrientation();
+        changePlayerPresentation(PresentationEvent.MINIMIZE);
         return true;
     }
 

@@ -927,7 +927,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
     }
 
     @Override
-    protected boolean isAnyListViewOpen() {
+    public boolean isAnyListViewOpen() {
         return isQueueVisible || areSegmentsVisible;
     }
 

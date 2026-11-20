@@ -82,6 +82,19 @@ public class PvcHostFragment extends Fragment {
         return false;
     }
 
+    public static boolean hasBackHistory(final FragmentManager manager) {
+        for (final Fragment fragment : manager.getFragments()) {
+            if (fragment instanceof PvcHostFragment host && host.isVisible()) {
+                final FragmentManager childManager = host.getChildFragmentManager();
+                if (hasBackHistory(childManager) || (host.getUserVisibleHint()
+                        && childManager.getBackStackEntryCount() > 0)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /**
      * Finds the nearest host among the fragment's ancestors.
      *

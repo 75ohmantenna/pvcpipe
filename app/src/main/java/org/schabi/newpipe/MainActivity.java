@@ -42,6 +42,7 @@ import android.webkit.WebView;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
+import androidx.activity.BackEventCompat;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -138,12 +139,51 @@ public class MainActivity extends AppCompatActivity {
 
     private SharedPreferences sharedPreferences;
     private SharedPreferences.Editor sharedPrefEditor;
+    @Nullable
+    private VideoDetailFragment backPreview;
     private final OnBackPressedCallback backCallback = new OnBackPressedCallback(true) {
         @Override
+        public void handleOnBackStarted(@NonNull final BackEventCompat event) {
+            cancelBackPreview();
+            if (ownsPipVideoSlot()) {
+                return;
+            }
+            final Fragment fragment = getSupportFragmentManager()
+                    .findFragmentById(R.id.fragment_player_holder);
+            if (fragment instanceof VideoDetailFragment detail
+                    && detail.startBackPreview(mainBinding.fragmentPlayerHolder)) {
+                backPreview = detail;
+            }
+        }
+
+        @Override
+        public void handleOnBackProgressed(@NonNull final BackEventCompat event) {
+            if (backPreview != null) {
+                backPreview.updateBackPreview(event.getProgress());
+            }
+        }
+
+        @Override
+        public void handleOnBackCancelled() {
+            cancelBackPreview();
+        }
+
+        @Override
         public void handleOnBackPressed() {
-            handleBackPressed();
+            final VideoDetailFragment detail = backPreview;
+            backPreview = null;
+            if (detail == null || !detail.commitBackPreview()) {
+                handleBackPressed();
+            }
         }
     };
+
+    private void cancelBackPreview() {
+        if (backPreview != null) {
+            backPreview.cancelBackPreview();
+            backPreview = null;
+        }
+    }
     /*//////////////////////////////////////////////////////////////////////////
     // Activity's LifeCycle
     //////////////////////////////////////////////////////////////////////////*/
@@ -444,6 +484,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onPause() {
+        cancelBackPreview();
         browseResumed = false;
         playbackExcursions.onPause();
         super.onPause();

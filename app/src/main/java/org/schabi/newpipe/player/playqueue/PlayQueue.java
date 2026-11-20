@@ -13,6 +13,7 @@ import org.schabi.newpipe.player.playqueue.PlayQueueEvent.RemoveEvent;
 import org.schabi.newpipe.player.playqueue.PlayQueueEvent.ReorderEvent;
 import org.schabi.newpipe.player.playqueue.PlayQueueEvent.SelectEvent;
 
+import java.io.Serial;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -37,6 +38,9 @@ import io.reactivex.rxjava3.subjects.PublishSubject;
  * </p>
  */
 public abstract class PlayQueue implements Serializable {
+    // Match the default ID used by queues written before predictive Back.
+    @Serial
+    private static final long serialVersionUID = 4947157011252863472L;
     public static final boolean DEBUG = MainActivity.DEBUG;
     @NonNull
     private final AtomicInteger queueIndex;
@@ -538,7 +542,7 @@ public abstract class PlayQueue implements Serializable {
      * @return true if history had at least two entries and selection was requested
      * */
     public synchronized boolean previous() {
-        if (history.size() <= 1) {
+        if (!hasPrevious()) {
             return false;
         }
 
@@ -548,6 +552,10 @@ public abstract class PlayQueue implements Serializable {
         setIndex(indexOf(last));
 
         return true;
+    }
+
+    public synchronized boolean hasPrevious() {
+        return history.size() > 1;
     }
 
     /*
