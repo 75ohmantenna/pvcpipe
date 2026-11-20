@@ -596,6 +596,7 @@ class Phase5PipDeviceTest {
             val position = main { engine.currentPosition }
             options[0].performClick()
             compose.onNodeWithText(context.getString(R.string.library_enqueue_popup)).performClick()
+            compose.waitForIdle()
             await("the playlist enqueue action appends a new occurrence", { routePlaybackDetails(player) }) {
                 main {
                     val queue = player.playQueue
@@ -609,6 +610,7 @@ class Phase5PipDeviceTest {
 
             options[0].performClick()
             compose.onNodeWithText(context.getString(R.string.popup_player)).performClick()
+            compose.waitForIdle()
             await("the playlist mini-player start replaces the current queue", { routePlaybackDetails(player) }) {
                 main {
                     val queue = player.playQueue
