@@ -6,10 +6,12 @@ package org.schabi.newpipe.player.presentation
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.AppOpsManager
 import android.content.Intent
 import android.graphics.Point
 import android.graphics.Rect
 import android.os.Build
+import android.os.Process
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -38,6 +40,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.schabi.newpipe.MainActivity
@@ -163,6 +166,43 @@ class Phase5PipDeviceTest {
         }
         assertPlaybackOwner(player, engine, selection)
         assertVisibleAdvancingVideo(player, pinned = true)
+    }
+
+    @Test
+    fun deniedPipKeepsExplicitPlaybackAndHomeContinuesAsAudio() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("deniedPipEmulator") == "true")
+        withPlayingVideo { activity, player, engine, selection ->
+            val operations = checkNotNull(context.getSystemService(AppOpsManager::class.java))
+            assertEquals(
+                AppOpsManager.MODE_IGNORED,
+                operations.checkOpNoThrow(AppOpsManager.OPSTR_PICTURE_IN_PICTURE, Process.myUid(), context.packageName)
+            )
+            main {
+                SettingsPreferences.get(context).edit()
+                    .putString(
+                        context.getString(R.string.minimize_on_exit_key),
+                        context.getString(R.string.minimize_on_exit_popup_key)
+                    )
+                    .apply()
+                activity.updatePictureInPicture()
+                activity.requestPlaybackPictureInPicture()
+            }
+            assertFalse(main { activity.isInPictureInPictureMode })
+            assertPlaybackOwner(player, engine, selection)
+            assertVisibleAdvancingVideo(player)
+
+            assertTrue("Start Android Home", automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
+            await("denied PiP leaves the same engine playing audio in the background") {
+                main {
+                    !activity.hasWindowFocus() && !activity.isInPictureInPictureMode && engine.isPlaying &&
+                        engine.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) &&
+                        !engine.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+                }
+            }
+            assertPlaybackOwner(player, engine, selection)
+            val position = main { engine.currentPosition }
+            await("the audio clock advances after Home") { main { engine.currentPosition > position + 200 } }
+        }
     }
 
     @Test
