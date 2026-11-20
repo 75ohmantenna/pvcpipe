@@ -214,23 +214,27 @@ class Phase5PipDeviceTest {
     }
 
     @Test
-    fun canReenterPictureInPictureAfterExpansion() = withPlayingVideo { activity, player, engine, selection ->
-        assertVisibleAdvancingVideo(player)
-        requestPictureInPicture(activity, selection)
-        val useMenu = InstrumentationRegistry.getArguments().getString("expandPipFromMenu") == "true"
-        repeat(2) {
-            if (useMenu) {
-                clickPipMenuItem("Expand") { node ->
-                    node.findAccessibilityNodeInfosByViewId("com.android.systemui:id/expand_button")
-                }
-                awaitExpandedPlayback(activity, player)
-            } else {
-                expandPictureInPicture(activity, player)
-            }
+    fun canReenterPictureInPictureAfterExpansion() {
+        val arguments = InstrumentationRegistry.getArguments()
+        assumeTrue("PiP re-entry has a separate device replay", arguments.getString("replayPipReentry") == "true")
+        withPlayingVideo { activity, player, engine, selection ->
             assertVisibleAdvancingVideo(player)
-            requestPictureInPicture(activity, selection, "reopens PiP after expansion")
-            assertPlaybackOwner(player, engine, selection)
-            assertVisibleAdvancingVideo(player, pinned = true)
+            requestPictureInPicture(activity, selection)
+            val useMenu = arguments.getString("expandPipFromMenu") == "true"
+            repeat(2) {
+                if (useMenu) {
+                    clickPipMenuItem("Expand") { node ->
+                        node.findAccessibilityNodeInfosByViewId("com.android.systemui:id/expand_button")
+                    }
+                    awaitExpandedPlayback(activity, player)
+                } else {
+                    expandPictureInPicture(activity, player)
+                }
+                assertVisibleAdvancingVideo(player)
+                requestPictureInPicture(activity, selection, "reopens PiP after expansion")
+                assertPlaybackOwner(player, engine, selection)
+                assertVisibleAdvancingVideo(player, pinned = true)
+            }
         }
     }
 
