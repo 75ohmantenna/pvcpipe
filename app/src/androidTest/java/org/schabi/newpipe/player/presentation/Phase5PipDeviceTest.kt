@@ -10,11 +10,14 @@ import android.app.AppOpsManager
 import android.content.Intent
 import android.graphics.Point
 import android.graphics.Rect
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Process
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.Display
+import android.view.Surface
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.result.contract.ActivityResultContracts
@@ -139,6 +142,35 @@ class Phase5PipDeviceTest {
         enterThroughPlayerControls(activity, player)
         assertPlaybackOwner(player, engine, selection)
         assertVisibleAdvancingVideo(player, pinned = true)
+    }
+
+    @Test
+    fun rotatingWhilePinnedKeepsDecodedVideoAndPlaybackOwnership() = withPlayingVideo { activity, player, engine, selection ->
+        val display = checkNotNull(context.getSystemService(DisplayManager::class.java))
+            .getDisplay(Display.DEFAULT_DISPLAY)
+        val originalRotation = display.rotation
+        val rotated = (originalRotation + Surface.ROTATION_90) % 4
+        requestPictureInPicture(activity, selection)
+        assertVisibleAdvancingVideo(player, pinned = true)
+        try {
+            for (rotation in listOf(rotated, originalRotation)) {
+                assertTrue("Set display rotation to $rotation", automation.setRotation(rotation))
+                await("the display rotates to $rotation with PVCPipe pinned", {
+                    " (rotation=${display.rotation}, bounds=${pinnedBounds()}, " +
+                        "playback=${main { playbackDetails(activity, selection) }})"
+                }) {
+                    display.rotation == rotation && pinnedBounds() != null &&
+                        main { activity.isInPictureInPictureMode }
+                }
+                assertPlaybackOwner(player, engine, selection)
+                assertVisibleAdvancingVideo(player, pinned = true)
+            }
+            expandPictureInPicture(activity, player)
+            assertPlaybackOwner(player, engine, selection)
+            assertVisibleAdvancingVideo(player)
+        } finally {
+            assertTrue("Release the test rotation lock", automation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE))
+        }
     }
 
     @Test
