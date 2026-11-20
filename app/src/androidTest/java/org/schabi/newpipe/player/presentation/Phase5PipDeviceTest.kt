@@ -34,6 +34,8 @@ import androidx.test.espresso.matcher.ViewMatchers.isDisplayingAtLeast
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import io.reactivex.rxjava3.core.Single
 import java.io.Closeable
@@ -179,11 +181,36 @@ class Phase5PipDeviceTest {
                     // Accessibility can omit the pinned window during display relayout.
                     assertVisibleAdvancingVideo(player)
                 }
-                expandPictureInPicture(activity, player)
+                performPinnedWindowAction(AccessibilityNodeInfo.ACTION_EXPAND, "expand")
+                awaitInlinePlaybackAfterRotation(player, selection)
                 assertPlaybackOwner(player, engine, selection)
                 assertVisibleAdvancingVideo(player)
             } finally {
                 assertTrue("Release the test rotation lock", automation.setRotation(UiAutomation.ROTATION_UNFREEZE))
+            }
+        }
+    }
+
+    private fun awaitInlinePlaybackAfterRotation(player: Player, selection: PlayQueueItem) {
+        fun resumedHost() = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+            .filterIsInstance<MainActivity>().singleOrNull()
+        await("the resumed host shows the inline video after rotation", {
+            main {
+                val host = resumedHost() ?: return@main " (no resumed MainActivity)"
+                val sheet = host.findViewById<View>(R.id.fragment_player_holder)
+                " (sheetState=${sheet?.let { BottomSheetBehavior.from(it).state }}, " +
+                    "playback=${playbackDetails(host, selection)})"
+            }
+        }) {
+            main {
+                val host = resumedHost() ?: return@main false
+                val ui = player.UIs().get(MainPlayerUi::class.java).orElse(null)
+                    ?: return@main false
+                val sheet = host.findViewById<View>(R.id.fragment_player_holder)
+                host.hasWindowFocus() && !host.isInPictureInPictureMode &&
+                    holder.player.orElse(null) === player && surfaceBounds(player) != null &&
+                    ui.binding.surfaceView.windowToken == host.window.decorView.windowToken &&
+                    sheet != null && BottomSheetBehavior.from(sheet).state == BottomSheetBehavior.STATE_EXPANDED
             }
         }
     }
