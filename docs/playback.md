@@ -304,6 +304,13 @@ Engine creation also retries readiness for an already attached UI. The fragment
 owns inline layout, Android owns the PiP window, and the legacy popup UI still
 owns the explicit floating popup route.
 
+Back closes an open queue or chapter panel, exits fullscreen, or returns
+through available detail and playback history. When Back would minimize the
+expanded detail, the edge gesture previews the move to the mini player. A
+cancel keeps the expanded layout and focus. Completing the gesture minimizes
+the same playback occurrence. With the mini player already visible, Back
+uses the browse stack and applies the background behavior when leaving.
+
 **Continue as audio** is the default background behavior. An existing explicit
 popup background choice selects Android picture-in-picture. Automatic entry
 requires an active, playing local video and an attached visible surface.
