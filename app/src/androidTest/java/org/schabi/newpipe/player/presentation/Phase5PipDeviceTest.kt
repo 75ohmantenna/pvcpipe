@@ -8,7 +8,6 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.AppOpsManager
 import android.app.UiAutomation
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Point
@@ -28,6 +27,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.media3.common.C
 import androidx.media3.common.Player as EnginePlayer
+import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayingAtLeast
@@ -229,17 +229,23 @@ class Phase5PipDeviceTest {
         assertVisibleAdvancingVideo(player, pinned = true)
         assertFalse(main { BrowseNavigationHost.find(fragments)?.currentDestination is BrowseDestination.Feed })
 
-        context.startActivity(BrowseIntents.feedIntent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        await("the Feed route is visible after the same activity exits PiP", {
-            main { playbackDetails(activity, selection) }
-        }) {
-            main {
-                !activity.isDestroyed && !activity.isInPictureInPictureMode && activity.hasWindowFocus() &&
-                    BrowseNavigationHost.find(fragments)?.currentDestination is BrowseDestination.Feed
+        val launchIntent = main { activity.intent }
+        try {
+            context.startActivity(BrowseIntents.feedIntent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            await("the Feed route is visible after the same activity exits PiP", {
+                main { playbackDetails(activity, selection) }
+            }) {
+                main {
+                    !activity.isDestroyed && !activity.isInPictureInPictureMode && activity.hasWindowFocus() &&
+                        BrowseNavigationHost.find(fragments)?.currentDestination is BrowseDestination.Feed
+                }
             }
+            assertPlaybackOwner(player, engine, selection)
+            assertVisibleAdvancingVideo(player)
+        } finally {
+            // ActivityScenario tracks callbacks that match the original launcher intent.
+            main { activity.intent = launchIntent }
         }
-        assertPlaybackOwner(player, engine, selection)
-        assertVisibleAdvancingVideo(player)
     }
 
     @Test
@@ -510,6 +516,7 @@ class Phase5PipDeviceTest {
         val oldFullscreen = if (prefs.contains(fullscreen)) prefs.getBoolean(fullscreen, false) else null
         val leaving = context.getString(R.string.minimize_on_exit_key)
         val oldLeaving = prefs.getString(leaving, null)
+        val activities = AtomicReference<MainActivity>()
         try {
             val stream = StreamInfo(
                 serviceId,
@@ -545,28 +552,28 @@ class Phase5PipDeviceTest {
                 .putBoolean(fullscreen, false)
                 .putString(leaving, context.getString(R.string.minimize_on_exit_background_key))
                 .apply()
-            val activity = instrumentation.startActivitySync(
-                Intent.makeRestartActivityTask(ComponentName(context, MainActivity::class.java))
-            ) as MainActivity
-            try {
-                main {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activities.set(activity)
                     InfoCache.getInstance().putInfo(serviceId, syntheticUrl, stream, InfoCache.Type.STREAM)
                     NavigationHelper.playOnMainPlayer(activity, queue)
                 }
                 await("the detail screen is ready for explicit playback", {
                     main {
+                        val activity = activities.get()
                         " (destroyed=${activity.isDestroyed}, focused=${activity.hasWindowFocus()}, " +
                             "detailButtonShown=${activity.findViewById<View>(R.id.detail_thumbnail_play_button)?.isShown})"
                     }
                 }) {
                     main {
+                        val activity = activities.get()
                         activity.hasWindowFocus() &&
                             activity.findViewById<View>(R.id.detail_thumbnail_play_button)?.isShown == true
                     }
                 }
                 onView(withId(R.id.detail_thumbnail_root_layout)).perform(click())
                 await("real service owns a playing, visible video occurrence", {
-                    main { playbackDetails(activity, occurrence) }
+                    main { playbackDetails(activities.get(), occurrence) }
                 }) {
                     main {
                         val player = holder.player.orElse(null)
@@ -583,9 +590,7 @@ class Phase5PipDeviceTest {
                 val selected = main { checkNotNull(player.playQueue?.item) }
                 main { engine.repeatMode = EnginePlayer.REPEAT_MODE_ONE }
 
-                observe(activity, player, engine, selected)
-            } finally {
-                main { if (!activity.isDestroyed && !activity.isFinishing) activity.finish() }
+                observe(activities.get(), player, engine, selected)
             }
         } finally {
             main { if (holder.isPlayerOpen) holder.stopService() }
