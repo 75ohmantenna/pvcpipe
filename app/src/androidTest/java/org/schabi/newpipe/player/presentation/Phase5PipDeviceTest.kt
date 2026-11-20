@@ -25,13 +25,23 @@ import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.media3.common.C
 import androidx.media3.common.Player as EnginePlayer
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.Espresso.openActionBarOverflowOrOptionsMenu
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayingAtLeast
 import androidx.test.espresso.matcher.ViewMatchers.withId
+import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -51,31 +61,43 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.schabi.newpipe.MainActivity
+import org.schabi.newpipe.NewPipeDatabase
 import org.schabi.newpipe.R
+import org.schabi.newpipe.RouterActivity
+import org.schabi.newpipe.database.stream.model.StreamEntity
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamType
 import org.schabi.newpipe.extractor.stream.VideoStream
+import org.schabi.newpipe.local.playlist.LocalPlaylistManager
 import org.schabi.newpipe.navigation.BrowseDestination
 import org.schabi.newpipe.navigation.BrowseIntents
 import org.schabi.newpipe.navigation.BrowseNavigationHost
 import org.schabi.newpipe.player.Player
+import org.schabi.newpipe.player.PlayerType
 import org.schabi.newpipe.player.helper.PlayerHolder
+import org.schabi.newpipe.player.notification.NotificationUtil
 import org.schabi.newpipe.player.playqueue.PlayQueueItem
 import org.schabi.newpipe.player.playqueue.SinglePlayQueue
 import org.schabi.newpipe.player.ui.MainPlayerUi
 import org.schabi.newpipe.settings.SettingsPreferences
+import org.schabi.newpipe.settings.tabs.Tab
+import org.schabi.newpipe.settings.tabs.TabsManager
 import org.schabi.newpipe.util.InfoCache
 import org.schabi.newpipe.util.NavigationHelper
 
 @RunWith(AndroidJUnit4::class)
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class Phase5PipDeviceTest {
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val automation get() = instrumentation.uiAutomation
@@ -509,8 +531,144 @@ class Phase5PipDeviceTest {
         assertSame("The playing occurrence is unchanged", selection, main { player.playQueue?.item })
     }
 
+    @Test
+    fun savedPopupShareActionReplacesTheQueueInTheMiniPlayer() = withPlayingVideo(duplicate = true, legacyRoute = true) { activity, player, _, selection ->
+        val prefs = SettingsPreferences.get(context)
+        val key = context.getString(R.string.preferred_open_action_key)
+        val saved = prefs.getString(key, null)
+        try {
+            assertTrue(prefs.edit().putString(key, context.getString(R.string.popup_player_key)).commit())
+            main {
+                activity.startActivity(
+                    Intent(Intent.ACTION_SEND)
+                        .setClass(activity, RouterActivity::class.java)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, selection.url)
+                )
+            }
+            await("the saved share action replaces the queue with the routed stream", { routePlaybackDetails(player) }) {
+                main {
+                    val queue = player.playQueue
+                    queue?.size() == 1 && queue.item?.url == selection.url &&
+                        queue.item?.occurrenceId != selection.occurrenceId && player.isCurrentSourceSynchronized
+                }
+            }
+            assertPlayingInMiniPlayer(player)
+        } finally {
+            val restore = prefs.edit()
+            if (saved == null) restore.remove(key) else restore.putString(key, saved)
+            restore.commit()
+        }
+    }
+
+    @Test
+    fun holdingTheStreamMiniPlayerActionAppendsWithoutRestarting() = withPlayingVideo(legacyRoute = true) { _, player, engine, selection ->
+        val label = context.getString(R.string.open_in_popup_mode)
+        val position = main { engine.currentPosition }
+        if (compose.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isEmpty()) {
+            compose.onNodeWithContentDescription(context.getString(R.string.stream_detail_show_actions)).performClick()
+        }
+        compose.onNodeWithContentDescription(label).performSemanticsAction(SemanticsActions.OnLongClick)
+        await("the mini-player action appends the same URL as a new occurrence") {
+            main {
+                val queue = player.playQueue
+                val appended = queue?.getItem(1)
+                queue?.size() == 2 && appended != null && appended.url == selection.url && appended.occurrenceId != selection.occurrenceId
+            }
+        }
+        assertPlayingInMiniPlayer(player)
+        assertPlaybackOwner(player, engine, selection)
+        assertTrue("The ongoing clock did not restart", main { engine.currentPosition >= position })
+    }
+
+    @Test
+    fun localPlaylistMiniPlayerMenuAppendsAndReplacesPlayback() = withPlayingVideo(legacyRoute = true) { activity, player, engine, selection ->
+        val manager = LocalPlaylistManager(NewPipeDatabase.getInstance(context))
+        val name = "Phase 5 route replay ${selection.occurrenceId}"
+        checkNotNull(manager.createPlaylist(name, listOf(StreamEntity(selection))).blockingGet())
+        val playlist = manager.playlists.blockingFirst().single { it.orderingName == name }
+        try {
+            pressBack()
+            assertPlayingInMiniPlayer(player)
+            main { NavigationHelper.openLocalPlaylistFragment(activity.supportFragmentManager, playlist.uid, name) }
+            val options = compose.onAllNodesWithContentDescription(context.getString(R.string.more_options))
+            compose.waitUntil(15000) { options.fetchSemanticsNodes().size >= 2 }
+            val position = main { engine.currentPosition }
+            options[0].performClick()
+            compose.onNodeWithText(context.getString(R.string.library_enqueue_popup)).performClick()
+            await("the playlist enqueue action appends a new occurrence", { routePlaybackDetails(player) }) {
+                main {
+                    val queue = player.playQueue
+                    val appended = queue?.getItem(1)
+                    queue?.size() == 2 && appended != null && appended.url == selection.url && appended.occurrenceId != selection.occurrenceId
+                }
+            }
+            assertPlayingInMiniPlayer(player)
+            assertPlaybackOwner(player, engine, selection)
+            assertTrue("The ongoing clock did not restart", main { engine.currentPosition >= position })
+
+            options[0].performClick()
+            compose.onNodeWithText(context.getString(R.string.popup_player)).performClick()
+            await("the playlist mini-player start replaces the current queue", { routePlaybackDetails(player) }) {
+                main {
+                    val queue = player.playQueue
+                    queue?.size() == 1 && queue.item?.url == selection.url &&
+                        queue.item?.occurrenceId != selection.occurrenceId && player.isCurrentSourceSynchronized
+                }
+            }
+            main { if (!player.isPlaying) player.play() }
+            assertPlayingInMiniPlayer(player)
+        } finally {
+            manager.updatePlaylists(emptyList(), listOf(playlist.uid)).blockingAwait()
+        }
+    }
+
+    @Test
+    fun notificationQueueSwitchReturnsTheSamePlaybackToTheMiniPlayer() = withPlayingVideo(legacyRoute = true) { _, player, engine, selection ->
+        await("playback starts far enough in to detect a clock reset") { main { engine.currentPosition >= 2000 } }
+        val position = main {
+            val checkpoint = engine.currentPosition
+            player.continuePlaybackAsAudio()
+            assertEquals(PlayerType.AUDIO, player.playerType)
+            NotificationUtil(player.service).contentIntent(player).send()
+            checkpoint
+        }
+        openActionBarOverflowOrOptionsMenu(context)
+        onView(withText(R.string.switch_to_popup)).perform(click())
+        assertPlayingInMiniPlayer(player)
+        assertPlaybackOwner(player, engine, selection)
+        assertTrue("The queue switch restored the playback position", main { engine.currentPosition >= position })
+    }
+
+    private fun assertPlayingInMiniPlayer(player: Player) {
+        await("the in-app mini player is visible and renders video", { routePlaybackDetails(player) }) {
+            main {
+                val activity = resumedMainActivity()
+                val sheet = activity?.findViewById<View>(R.id.fragment_player_holder)
+                activity?.hasWindowFocus() == true && sheet != null &&
+                    BottomSheetBehavior.from(sheet).state == BottomSheetBehavior.STATE_COLLAPSED &&
+                    player.playerType == PlayerType.MAIN && player.isPlaying &&
+                    player.exoPlayer.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+            }
+        }
+        assertVisibleAdvancingVideo(player)
+    }
+
+    private fun resumedMainActivity() = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+        .filterIsInstance<MainActivity>().singleOrNull()
+
+    private fun routePlaybackDetails(player: Player): String = main {
+        val activity = resumedMainActivity()
+        val sheet = activity?.findViewById<View>(R.id.fragment_player_holder)
+        val state = sheet?.let { BottomSheetBehavior.from(it).state }
+        " (focused=${activity?.hasWindowFocus()}, sheet=$state, type=${player.playerType}, " +
+            "queue=${player.playQueue?.size()}, synchronized=${player.isCurrentSourceSynchronized}, " +
+            "playing=${player.isPlaying})"
+    }
+
     private fun withPlayingVideo(
         duplicate: Boolean = false,
+        legacyRoute: Boolean = false,
         observe: (MainActivity, Player, EnginePlayer, PlayQueueItem) -> Unit
     ) {
         val emulator = Build.FINGERPRINT.startsWith("generic") ||
@@ -535,7 +693,11 @@ class Phase5PipDeviceTest {
         val format = if (Build.VERSION.SDK_INT == 37) MediaFormat.WEBM else MediaFormat.MPEG_4
         val media = instrumentation.context.assets.open("phase5-pip.${format.suffix}").use { it.readBytes() }
         val fixture = VideoFixture(media, format)
-        val syntheticUrl = "https://example.invalid/pip-fixture-$id/"
+        val syntheticUrl = if (legacyRoute) {
+            ServiceList.Bitchute.streamLHFactory.getUrl(id)
+        } else {
+            "https://example.invalid/pip-fixture-$id/"
+        }
         val serviceId = ServiceList.Bitchute.serviceId
         val prefs = SettingsPreferences.get(context)
         val autoplay = context.getString(R.string.autoplay_key)
@@ -544,6 +706,10 @@ class Phase5PipDeviceTest {
         val oldFullscreen = if (prefs.contains(fullscreen)) prefs.getBoolean(fullscreen, false) else null
         val leaving = context.getString(R.string.minimize_on_exit_key)
         val oldLeaving = prefs.getString(leaving, null)
+        val savedTabs = context.getString(R.string.saved_tabs_key)
+        val oldTabs = prefs.getString(savedTabs, null)
+        val comments = context.getString(R.string.show_comments_key)
+        val oldComments = if (prefs.contains(comments)) prefs.getBoolean(comments, true) else null
         val activities = AtomicReference<MainActivity>()
         try {
             val stream = StreamInfo(
@@ -580,8 +746,13 @@ class Phase5PipDeviceTest {
                 .putBoolean(fullscreen, false)
                 .putString(leaving, context.getString(R.string.minimize_on_exit_background_key))
                 .apply()
-            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                scenario.onActivity { activity ->
+            if (legacyRoute) {
+                // Offline kiosk and comments failures clear the stream cache during playback.
+                TabsManager.getManager(context).saveTabs(listOf(Tab.BlankTab()))
+                prefs.edit().putBoolean(comments, false).apply()
+            }
+            withMainActivity(legacyRoute) { activity ->
+                main {
                     activities.set(activity)
                     InfoCache.getInstance().putInfo(serviceId, syntheticUrl, stream, InfoCache.Type.STREAM)
                     NavigationHelper.playOnMainPlayer(activity, queue)
@@ -617,6 +788,7 @@ class Phase5PipDeviceTest {
                 // the durable identity there, then require the live instance in every window.
                 val selected = main { checkNotNull(player.playQueue?.item) }
                 main { engine.repeatMode = EnginePlayer.REPEAT_MODE_ONE }
+                if (legacyRoute) InfoCache.getInstance().putInfo(serviceId, syntheticUrl, stream, InfoCache.Type.STREAM)
 
                 observe(activities.get(), player, engine, selected)
             }
@@ -626,9 +798,33 @@ class Phase5PipDeviceTest {
             if (oldAutoplay == null) restore.remove(autoplay) else restore.putString(autoplay, oldAutoplay)
             if (oldFullscreen == null) restore.remove(fullscreen) else restore.putBoolean(fullscreen, oldFullscreen)
             if (oldLeaving == null) restore.remove(leaving) else restore.putString(leaving, oldLeaving)
+            if (legacyRoute) {
+                if (oldTabs == null) restore.remove(savedTabs) else restore.putString(savedTabs, oldTabs)
+                if (oldComments == null) restore.remove(comments) else restore.putBoolean(comments, oldComments)
+            }
             restore.apply()
             InfoCache.getInstance().removeInfo(serviceId, syntheticUrl, InfoCache.Type.STREAM)
             fixture.close()
+        }
+    }
+
+    private fun withMainActivity(legacyRoute: Boolean, observe: (MainActivity) -> Unit) {
+        if (!legacyRoute) {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                val activity = AtomicReference<MainActivity>()
+                scenario.onActivity(activity::set)
+                observe(activity.get())
+            }
+            return
+        }
+        // The notification and share routes can bring the single-task activity to the front by
+        // replacing its intent, which causes ActivityScenario to lose its original launch match.
+        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val activity = instrumentation.startActivitySync(intent) as MainActivity
+        try {
+            observe(activity)
+        } finally {
+            main { if (!activity.isDestroyed) activity.finishAndRemoveTask() }
         }
     }
 
