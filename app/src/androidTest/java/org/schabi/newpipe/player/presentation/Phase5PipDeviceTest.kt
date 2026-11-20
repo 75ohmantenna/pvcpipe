@@ -7,20 +7,24 @@ package org.schabi.newpipe.player.presentation
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.AppOpsManager
+import android.app.UiAutomation
+import android.content.Context
 import android.content.Intent
 import android.graphics.Point
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.os.Build
+import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
+import android.view.Display
 import android.view.InputDevice
 import android.view.MotionEvent
-import android.view.Display
 import android.view.Surface
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.media3.common.C
 import androidx.media3.common.Player as EnginePlayer
 import androidx.test.core.app.ActivityScenario
@@ -41,6 +45,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -54,6 +59,9 @@ import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamType
 import org.schabi.newpipe.extractor.stream.VideoStream
+import org.schabi.newpipe.navigation.BrowseDestination
+import org.schabi.newpipe.navigation.BrowseIntents
+import org.schabi.newpipe.navigation.BrowseNavigationHost
 import org.schabi.newpipe.player.Player
 import org.schabi.newpipe.player.helper.PlayerHolder
 import org.schabi.newpipe.player.playqueue.PlayQueueItem
@@ -169,7 +177,80 @@ class Phase5PipDeviceTest {
             assertPlaybackOwner(player, engine, selection)
             assertVisibleAdvancingVideo(player)
         } finally {
-            assertTrue("Release the test rotation lock", automation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE))
+            assertTrue("Release the test rotation lock", automation.setRotation(UiAutomation.ROTATION_UNFREEZE))
+        }
+    }
+
+    @Test
+    fun pipQueueActionsChangeBetweenOccurrencesOfTheSameUrl() = withPlayingVideo(duplicate = true) { activity, player, engine, first ->
+        val second = main { checkNotNull(player.playQueue?.getItem(1)) }
+        assertEquals(first.url, second.url)
+        assertNotEquals(first.occurrenceId, second.occurrenceId)
+
+        requestPictureInPicture(activity, first)
+        clickPipAction(R.string.next_stream)
+        await("Next synchronizes the second occurrence while pinned") {
+            main {
+                activity.isInPictureInPictureMode && player.playQueue?.item === second &&
+                    player.isCurrentSourceSynchronized && engine.isPlaying
+            }
+        }
+        assertPlaybackOwner(player, engine, second)
+        assertVisibleAdvancingVideo(player, pinned = true)
+
+        // Previous restarts the current occurrence once it has played for five seconds.
+        // Pause through the system menu and seek to the start to exercise the queue branch.
+        clickPipAction(R.string.pause)
+        await("PiP pauses the second occurrence") { main { !engine.playWhenReady } }
+        main { engine.seekTo(0) }
+        await("the paused clock is at the start") { main { engine.currentPosition < 1000 } }
+        clickPipAction(R.string.previous_stream)
+        await("Previous synchronizes the first occurrence while pinned") {
+            main {
+                activity.isInPictureInPictureMode && player.playQueue?.item === first &&
+                    player.isCurrentSourceSynchronized && !engine.playWhenReady
+            }
+        }
+        assertPlaybackOwner(player, engine, first)
+        clickPipAction(R.string.play)
+        assertVisibleAdvancingVideo(player, pinned = true)
+    }
+
+    @Test
+    fun feedShortcutFromPipReturnsToBrowsingWithTheSamePlayback() = withPlayingVideo { activity, player, engine, selection ->
+        val fragments = activity.supportFragmentManager
+        requestPictureInPicture(activity, selection)
+        assertVisibleAdvancingVideo(player, pinned = true)
+        assertFalse(main { BrowseNavigationHost.find(fragments)?.currentDestination is BrowseDestination.Feed })
+
+        context.startActivity(BrowseIntents.feedIntent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        await("the Feed route is visible after the same activity exits PiP", {
+            main { playbackDetails(activity, selection) }
+        }) {
+            main {
+                !activity.isDestroyed && !activity.isInPictureInPictureMode && activity.hasWindowFocus() &&
+                    BrowseNavigationHost.find(fragments)?.currentDestination is BrowseDestination.Feed
+            }
+        }
+        assertPlaybackOwner(player, engine, selection)
+        assertVisibleAdvancingVideo(player)
+    }
+
+    @Test
+    fun awaitExternalProcessDeathWhilePipIsActive() {
+        val token = InstrumentationRegistry.getArguments().getString("pipProcessDeathToken")
+        assumeTrue("Process death requires the guarded host driver", token != null)
+        withPlayingVideo { activity, player, engine, selection ->
+            requestPictureInPicture(activity, selection)
+            assertPlaybackOwner(player, engine, selection)
+            assertVisibleAdvancingVideo(player, pinned = true)
+            val preferences = context.getSharedPreferences("phase5_pip_recreation_fixture", Context.MODE_PRIVATE)
+            assertTrue(
+                "Persist the synthetic private data before killing the process",
+                preferences.edit().putString("token", token).commit()
+            )
+            instrumentation.sendStatus(2, Bundle().apply { putInt("phase5PinnedPid", Process.myPid()) })
+            await("the host kills this process while its window is pinned") { false }
         }
     }
 
@@ -304,12 +385,7 @@ class Phase5PipDeviceTest {
         assertVisibleAdvancingVideo(player)
         requestPictureInPicture(activity, selection)
         assertVisibleAdvancingVideo(player, pinned = true)
-        val label = context.getString(R.string.pip_audio)
-        clickPipMenuItem(label) { root ->
-            root.findAccessibilityNodeInfosByText(label).filter { node ->
-                node.contentDescription?.toString() == label || node.text?.toString() == label
-            }
-        }
+        clickPipAction(R.string.pip_audio)
         await("PiP audio finishes the host while playback continues") {
             main {
                 activity.isDestroyed && !player.videoPlayerSelected() && engine.isPlaying &&
@@ -320,6 +396,15 @@ class Phase5PipDeviceTest {
         assertPlaybackOwner(player, engine, selection)
         val position = main { engine.currentPosition }
         await("the audio clock advances after dismissing PiP") { main { engine.currentPosition > position + 200 } }
+    }
+
+    private fun clickPipAction(@StringRes labelId: Int) {
+        val label = context.getString(labelId)
+        clickPipMenuItem(label) { root ->
+            root.findAccessibilityNodeInfosByText(label).filter { node ->
+                node.contentDescription?.toString() == label || node.text?.toString() == label
+            }
+        }
     }
 
     private fun clickPipMenuItem(label: String, matches: (AccessibilityNodeInfo) -> List<AccessibilityNodeInfo>) {
@@ -378,7 +463,10 @@ class Phase5PipDeviceTest {
         assertSame("The playing occurrence is unchanged", selection, main { player.playQueue?.item })
     }
 
-    private fun withPlayingVideo(observe: (MainActivity, Player, EnginePlayer, PlayQueueItem) -> Unit) {
+    private fun withPlayingVideo(
+        duplicate: Boolean = false,
+        observe: (MainActivity, Player, EnginePlayer, PlayQueueItem) -> Unit
+    ) {
         val emulator = Build.FINGERPRINT.startsWith("generic") ||
             Build.HARDWARE in setOf("ranchu", "goldfish") ||
             Build.PRODUCT.startsWith("sdk_gphone")
@@ -436,10 +524,12 @@ class Phase5PipDeviceTest {
                         .build()
                 )
             }
-            val occurrence = object : PlayQueueItem(stream) {
+            fun newOccurrence() = object : PlayQueueItem(stream) {
                 override fun getStream(): Single<StreamInfo> = Single.just(stream)
             }
+            val occurrence = newOccurrence()
             val queue = SinglePlayQueue(occurrence)
+            if (duplicate) queue.append(listOf(newOccurrence()))
             prefs.edit().putString(autoplay, context.getString(R.string.autoplay_never_key))
                 .putBoolean(fullscreen, false)
                 .putString(leaving, context.getString(R.string.minimize_on_exit_background_key))
