@@ -537,6 +537,8 @@ class Phase5PipDeviceTest {
         val prefs = SettingsPreferences.get(context)
         val key = context.getString(R.string.preferred_open_action_key)
         val saved = prefs.getString(key, null)
+        val lastChoice = context.getString(R.string.preferred_open_action_last_selected_key)
+        val savedLastChoice = prefs.getString(lastChoice, null)
         try {
             assertTrue(prefs.edit().putString(key, context.getString(R.string.popup_player_key)).commit())
             val originalSelector = main {
@@ -566,6 +568,7 @@ class Phase5PipDeviceTest {
         } finally {
             val restore = prefs.edit()
             if (saved == null) restore.remove(key) else restore.putString(key, saved)
+            if (savedLastChoice == null) restore.remove(lastChoice) else restore.putString(lastChoice, savedLastChoice)
             restore.commit()
         }
     }
@@ -592,6 +595,12 @@ class Phase5PipDeviceTest {
 
     @Test
     fun localPlaylistMiniPlayerMenuAppendsAndReplacesPlayback() = withPlayingVideo(legacyRoute = true) { activity, player, engine, selection ->
+        main {
+            // Keep this synthetic video replay independent of the emulator's audio decoder.
+            player.trackSelector.apply {
+                setParameters(buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true))
+            }
+        }
         val manager = LocalPlaylistManager(NewPipeDatabase.getInstance(context))
         val name = "Phase 5 route replay ${selection.occurrenceId}"
         checkNotNull(manager.createPlaylist(name, listOf(StreamEntity(selection))).blockingGet())
