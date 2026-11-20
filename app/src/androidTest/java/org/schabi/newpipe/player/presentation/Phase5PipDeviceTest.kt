@@ -207,7 +207,7 @@ class Phase5PipDeviceTest {
 
     @Test
     fun systemExpandReturnsToTheOwnedPlayback() = withPlayingVideo { activity, player, engine, selection ->
-        requestPictureInPicture(activity)
+        requestPictureInPicture(activity, selection)
         expandPictureInPicture(activity, player)
         assertPlaybackOwner(player, engine, selection)
         assertVisibleAdvancingVideo(player)
@@ -215,16 +215,12 @@ class Phase5PipDeviceTest {
 
     @Test
     fun canReenterPictureInPictureAfterExpansion() = withPlayingVideo { activity, player, engine, selection ->
-        requestPictureInPicture(activity)
+        assertVisibleAdvancingVideo(player)
+        requestPictureInPicture(activity, selection)
         repeat(2) {
             expandPictureInPicture(activity, player)
             assertVisibleAdvancingVideo(player)
-            main { activity.requestPlaybackPictureInPicture() }
-            await("Android reopens PiP after expansion", {
-                main { playbackDetails(activity, selection) }
-            }) {
-                main { activity.isInPictureInPictureMode }
-            }
+            requestPictureInPicture(activity, selection, "reopens PiP after expansion")
             assertPlaybackOwner(player, engine, selection)
             assertVisibleAdvancingVideo(player, pinned = true)
         }
@@ -242,7 +238,7 @@ class Phase5PipDeviceTest {
 
     @Test
     fun systemCloseReleasesTheOwnedPlayback() = withPlayingVideo { activity, player, engine, selection ->
-        requestPictureInPicture(activity)
+        requestPictureInPicture(activity, selection)
         assertPlaybackOwner(player, engine, selection)
         performPinnedWindowAction(AccessibilityNodeInfo.ACTION_DISMISS, "dismiss")
         await("PiP close finishes the host and releases playback", {
@@ -255,9 +251,45 @@ class Phase5PipDeviceTest {
         }
     }
 
-    private fun requestPictureInPicture(activity: MainActivity) {
-        main { activity.requestPlaybackPictureInPicture() }
-        await("Android puts the activity in PiP") { main { activity.isInPictureInPictureMode } }
+    @Test
+    fun systemPipAudioActionKeepsTheOwnedPlayback() = withPlayingVideo { activity, player, engine, selection ->
+        assertVisibleAdvancingVideo(player)
+        requestPictureInPicture(activity, selection)
+        assertVisibleAdvancingVideo(player, pinned = true)
+        performPinnedWindowAction(AccessibilityNodeInfo.ACTION_CLICK, "menu")
+        val label = context.getString(R.string.pip_audio)
+        await("Android exposes the PiP action $label") {
+            automation.windows.any { window ->
+                window.root?.findAccessibilityNodeInfosByText(label)?.any { node ->
+                    node.isVisibleToUser && node.isEnabled &&
+                        (node.contentDescription?.toString() == label || node.text?.toString() == label) &&
+                        node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                } == true
+            }
+        }
+        await("PiP audio finishes the host while playback continues") {
+            main {
+                activity.isDestroyed && !player.videoPlayerSelected() && engine.isPlaying &&
+                    engine.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) &&
+                    !engine.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+            }
+        }
+        assertPlaybackOwner(player, engine, selection)
+        val position = main { engine.currentPosition }
+        await("the audio clock advances after dismissing PiP") { main { engine.currentPosition > position + 200 } }
+    }
+
+    private fun requestPictureInPicture(
+        activity: MainActivity,
+        selection: PlayQueueItem,
+        outcome: String = "puts the activity in PiP"
+    ) {
+        val before = main {
+            playbackDetails(activity, selection).also { activity.requestPlaybackPictureInPicture() }
+        }
+        await("Android $outcome", { " (before=$before, after=${main { playbackDetails(activity, selection) }})" }) {
+            main { activity.isInPictureInPictureMode }
+        }
     }
 
     private fun enterThroughPlayerControls(activity: MainActivity, player: Player) {
