@@ -484,7 +484,6 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onPause() {
-        pictureInPicture.onHostPaused();
         cancelBackPreview();
         browseResumed = false;
         playbackExcursions.onPause();
