@@ -330,8 +330,8 @@ caption error feedback in the app UI. External players/downloads retain actual m
 playlist URLs; direct MP4 clips never fetch their media as playlist text.
 Video-only HLS and live/ongoing streams are rejected before download destination
 effects. M4A-labeled AAC HLS audio uses the download remux path; other HLS audio codecs
-and HLS subtitles remain excluded. Receiver caption selection
-is not newly promised; the main player remains the only cast playback-control panel.
+and HLS subtitles remain excluded. The video player and connected FCast
+dialog control receiver transport and timeline.
 
 Thumbnails retain actual deduplicated candidates and filename-derived dimensions,
 not inaccurate srcset descriptors. Channel biography/ownership remains authoritative,

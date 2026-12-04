@@ -20,9 +20,9 @@
 - `docs/README.md` separates current guides from dated observations. Historical
   failures and hardware results stay historical; add dated follow-ups rather
   than claiming older runs verify newer code.
-- The main player controls operate active FCast playback. The cast dialog selects,
-  switches or disconnects receivers; do not add a second playback-control panel.
-  Follow `docs/playback.md` and `app/src/main/java/org/schabi/newpipe/player/cast/`.
+- The video player and connected FCast dialog render service-owned playback
+  state and use the same controller commands as the notification and media
+  session. Follow `docs/playback.md` and `app/src/main/java/org/schabi/newpipe/player/cast/`.
 - Verify significant behavior by running the changed path. Distinguish controlled
   protocol peers and emulator results from real receiver/hardware evidence.
 - Playback recovery, history and FCast source preparation depend on the exact
@@ -30,7 +30,7 @@
 
 ## Commits
 
-- Load and follow `/home/user/.codex/skills/commit-conventions/SKILL.md` before
+- Load and follow the installed `commit-conventions` skill before
   preparing, creating, amending, rewriting or verifying commit messages or
   pull-request merge messages.
 

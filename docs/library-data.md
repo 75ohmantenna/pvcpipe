@@ -280,12 +280,14 @@ default applies. Undeclared keys without a live value retain their decoded types
 Older values are checked against the types their version used before the legacy
 migrations run through version 10.
 
-**Settings storage.** The main process migrates existing settings before
-initializing content providers. DataStore stages the typed settings, reads
-them back, writes the legacy preferences projection and publishes the active
-generation. Startup can finish an interrupted settings write. The legacy
-projection follows subsequent writes so the legacy settings reader can use
-values changed after the upgrade.
+**Settings storage.** [`SettingsStartup`](../app/src/main/java/org/schabi/newpipe/settings/SettingsStartup.kt)
+opens and validates the authoritative settings store before content providers
+start. An absent store can migrate from legacy XML. An existing damaged or
+incompatible store blocks normal startup instead of falling back to the XML.
+A settings-independent recovery screen preserves the store and explains the
+failure. DataStore stages typed settings, checks them, then updates the legacy
+projection and active generation. Startup can finish an interrupted settings
+write; the projection keeps the previous reader usable for rollback.
 
 **Restore.** Preparation leaves the running database and preferences unchanged:
 
@@ -300,10 +302,13 @@ values changed after the upgrade.
    settings while keeping the local preferences described above.
 3. In the main process's `App.attachBaseContext`, before content providers or
    `Application.onCreate` can open the database,
+   settings validation must succeed before
    [`PendingDatabaseRestore`](../app/src/main/java/org/schabi/newpipe/settings/export/PendingDatabaseRestore.kt)
-   recovers any interrupted legacy activation before migrating its settings.
-   It verifies and revalidates a fresh copy of the queued database. Phoenix and
-   ACRA helper processes skip activation.
+   recovers an interrupted legacy activation or device credentials migrate.
+   Once the settings writer is ready, the restore installer verifies and
+   revalidates a fresh copy of the queued database. A database-undo failure
+   is distinct from a settings-open failure. Phoenix and ACRA helper processes
+   skip activation.
 4. [`RestoreTransaction`](../app/src/main/java/org/schabi/newpipe/settings/export/RestoreTransaction.java)
    saves the previous settings and database family (main file, journal, WAL
    and shared-memory sidecar) and verifies the staged settings generation.

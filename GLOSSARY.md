@@ -179,9 +179,9 @@ the local network.
 
 **Cast session**
 
-The app-owned receiver connection and playback handoff. The regular player
-controls operate the receiver while casting. The connection persists after
-the device picker closes.
+The app-owned receiver connection and playback handoff. The video player
+and connected receiver dialog share transport and playback state. The
+connection persists when the dialog closes.
 
 **Cast media proxy**
 

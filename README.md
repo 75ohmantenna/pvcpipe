@@ -44,19 +44,20 @@ current settings. [Backup and restore guide](docs/library-data.md#backup-and-res
 ## Casting
 
 Cast videos to [FCast](https://fcast.org/) receivers on your local network. Use
-the cast button to connect, switch devices or disconnect. The regular player
-controls then operate playback on the receiver. See
+the cast button to connect, switch devices or disconnect. The video player
+and connected receiver dialog both control playback. See
 [setup and limits](docs/playback.md#fcast-video-casting).
 
 PVCPipe is independent of FUTO. FCast is a registered trademark of FUTO.
 
 ## Building
 
-Updates now require Android 14. Existing backups can be restored on a
-compatible device.
+PVCPipe requires Android 14 or newer. Existing backups can be restored on
+a compatible device.
 
 See the [build guide](docs/building.md) for requirements and commands. The
-[documentation index](docs/README.md) links to the other project guides.
+[documentation index](docs/README.md) separates current guides from dated
+verification. The code, tests, and build configuration define current behavior.
 
 ## License
 

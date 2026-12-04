@@ -86,10 +86,11 @@ tools are available offline. The wrapper provisions Gradle before Gradle can
 process `--offline`. The Gradle-managed Robolectric SDK jars are copied to
 `app/build/robolectric-sdk/` and used through Robolectric's local resolver.
 
-`make ci` verifies the converter and checks recorded fixtures for known
-captured identifiers. It runs the two named Python suites. The deletion-driver
+[`make ci`](../Makefile) verifies the converter and checks recorded fixtures
+for known captured identifiers. Its Python suites cover fixture sanitization,
+the deletion crash driver and release-upgrade preflight. The deletion-driver
 suite substitutes validation, native execution and shell calls, so it runs
-without ADB.
+without ADB. After assembly, the gate checks the debug and release manifests.
 
 The remaining stages run in order and stop on failure. They cover static
 and build-logic checks, JVM tests, screenshot comparisons, Android lint, debug assembly and release

@@ -52,6 +52,15 @@ destination, so it must not be writable by another app. Older builds used the
 external files directory; that legacy location is no longer read, and its
 unfinished downloads are not migrated.
 
+[`PendingDownloadCheckpoint`](../app/src/main/java/us/shandian/giga/postprocessing/PendingDownloadCheckpoint.java)
+reads explicitly known legacy postprocessing descriptors only when their
+fields match. It resolves the saved algorithm name rather than an R8 merge
+ordinal. A checkpoint that cannot be read is not silently treated as a fresh
+download. The single-stream worker publishes its offset after each successful
+write so a pause can checkpoint it; the range and representation checks still
+govern resume. For fragmented AAC remuxed to M4A, an unset source duration is
+filled from the written sample timing, while a valid source duration is kept.
+
 - A checkpoint replaces the previous one atomically (`Utility.writeToFile`
   uses Android's `AtomicFile`). A write that fails leaves the previous
   checkpoint readable.

@@ -153,10 +153,10 @@ hostname or IP address and TCP port (46899 by default), or a pasted
 `fcast://r/` receiver link. **Get FCast Receiver** opens the receiver project.
 FCast is not Chromecast, AirPlay or screen mirroring.
 
-The cast button opens the activity's
-[`FCastDialog`](../app/src/main/java/org/schabi/newpipe/player/cast/FCastDialog.java)
-**device picker**, not a second playback panel. Selecting a receiver dismisses
-the picker after handoff and returns to the regular player controls:
+The cast button opens the receiver picker. Selecting a receiver dismisses the
+picker after handoff. The video area shows artwork and the receiver name,
+with the active chapter when available. Tap the connected cast icon for the
+receiver dialog. Both surfaces use the service's playback state and controls.
 
 - The normal play/pause button, timeline, left/right double-tap seek gestures,
   keyboard and notification/media-session controls operate the receiver.
@@ -168,11 +168,11 @@ the picker after handoff and returns to the regular player controls:
   timeline and play/pause icon reflect remote state, including after seeking
   while paused. Receiver updates do not replace a timeline drag in progress.
 
-Tap the connected cast icon to choose a different receiver, add an address,
-or disconnect. The picker keeps discovering devices while open, including
-when already connected. During playback, selecting another receiver stops
-the old target and preserves the remote position and play/pause intent.
-Leaving the activity does not stop an active cast.
+The connected dialog offers play/pause, timeline, previous, next, Stop,
+receiver volume, and playback handoff. **Switch receiver** opens discovery and
+manual entry. During playback, selecting another receiver stops the old target
+and preserves its owned position and play/pause intent. Active casting
+continues when you leave the activity.
 
 While a receiver switch or source replacement is preparing, play/pause, seek
 and speed changes update the pending load rather than sending commands to
@@ -184,6 +184,8 @@ completion does not automatically replay the video.
 - **Disconnect** stops the receiver and leaves the phone paused at its latest
   attributable position. A selected replacement without an owned clock retains
   its pending recovery instead of applying a reset position.
+- **Stop** ends the current run and keeps the receiver connected for a later
+  explicit selection.
 - **Play on this device** stops the receiver and resumes locally at that
   attributable position or the selected occurrence's pending recovery.
 - Connection or preparation failure leaves local playback available.
@@ -255,7 +257,7 @@ FCast follows the [protocol](https://docs.fcast.org/protocol/) and
 [Android sender guidance](https://docs.fcast.org/sdk/tutorials/android/).
 [Grayjay's casting integration](https://github.com/futo-org/grayjay-android/tree/master/app/src/main/java/com/futo/platformplayer/casting)
 was studied for SDK use, receiver state, media serving and the regular-control
-interaction. PVCPipe retains its own player overlay and device picker.
+interaction. PVCPipe uses its own video controls and receiver dialog.
 
 ### Receiver connects but does not play
 
