@@ -232,6 +232,7 @@ public class Mp4FromDashWriter {
             }
 
             sampleCount[i] = tablesInfo[i].stsz;
+            tablesInfo[i].mediaDuration = (long) sampleCount[i] * defaultSampleDuration[i];
 
             if (sampleSizeChanges == 1) {
                 tablesInfo[i].stsz = 0;
@@ -784,11 +785,44 @@ public class Mp4FromDashWriter {
         lengthFor(start);
     }
 
+    static byte[] withKnownMediaDuration(final byte[] header, final long duration) {
+        // Fragmented sources can leave mdhd unset. The flat output has a complete stts table.
+        final int version = header[8];
+        final ByteBuffer source = ByteBuffer.wrap(header);
+        if (duration <= 0 || (version != 0 && version != 1)) {
+            return header;
+        }
+        if (version == 1) {
+            final long existing = source.getLong(32);
+            return existing == 0 || existing == -1
+                    ? ByteBuffer.wrap(header.clone()).putLong(32, duration).array() : header;
+        }
+        final int existing = source.getInt(24);
+        if (existing != 0 && existing != -1) {
+            return header;
+        }
+        if (duration < 0xffff_ffffL) {
+            return ByteBuffer.wrap(header.clone()).putInt(24, (int) duration).array();
+        }
+
+        // Version one expands the creation, modification, and duration fields to 64 bits.
+        final ByteBuffer result = ByteBuffer.allocate(header.length + 12);
+        result.put(header, 0, 12);
+        result.putInt(0, result.capacity());
+        result.put(8, (byte) 1);
+        result.putLong(Integer.toUnsignedLong(source.getInt(12)));
+        result.putLong(Integer.toUnsignedLong(source.getInt(16)));
+        result.putInt(source.getInt(20));
+        result.putLong(duration);
+        result.put(header, 28, header.length - 28);
+        return result.array();
+    }
+
     private void makeMdia(final Mdia mdia, final TablesInfo tablesInfo, final boolean is64,
                           final boolean isAudio) throws IOException {
         final int startMdia = auxOffset();
         auxWrite(new byte[]{0x00, 0x00, 0x00, 0x00, 0x6D, 0x64, 0x69, 0x61}); // mdia
-        auxWrite(mdia.mdhd);
+        auxWrite(withKnownMediaDuration(mdia.mdhd, tablesInfo.mediaDuration));
         auxWrite(makeHdlr(mdia.hdlr));
 
         final int startMinf = auxOffset();
@@ -899,6 +933,7 @@ public class Mp4FromDashWriter {
     }
 
     static class TablesInfo {
+        long mediaDuration;
         int stts;
         int stsc;
         int[] stscBEntries;
