@@ -77,8 +77,10 @@ def execute(*command, check=True, timeout=90):
     return result
 
 
-def apk_identity(build_tools, apk, package):
+def apk_identity(build_tools, apk, package, *, require_nondebuggable=False):
     badging = execute(build_tools / "aapt", "dump", "badging", apk).stdout.decode()
+    if require_nondebuggable:
+        require("application-debuggable" not in badging.splitlines(), f"Debuggable APK: {apk}")
     matches = re.search(
         r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",
         badging, re.MULTILINE,
