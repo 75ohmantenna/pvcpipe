@@ -11,6 +11,7 @@ import java.io.IOException;
  * @author kapodamy
  */
 class TtmlConverter extends Postprocessing {
+    private static final long serialVersionUID = 1L;
     private static final String TAG = "TtmlConverter";
 
     TtmlConverter() {

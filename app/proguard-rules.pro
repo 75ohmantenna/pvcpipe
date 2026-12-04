@@ -43,6 +43,14 @@
     private void readObject(java.io.ObjectInputStream);
 }
 
+# Checkpoints persist concrete postprocessing types. Keep their identities and
+# the exact legacy wire shim; horizontal merging made old downloads unreadable.
+-keep class us.shandian.giga.postprocessing.Postprocessing
+-keep class * extends us.shandian.giga.postprocessing.Postprocessing
+-keepclassmembers class us.shandian.giga.postprocessing.PendingDownloadCheckpoint$LegacyMerged {
+    private java.lang.Object readResolve();
+}
+
 ## For some reason NotificationModeConfigFragment wasn't kept (only referenced in a preference xml)
 -keep class org.schabi.newpipe.settings.notifications.** { *; }
 

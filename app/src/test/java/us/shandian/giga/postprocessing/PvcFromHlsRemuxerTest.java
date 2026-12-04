@@ -14,7 +14,6 @@ import org.junit.rules.TemporaryFolder;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
-import java.io.ObjectInputStream;
 import java.nio.file.Files;
 import java.util.Base64;
 
@@ -33,12 +32,11 @@ public class PvcFromHlsRemuxerTest {
                 + "tMAARuYW1ldAASTGphdmEvbGFuZy9TdHJpbmc7TAAKc3RyZWFtSW5mb3QAMExvcmcvc2No"
                 + "YWJpL25ld3BpcGUvZXh0cmFjdG9yL3N0cmVhbS9TdHJlYW1JbmZvO3hwAAFwdAAKaGxz"
                 + "LXRzLW1wNHA=";
-        try (ObjectInputStream objects = new ObjectInputStream(
-                new ByteArrayInputStream(Base64.getDecoder().decode(checkpoint)))) {
-            final PvcFromHlsRemuxer restored = (PvcFromHlsRemuxer) objects.readObject();
-            assertTrue(restored.worksOnSameFile);
-            assertFalse(restored.reserveSpace);
-        }
+        final PvcFromHlsRemuxer restored =
+                (PvcFromHlsRemuxer) PendingDownloadCheckpoint.readStoredObject(
+                        new ByteArrayInputStream(Base64.getDecoder().decode(checkpoint)));
+        assertTrue(restored.worksOnSameFile);
+        assertFalse(restored.reserveSpace);
     }
 
     @Test

@@ -9,6 +9,7 @@ import java.io.IOException;
  * @author kapodamy
  */
 class Mp4FromDashMuxer extends Postprocessing {
+    private static final long serialVersionUID = 1L;
 
     Mp4FromDashMuxer() {
         super(true, true, ALGORITHM_MP4_FROM_DASH_MUXER);

@@ -9,6 +9,7 @@ import org.schabi.newpipe.streams.io.SharpStream;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InvalidObjectException;
 import java.io.Serializable;
 
 import us.shandian.giga.get.DownloadMission;
@@ -22,6 +23,8 @@ import static us.shandian.giga.get.DownloadMission.ERROR_POSTPROCESSING;
 import static us.shandian.giga.get.DownloadMission.ERROR_POSTPROCESSING_HOLD;
 
 public abstract class Postprocessing implements Serializable {
+    // Descriptor of the released 0.2.8 Android APK.
+    private static final long serialVersionUID = -4024447342644025665L;
 
     static final transient byte OK_RESULT = ERROR_NOTHING;
 
@@ -66,6 +69,25 @@ public abstract class Postprocessing implements Serializable {
         instance.args = args;
         instance.streamInfo = streamInfo;
         return instance;
+    }
+
+    final Postprocessing restoreLegacyAlgorithm() throws InvalidObjectException {
+        if (name == null || ALGORITHM_PVC_HLS_REMUXER.equals(name)) {
+            throw new InvalidObjectException("Invalid legacy postprocessing algorithm");
+        }
+        try {
+            final Postprocessing restored = getAlgorithm(name, args, streamInfo);
+            if (reserveSpace != restored.reserveSpace
+                    || worksOnSameFile != restored.worksOnSameFile) {
+                throw new InvalidObjectException("Unexpected legacy postprocessing flags");
+            }
+            return restored;
+        } catch (UnsupportedOperationException unknown) {
+            final InvalidObjectException failure =
+                    new InvalidObjectException("Unknown legacy postprocessing algorithm");
+            failure.initCause(unknown);
+            throw failure;
+        }
     }
 
     /**

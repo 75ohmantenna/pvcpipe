@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import us.shandian.giga.get.DownloadMission;
 import us.shandian.giga.get.FinishedMission;
 import us.shandian.giga.get.sqlite.FinishedMissionStore;
+import us.shandian.giga.postprocessing.PendingDownloadCheckpoint;
 import us.shandian.giga.util.Utility;
 
 import static org.junit.Assert.assertEquals;
@@ -69,6 +70,7 @@ public class DownloadManagerCheckpointTest {
         final AtomicInteger inserts = new AtomicInteger();
         try (var logs = mockStatic(Log.class);
              var utility = mockStatic(Utility.class);
+             var checkpoints = mockStatic(PendingDownloadCheckpoint.class);
              var fileHelpers = mockStatic(StoredFileHelper.class);
              MockedConstruction<FinishedMissionStore> stores =
                      mockConstruction(FinishedMissionStore.class, (store, construction) -> {
@@ -80,7 +82,7 @@ public class DownloadManagerCheckpointTest {
                                  .thenAnswer(call -> inserts.incrementAndGet() > 1);
                      })) {
             utility.when(() -> Utility.mkdir(pending, false)).thenReturn(true);
-            utility.when(() -> Utility.<DownloadMission>readFromFile(checkpoint))
+            checkpoints.when(() -> PendingDownloadCheckpoint.read(checkpoint))
                     .thenReturn(mission);
 
             fileHelpers.when(() -> StoredFileHelper.deserialize(serializedStorage, context))
@@ -117,6 +119,7 @@ public class DownloadManagerCheckpointTest {
 
         try (var logs = mockStatic(Log.class);
              var utility = mockStatic(Utility.class);
+             var checkpoints = mockStatic(PendingDownloadCheckpoint.class);
              MockedConstruction<FinishedMissionStore> stores =
                      mockConstruction(FinishedMissionStore.class, (store, construction) ->
                              when(store.loadFinishedMissions()).thenReturn(new ArrayList<>()))) {
@@ -125,7 +128,7 @@ public class DownloadManagerCheckpointTest {
                     new DownloadManager(context, mock(Handler.class), null, null);
 
             assertNull(manager.findPendingMission(1234));
-            utility.verify(() -> Utility.readFromFile(any(File.class)), never());
+            checkpoints.verifyNoInteractions();
             assertTrue(pending.isDirectory());
             // the old file is neither read nor removed
             assertTrue(planted.exists());
@@ -178,13 +181,15 @@ public class DownloadManagerCheckpointTest {
         when(context.getExternalFilesDir(null)).thenReturn(folder.getRoot());
         try (var logs = mockStatic(Log.class);
              var utility = mockStatic(Utility.class);
+             var checkpoints = mockStatic(PendingDownloadCheckpoint.class);
              MockedConstruction<FinishedMissionStore> stores =
                      mockConstruction(FinishedMissionStore.class, (store, construction) ->
                              when(store.loadFinishedMissions()).thenReturn(new ArrayList<>()))) {
             utility.when(() -> Utility.mkdir(pending, false)).thenReturn(true);
-            utility.when(() -> Utility.<DownloadMission>readFromFile(checkpoint))
+            checkpoints.when(() -> PendingDownloadCheckpoint.read(checkpoint))
                     .thenReturn(null);
             new DownloadManager(context, mock(Handler.class), null, null);
+            checkpoints.verify(() -> PendingDownloadCheckpoint.read(checkpoint));
             assertTrue(checkpoint.exists());
         }
     }

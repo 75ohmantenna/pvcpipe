@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 
 class OggFromWebmDemuxer extends Postprocessing {
+    private static final long serialVersionUID = 1L;
 
     OggFromWebmDemuxer() {
         super(true, true, ALGORITHM_OGG_FROM_WEBM_DEMUXER);

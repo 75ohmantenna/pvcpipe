@@ -7,6 +7,7 @@ import org.schabi.newpipe.streams.io.SharpStream;
 import java.io.IOException;
 
 class M4aNoDash extends Postprocessing {
+    private static final long serialVersionUID = 1L;
 
     M4aNoDash() {
         super(false, true, ALGORITHM_M4A_NO_DASH);

@@ -11,6 +11,7 @@ import java.io.IOException;
  * @author kapodamy
  */
 class WebMMuxer extends Postprocessing {
+    private static final long serialVersionUID = 1L;
 
     WebMMuxer() {
         super(true, true, ALGORITHM_WEBM_MUXER);

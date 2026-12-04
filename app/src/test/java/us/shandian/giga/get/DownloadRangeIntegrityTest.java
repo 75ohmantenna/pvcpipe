@@ -1,7 +1,5 @@
 package us.shandian.giga.get;
 
-import android.os.Handler;
-import android.os.Message;
 import android.util.Log;
 
 import org.junit.After;
@@ -44,7 +42,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import us.shandian.giga.io.FileStream;
-import us.shandian.giga.service.DownloadManagerService;
 import us.shandian.giga.util.Utility;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -53,10 +50,12 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
+import static us.shandian.giga.get.DownloadCheckpointTestSupport.pauseAndWriteFallbackCheckpoint;
+import static us.shandian.giga.get.DownloadCheckpointTestSupport.readRetryCheckpoint;
+import static us.shandian.giga.get.DownloadCheckpointTestSupport.watchTerminal;
 
 /** Exercises real download workers against bounded local HTTP responses and real file bytes. */
 public class DownloadRangeIntegrityTest {
@@ -70,7 +69,7 @@ public class DownloadRangeIntegrityTest {
     private final AtomicInteger missions = new AtomicInteger();
     private final List<RetryMission> retryMissions = new ArrayList<>();
     private final AtomicInteger refusedHeadRequests = new AtomicInteger();
-    private ResponseRule rule;
+    private volatile ResponseRule rule;
     // When set, the server answers every HEAD request with this status and no length.
     private volatile int headRefusalStatus;
     private boolean verifyFixtureTermination;
@@ -306,19 +305,6 @@ public class DownloadRangeIntegrityTest {
         mission.metadata = folder.newFile("download-" + missions.incrementAndGet() + ".meta");
         watchTerminal(mission, terminal);
         return mission;
-    }
-
-    private static void watchTerminal(final DownloadMission mission,
-                                      final CountDownLatch terminal) {
-        mission.mHandler = mock(Handler.class);
-        when(mission.mHandler.obtainMessage(anyInt(), any())).thenAnswer(call -> {
-            final int code = call.getArgument(0);
-            if (code == DownloadManagerService.MESSAGE_ERROR
-                    || code == DownloadManagerService.MESSAGE_FINISHED) {
-                terminal.countDown();
-            }
-            return mock(Message.class);
-        });
     }
 
     private void runAndAwait(final DownloadMission mission, final CountDownLatch terminal)
@@ -1035,14 +1021,17 @@ public class DownloadRangeIntegrityTest {
     }
 
     @Test
-    public void replacementCheckpointCannotResumePastNewlyWrittenBytes() throws Exception {
+    public void coldReplacementCheckpointResumesAtExactlyTheSavedByte() throws Exception {
         final byte[] changed = content.clone();
         for (int i = 0; i < changed.length; i++) {
             changed[i] ^= 0x5a;
         }
         final CountDownLatch terminal = new CountDownLatch(1);
-        final DownloadMission mission = mission(terminal);
-        final AtomicReference<Long> replacementOffset = new AtomicReference<>();
+        final DownloadMission template = mission(terminal);
+        final DownloadMission mission = new DownloadMission(template.urls, template.storage,
+                'v', null);
+        watchTerminal(mission, terminal);
+        final File checkpoint = folder.newFile("paused-replacement.meta");
         final AtomicReference<Exception> peerFailure = new AtomicReference<>();
         mission.blocks = new int[0];
         mission.unknownLength = true;
@@ -1063,8 +1052,7 @@ public class DownloadRangeIntegrityTest {
                 while (System.nanoTime() < deadline) {
                     synchronized (mission) {
                         if (mission.done == 100) {
-                            replacementOffset.set(mission.fallbackResumeOffset);
-                            mission.pause();
+                            pauseAndWriteFallbackCheckpoint(mission, checkpoint);
                             return;
                         }
                     }
@@ -1081,15 +1069,27 @@ public class DownloadRangeIntegrityTest {
             new DownloadRunnableFallback(mission).run();
         }
         assertNull(peerFailure.get());
-        assertEquals(Long.valueOf(0), replacementOffset.get());
-        assertEquals(100, mission.done);
+        final DownloadMission restored = readRetryCheckpoint(
+                Files.readAllBytes(checkpoint.toPath()));
+        restored.restoreProgress();
+        assertEquals(100, restored.fallbackResumeOffset);
+        assertEquals(100, restored.done);
         assertArrayEquals(Arrays.copyOf(changed, 100), Files.readAllBytes(target.toPath()));
 
-        rule = (exchange, start, end) ->
-                sendVersionedRange(exchange, start, end, changed, "\"v2\"");
-        runAndAwait(mission, terminal);
-        assertEquals(DownloadMission.ERROR_NOTHING, mission.errCode);
-        assertTrue(mission.isFinished());
+        final List<String> resumedRequests = Collections.synchronizedList(new ArrayList<>());
+        rule = (exchange, start, end) -> {
+            if ("GET".equals(exchange.getRequestMethod())) {
+                resumedRequests.add(exchange.getRequestHeaders().getFirst("Range") + " "
+                        + exchange.getRequestHeaders().getFirst("If-Range"));
+            }
+            sendVersionedRange(exchange, start, end, changed, "\"v2\"");
+        };
+        restored.storage = template.storage;
+        watchTerminal(restored, terminal);
+        runAndAwait(restored, terminal);
+        assertEquals(List.of("bytes=100- \"v2\""), resumedRequests);
+        assertEquals(DownloadMission.ERROR_NOTHING, restored.errCode);
+        assertTrue(restored.isFinished());
         assertArrayEquals(changed, Files.readAllBytes(target.toPath()));
     }
 
@@ -1836,12 +1836,6 @@ public class DownloadRangeIntegrityTest {
         assertArrayEquals("terminal cleanup must not overwrite completed blocks",
                 new int[]{-1, -1, -1}, mission.blocks);
         assertArrayEquals(new boolean[]{false, false, false}, acquiredBlocks(mission));
-    }
-
-    private static DownloadMission readRetryCheckpoint(final byte[] snapshot) throws Exception {
-        try (ObjectInputStream input = new ObjectInputStream(new ByteArrayInputStream(snapshot))) {
-            return (DownloadMission) input.readObject();
-        }
     }
 
     private static void awaitRetry(final CountDownLatch latch, final String description) {

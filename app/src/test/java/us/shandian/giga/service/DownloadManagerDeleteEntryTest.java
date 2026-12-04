@@ -19,6 +19,7 @@ import java.util.List;
 import us.shandian.giga.get.DownloadMission;
 import us.shandian.giga.get.FinishedMission;
 import us.shandian.giga.get.sqlite.FinishedMissionStore;
+import us.shandian.giga.postprocessing.PendingDownloadCheckpoint;
 import us.shandian.giga.util.Utility;
 
 import static org.junit.Assert.assertEquals;
@@ -58,12 +59,13 @@ public class DownloadManagerDeleteEntryTest {
 
         try (var logs = mockStatic(Log.class);
              var utility = mockStatic(Utility.class);
+             var checkpoints = mockStatic(PendingDownloadCheckpoint.class);
              var files = mockStatic(StoredFileHelper.class);
              MockedConstruction<FinishedMissionStore> stores = finishedStore(finished)) {
             utility.when(() -> Utility.writeToFile(any(File.class), any(Serializable.class)))
                     .thenReturn(true);
             utility.when(() -> Utility.mkdir(checkpoint.getParentFile(), false)).thenReturn(true);
-            utility.when(() -> Utility.<DownloadMission>readFromFile(checkpoint))
+            checkpoints.when(() -> PendingDownloadCheckpoint.read(checkpoint))
                     .thenReturn(mission);
             files.when(() -> StoredFileHelper.deserialize(mission.storage, context()))
                     .thenReturn(mission.storage);
@@ -92,12 +94,13 @@ public class DownloadManagerDeleteEntryTest {
 
         try (var logs = mockStatic(Log.class);
              var utility = mockStatic(Utility.class);
+             var checkpoints = mockStatic(PendingDownloadCheckpoint.class);
              var files = mockStatic(StoredFileHelper.class);
              MockedConstruction<FinishedMissionStore> stores = finishedStore()) {
             utility.when(() -> Utility.writeToFile(any(File.class), any(Serializable.class)))
                     .thenReturn(true);
             utility.when(() -> Utility.mkdir(checkpoint.getParentFile(), false)).thenReturn(true);
-            utility.when(() -> Utility.<DownloadMission>readFromFile(checkpoint))
+            checkpoints.when(() -> PendingDownloadCheckpoint.read(checkpoint))
                     .thenReturn(mission);
             files.when(() -> StoredFileHelper.deserialize(mission.storage, context()))
                     .thenReturn(mission.storage);
@@ -208,12 +211,13 @@ public class DownloadManagerDeleteEntryTest {
         when(mission.delete()).thenReturn(false);
         try (var logs = mockStatic(Log.class);
              var utility = mockStatic(Utility.class);
+             var checkpoints = mockStatic(PendingDownloadCheckpoint.class);
              var files = mockStatic(StoredFileHelper.class);
              MockedConstruction<FinishedMissionStore> stores = finishedStore()) {
             utility.when(() -> Utility.writeToFile(any(File.class), any(Serializable.class)))
                     .thenReturn(true);
             utility.when(() -> Utility.mkdir(checkpoint.getParentFile(), false)).thenReturn(true);
-            utility.when(() -> Utility.<DownloadMission>readFromFile(checkpoint))
+            checkpoints.when(() -> PendingDownloadCheckpoint.read(checkpoint))
                     .thenReturn(mission);
             files.when(() -> StoredFileHelper.deserialize(mission.storage, context()))
                     .thenReturn(mission.storage);

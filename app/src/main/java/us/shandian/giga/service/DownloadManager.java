@@ -24,6 +24,7 @@ import us.shandian.giga.get.DownloadMission;
 import us.shandian.giga.get.FinishedMission;
 import us.shandian.giga.get.Mission;
 import us.shandian.giga.get.sqlite.FinishedMissionStore;
+import us.shandian.giga.postprocessing.PendingDownloadCheckpoint;
 import org.schabi.newpipe.streams.io.StoredDirectoryHelper;
 import org.schabi.newpipe.streams.io.StoredFileHelper;
 import us.shandian.giga.util.Utility;
@@ -279,7 +280,7 @@ public class DownloadManager {
                 continue;
             }
 
-            final DownloadMission mis = Utility.readFromFile(checkpoint);
+            final DownloadMission mis = PendingDownloadCheckpoint.read(checkpoint);
             if (mis == null) {
                 // An unreadable checkpoint may become readable on the next launch.
                 Log.w(TAG, "Unable to load pending checkpoint: " + checkpoint);

@@ -153,6 +153,8 @@ public class DownloadRunnableFallback extends Thread {
                     }
                     mF.write(buf, 0, len);
                     start += len;
+                    // Pause can save the checkpoint before the worker exits this loop.
+                    mMission.fallbackResumeOffset = start;
                     mMission.notifyProgress(len);
                 }
                 if (mMission.running && range == null && endExclusive > 0
