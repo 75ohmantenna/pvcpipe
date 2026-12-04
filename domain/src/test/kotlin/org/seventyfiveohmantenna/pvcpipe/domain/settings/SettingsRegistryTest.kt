@@ -2,6 +2,7 @@ package org.seventyfiveohmantenna.pvcpipe.domain.settings
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsRegistryTest {
@@ -17,6 +18,16 @@ class SettingsRegistryTest {
             SettingKey("absent", SettingType.BOOLEAN)
         )
     )
+
+    @Test
+    fun checksTypedGenerationsWithoutCoercingUnknownOrHistoricallyTypedValues() {
+        assertTrue(registry.hasValidStoredTypes(mapOf<String, Any>("version" to 10, "smallLong" to 1L, "unknown" to 1)))
+        assertFalse(registry.hasValidStoredTypes(mapOf<String, Any>("version" to 10L)))
+        assertFalse(registry.hasValidStoredTypes(mapOf<String, Any>("version" to 10, "smallLong" to 1)))
+        assertFalse(registry.hasValidStoredTypes(mapOf<String, Any>("version" to -1, "smallLong" to 1)))
+        assertFalse(registry.hasValidStoredTypes(mapOf<String, Any>("version" to 4, "suggestions" to false)))
+        assertTrue(registry.hasValidStoredTypes(mapOf<String, Any>("version" to 3, "suggestions" to false)))
+    }
 
     @Test
     fun coercesOnlyKnownExactValuesAndPreservesAbsence() {

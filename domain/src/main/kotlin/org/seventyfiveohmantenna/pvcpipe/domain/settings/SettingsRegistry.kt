@@ -30,6 +30,15 @@ class SettingsRegistry(
 ) {
     private val keys = keys.associateBy(SettingKey::name)
 
+    /** A typed generation must not be coerced like an untyped legacy import. */
+    fun hasValidStoredTypes(values: Map<String, Any>): Boolean {
+        val storedVersion = values[versionKey] as? Int ?: 0
+        return values.all { (name, value) ->
+            val key = keys[name]
+            key == null || (key.typeSince > 0 && storedVersion < key.typeSince) || key.type.valueClass.isInstance(value)
+        }
+    }
+
     fun conformStored(values: MutableMap<String, Any>) {
         conform(values, emptyMap<String, Any>())
     }

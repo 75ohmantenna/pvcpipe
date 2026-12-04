@@ -1,5 +1,6 @@
 package org.seventyfiveohmantenna.pvcpipe.data.settings
 
+import androidx.datastore.core.CorruptionException
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -14,6 +15,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,16 +40,53 @@ class SettingsGenerations private constructor(
 ) {
     private val writer = Mutex()
 
-    suspend fun open(initial: () -> Map<String, Any>): Map<String, Any> = writer.withLock {
-        val preferences = store.data.first()
-        val format = preferences[FORMAT]
-        if (format != null && format != FORMAT_VERSION) {
-            throw IOException("Unsupported settings store format")
+    suspend fun open(
+        beforeActivation: () -> Unit = {},
+        validateGeneration: (Map<String, Any>) -> Unit = {},
+        initial: () -> Map<String, Any>
+    ): Map<String, Any> = writer.withLock {
+        val preferences = try {
+            store.data.first()
+        } catch (failure: CorruptionException) {
+            throw UnreadableSettingsStoreException(failure)
         }
+        val metadata = preferences.asMap()
+        val format = metadata[FORMAT]
+        if (format != null && format !is Int) {
+            throw InvalidSettingsMetadataException("Invalid settings store format marker")
+        }
+        if (format != null && format != FORMAT_VERSION) {
+            throw UnsupportedSettingsFormatException()
+        }
+        val pending = metadata[PENDING]
+        if (pending != null && pending != true) {
+            throw InvalidSettingsMetadataException("Invalid settings store pending marker")
+        }
+        // The first stage is durable before any active generation or format exists.
+        if (pending == true && format == null && metadata.keys.any { it.name.startsWith(ACTIVE) }) {
+            throw InvalidSettingsMetadataException("Unversioned settings store contains an active generation")
+        }
+        if (pending == null && metadata.keys.any { it.name.startsWith(STAGED) }) {
+            throw InvalidSettingsMetadataException("Settings store has a staged generation without a pending marker")
+        }
+        // DataStore can deserialize a zero-byte protobuf as empty. Only a genuinely absent
+        // file permits initial migration; the legacy projection may be stale or ahead.
+        if (pending == null && format == null &&
+            (metadata.isNotEmpty() || !withContext(Dispatchers.IO) { Files.notExists(file.toPath()) })
+        ) {
+            throw InvalidSettingsMetadataException("Existing settings store has no format or pending marker")
+        }
+        val existing = when {
+            pending == true -> preferences.snapshot(STAGED)
+            format != null -> preferences.snapshot(ACTIVE)
+            else -> null
+        }
+        existing?.let(validateGeneration)
+        beforeActivation()
         when {
-            preferences[PENDING] == true -> publish(preferences.snapshot(STAGED))
-            format == null -> stageAndPublish(initial())
-            else -> preferences.snapshot(ACTIVE)
+            existing == null -> stageAndPublish(initial())
+            pending == true -> publish(existing)
+            else -> existing
         }
     }
 
@@ -126,3 +165,12 @@ class SettingsGenerations private constructor(
         }
     }
 }
+
+/** A newer or otherwise unsupported writer format must be opened by a compatible app. */
+class UnsupportedSettingsFormatException : IOException("Unsupported settings store format")
+
+/** The protobuf was readable, but its generation markers cannot have been written normally. */
+class InvalidSettingsMetadataException(message: String) : IOException(message)
+
+/** The serialization could not be read; the original file is not replaced. */
+class UnreadableSettingsStoreException(cause: IOException) : IOException("Unreadable settings store", cause)
