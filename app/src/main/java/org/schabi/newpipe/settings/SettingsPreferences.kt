@@ -21,6 +21,7 @@ import org.schabi.newpipe.error.DiagnosticPrivacy
 import org.schabi.newpipe.settings.export.BackupPreferencePrivacy
 import org.schabi.newpipe.settings.export.ImportExportManager
 import org.schabi.newpipe.settings.migration.MigrationManager
+import org.seventyfiveohmantenna.pvcpipe.data.settings.InvalidSettingsMetadataException
 import org.seventyfiveohmantenna.pvcpipe.data.settings.SettingsGenerations
 import org.seventyfiveohmantenna.pvcpipe.domain.settings.SettingsRegistry
 
@@ -43,13 +44,14 @@ object SettingsPreferences {
     fun initialize(
         context: Context,
         useLegacyProjectionReads: Boolean = false,
-        afterStage: () -> Unit = {}
+        afterStage: () -> Unit = {},
+        beforeActivation: () -> Unit = {}
     ): Boolean {
         val directory = context.filesDir.absoluteFile
         installed[directory]?.let { return it.firstRun }
-        val legacy = PreferenceManager.getDefaultSharedPreferences(context)
+        val legacy by lazy { PreferenceManager.getDefaultSharedPreferences(context) }
         val registry = LegacySettingsRegistry.create(context)
-        val firstRun = legacy.all.isEmpty()
+        var firstRun = false
         val generations = SettingsGenerations.create(
             File(directory, FILE),
             project = { values ->
@@ -66,7 +68,17 @@ object SettingsPreferences {
 
         val active = try {
             runBlocking {
-                val values = generations.open { migrate(context, registry, legacy.all, firstRun) }
+                val values = generations.open(
+                    beforeActivation = {
+                        beforeActivation()
+                        firstRun = legacy.all.isEmpty()
+                    },
+                    validateGeneration = { snapshot ->
+                        if (!registry.hasValidStoredTypes(snapshot)) {
+                            throw InvalidSettingsMetadataException("Settings generation has invalid value types")
+                        }
+                    }
+                ) { migrate(context, registry, legacy.all, firstRun) }
                 // Clearing settings preserves the DataStore format marker, so bootstrap the legacy
                 // version again on the next start before assigning defaults.
                 if (registry.versionKey !in values) {

@@ -35,10 +35,10 @@ import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.services.youtube.extractors.YoutubeStreamExtractor
 import org.schabi.newpipe.ktx.hasAssignableCause
 import org.schabi.newpipe.settings.CaptchaCookies
-import org.schabi.newpipe.settings.DeviceCredentials
 import org.schabi.newpipe.settings.NewPipeSettings
 import org.schabi.newpipe.settings.SettingsPreferences
-import org.schabi.newpipe.settings.export.PendingDatabaseRestore
+import org.schabi.newpipe.settings.SettingsStartup
+import org.schabi.newpipe.settings.export.RestoreTransaction
 import org.schabi.newpipe.util.Localization
 import org.schabi.newpipe.util.StateSaver
 import org.schabi.newpipe.util.ThemeHelper
@@ -87,11 +87,17 @@ open class App :
         if (!isHelperProcess()) {
             // Content providers (including WorkManager) initialize before Application.onCreate.
             val context = requireNotNull(base)
-            val legacyRestoreFailure = PendingDatabaseRestore.recoverInterruptedLegacyActivation(context)
-            DeviceCredentials.migrate(context)
-            SettingsPreferences.initialize(context)
-            val restoreFailure = PendingDatabaseRestore.install(context)
-            restoreStartupFailure = legacyRestoreFailure ?: restoreFailure
+            try {
+                restoreStartupFailure = SettingsStartup.initialize(context)
+            } catch (failure: IOException) {
+                // Broken database undo state has its own fail-closed contract; do not present
+                // it as a settings problem or enable Retry for that recovery error.
+                if (failure is RestoreTransaction.RecoveryException) throw failure
+                val reason = SettingsStartup.block(failure)
+                // Keep settings values and parser output out of the startup log.
+                Log.w(TAG, "Normal startup blocked: ${reason.name}")
+                return
+            }
         }
         initACRA()
     }
@@ -105,6 +111,8 @@ open class App :
             Log.i(TAG, "This is a helper process; skipping main application initialization")
             return
         }
+
+        if (SettingsStartup.isBlocked()) return
 
         SettingsPreferences.flushOnActivityStop(this)
         extractorSettings = PvcExtractorSettings(this).apply { initExtractorConfig() }

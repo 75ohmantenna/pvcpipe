@@ -31,9 +31,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.R
 import org.schabi.newpipe.database.feed.model.FeedGroupEntity
+import org.schabi.newpipe.settings.SettingsStartup
 
 class FeedRefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
+        if (SettingsStartup.isBlocked()) return Result.retry()
         val groupId = inputData.getLong(GROUP_ID, FeedGroupEntity.GROUP_ALL_ID)
         val cancellation = FeedRefresh.Cancellation()
         val session = FeedEventManager.begin(groupId)

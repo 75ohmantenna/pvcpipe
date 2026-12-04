@@ -16,8 +16,10 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlinx.coroutines.runBlocking
 import org.acra.ACRA
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -40,6 +42,7 @@ import org.schabi.newpipe.R
 import org.schabi.newpipe.settings.export.BackupDatabaseValidator
 import org.schabi.newpipe.settings.export.PendingDatabaseRestore
 import org.schabi.newpipe.settings.export.RestoreTransaction
+import org.seventyfiveohmantenna.pvcpipe.data.settings.SettingsGenerations
 
 /** Production attach/recovery with host SQLite and Android preferences; no real providers/device. */
 @RunWith(RobolectricTestRunner::class)
@@ -105,6 +108,51 @@ class RestoreStartupTest {
             assertTrue(cursor.moveToFirst())
             cursor.getString(0)
         }
+    }
+
+    @Test
+    fun `failed admission leaves legacy credentials and queued restore unchanged`() {
+        queue()
+        assertTrue(preferences.edit().putString(DeviceCredentials.ODYSEE_TOKEN_KEY, "synthetic-token").commit())
+        val projected = preferences.all
+        val settings = context.filesDir.resolve("settings.preferences_pb")
+        val damaged = byteArrayOf(0x0a)
+        settings.writeBytes(damaged)
+        val before = temporary.root.listFiles()!!.filter(File::isFile).associate { it.name to it.readBytes() }
+
+        val failure = assertThrows(IOException::class.java) { SettingsStartup.initialize(context) }
+
+        assertEquals(SettingsStartup.Failure.DAMAGED, SettingsStartup.classify(failure))
+        assertEquals(projected, preferences.all)
+        assertFalse(DeviceCredentials.odyseePreferences(context).contains(DeviceCredentials.ODYSEE_TOKEN_KEY))
+        assertTrue(PendingDatabaseRestore.hasPending(database))
+        assertEquals(before.keys, temporary.root.listFiles()!!.filter(File::isFile).map(File::getName).toSet())
+        before.forEach { (name, original) -> assertArrayEquals(name, original, temporary.root.resolve(name).readBytes()) }
+        assertThrows(IllegalStateException::class.java) { SettingsPreferences.get(context) }
+        assertEquals("old", search())
+    }
+
+    @Test
+    fun `wrong known value type does not replace a valid legacy projection`() {
+        val imageQuality = context.getString(R.string.image_quality_key)
+        val oldValue = context.getString(R.string.image_quality_default)
+        assertTrue(preferences.edit().putString(imageQuality, oldValue).commit())
+        val settings = context.filesDir.resolve("settings.preferences_pb")
+        runBlocking {
+            val writer = SettingsGenerations.create(settings, project = {})
+            try {
+                writer.open { mapOf(versionKey to 10, imageQuality to 5) }
+            } finally {
+                writer.close()
+            }
+        }
+        val original = settings.readBytes()
+
+        val failure = assertThrows(IOException::class.java) { SettingsStartup.initialize(context) }
+
+        assertEquals(SettingsStartup.Failure.DAMAGED, SettingsStartup.classify(failure))
+        assertEquals(oldValue, preferences.getString(imageQuality, null))
+        assertArrayEquals(original, settings.readBytes())
     }
 
     @Test

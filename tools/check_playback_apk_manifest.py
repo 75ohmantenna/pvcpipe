@@ -1,4 +1,4 @@
-"""Check the playback manifest in each packaged APK produced by CI."""
+"""Check playback and startup declarations in each packaged APK produced by CI."""
 import json
 import os
 from pathlib import Path
@@ -14,6 +14,7 @@ REMOVED = (
     "com.github.logviewer.FloatingWebViewService",
 )
 REPORT_PROVIDER = "com.github.logviewer.LogcatFileProvider"
+STARTUP_FACTORY = "org.schabi.newpipe.settings.SettingsStartupComponentFactory"
 
 
 def find_aapt2():
@@ -53,11 +54,13 @@ def main():
                 violations.append(f"missing {REPORT_PROVIDER}")
             if not re.search(r"supportsPictureInPicture\(0x[0-9a-f]+\)=true", manifest):
                 violations.append("Picture-in-picture support is missing or disabled")
+            if not re.search(r'appComponentFactory\(0x[0-9a-f]+\)="' + re.escape(STARTUP_FACTORY) + '"', manifest):
+                violations.append("settings startup component factory is missing")
             if violations:
                 failed = True
                 print(f"{apk}: {', '.join(violations)}", file=sys.stderr)
             else:
-                print(f"Verified playback manifest in {apk}")
+                print(f"Verified playback and startup manifest in {apk}")
     return int(failed)
 
 

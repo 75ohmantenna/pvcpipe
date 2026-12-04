@@ -2,11 +2,12 @@ package org.schabi.newpipe
 
 import leakcanary.LeakCanary
 import org.schabi.newpipe.settings.SettingsPreferences
+import org.schabi.newpipe.settings.SettingsStartup
 
 class DebugApp : App() {
     override fun onCreate() {
         super.onCreate()
-        if (isHelperProcess()) return
+        if (isHelperProcess() || SettingsStartup.isBlocked()) return
 
         LeakCanary.config = LeakCanary.config.copy(
             dumpHeap = SettingsPreferences.get(this).getBoolean(

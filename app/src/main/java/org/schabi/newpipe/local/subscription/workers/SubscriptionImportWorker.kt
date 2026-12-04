@@ -14,12 +14,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.BuildConfig
 import org.schabi.newpipe.R
+import org.schabi.newpipe.settings.SettingsStartup
 
 class SubscriptionImportWorker(
     appContext: Context,
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
+        if (SettingsStartup.isBlocked()) return Result.retry()
         val input = try {
             SubscriptionImportInput.fromData(inputData)
         } catch (e: Exception) {

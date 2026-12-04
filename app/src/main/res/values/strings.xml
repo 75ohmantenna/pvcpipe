@@ -1120,4 +1120,10 @@
     <string name="subscription_unavailable_service">Unavailable service (ID %1$d)</string>
     <string name="download_hls_audio_separate">This HLS audio track can only be downloaded separately. Choose a progressive audio track, download audio separately, or continue without audio.</string>
     <string name="download_video_without_audio">Download video without audio</string>
+    <string name="settings_startup_title">PVCpipe couldn’t open its settings</string>
+    <string name="settings_startup_incompatible">These settings need a compatible version of PVCpipe. Install the version that last saved them, or a newer compatible version, as an update. Do not uninstall or clear app data.</string>
+    <string name="settings_startup_damaged">The settings file is damaged. PVCpipe stopped without replacing it. Do not uninstall or clear app data while you decide how to recover it.</string>
+    <string name="settings_startup_unavailable">PVCpipe could not access or save its settings. Check available device storage, then try again. PVCpipe did not reset your app data.</string>
+    <string name="settings_startup_retry">Try again</string>
+    <string name="settings_startup_close">Close</string>
 </resources>

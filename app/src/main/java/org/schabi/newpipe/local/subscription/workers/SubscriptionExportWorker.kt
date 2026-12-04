@@ -14,12 +14,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.BuildConfig
 import org.schabi.newpipe.R
+import org.schabi.newpipe.settings.SettingsStartup
 
 class SubscriptionExportWorker(
     appContext: Context,
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
+        if (SettingsStartup.isBlocked()) return Result.retry()
         return try {
             val outcome = SubscriptionTransfer.create(applicationContext).export(
                 inputData.getString(SubscriptionTransfer.EXPORT_PATH)!!

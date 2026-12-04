@@ -8,13 +8,14 @@ package org.schabi.newpipe
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import org.schabi.newpipe.settings.SettingsStartup
 import org.schabi.newpipe.util.NavigationHelper
 
 class ExitActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         finishAndRemoveTask()
-        NavigationHelper.restartApp(this)
+        if (!SettingsStartup.isBlocked()) NavigationHelper.restartApp(this)
     }
 
     companion object {

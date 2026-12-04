@@ -28,6 +28,7 @@ import org.schabi.newpipe.error.UserAction
 import org.schabi.newpipe.local.feed.service.FeedErrorContext
 import org.schabi.newpipe.local.feed.service.FeedLoadManager
 import org.schabi.newpipe.local.feed.service.FeedRefresh
+import org.schabi.newpipe.settings.SettingsStartup
 
 /*
  * Worker which checks for new streams of subscribed channels
@@ -43,9 +44,10 @@ class NotificationWorker(
     private val notificationHelper by lazy {
         NotificationHelper(appContext)
     }
-    private val feedLoadManager = FeedLoadManager(appContext)
+    private val feedLoadManager by lazy { FeedLoadManager(appContext) }
 
     override suspend fun doWork(): Result {
+        if (SettingsStartup.isBlocked()) return Result.retry()
         if (!areNotificationsEnabled(applicationContext)) return Result.success()
         return try {
             showLoadingFeedForegroundNotification()
