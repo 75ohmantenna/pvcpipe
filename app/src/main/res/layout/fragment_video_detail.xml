@@ -21,6 +21,26 @@
             app:elevation="0dp"
             app:layout_behavior="com.google.android.material.appbar.FlingBehavior">
 
+            <FrameLayout
+                android:id="@+id/playback_drag_strip"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/playback_drag_handle_height"
+                android:background="@android:color/black"
+                android:visibility="gone"
+                app:layout_scrollFlags="scroll">
+
+                <androidx.appcompat.widget.AppCompatImageButton
+                    android:id="@+id/playback_drag_handle"
+                    android:layout_width="64dp"
+                    android:layout_height="match_parent"
+                    android:layout_gravity="center"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/minimize_player"
+                    android:src="@drawable/ic_drag_handle"
+                    app:tint="@android:color/white" />
+
+            </FrameLayout>
+
             <org.schabi.newpipe.views.CustomCollapsingToolbarLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -145,17 +165,6 @@
                         android:id="@+id/player_placeholder"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent" />
-
-                    <androidx.appcompat.widget.AppCompatImageButton
-                        android:id="@+id/playback_drag_handle"
-                        android:layout_width="64dp"
-                        android:layout_height="48dp"
-                        android:layout_gravity="top|center_horizontal"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="@string/minimize_player"
-                        android:src="@drawable/ic_drag_handle"
-                        android:visibility="gone"
-                        app:tint="@android:color/white" />
 
                 </FrameLayout>
             </org.schabi.newpipe.views.CustomCollapsingToolbarLayout>

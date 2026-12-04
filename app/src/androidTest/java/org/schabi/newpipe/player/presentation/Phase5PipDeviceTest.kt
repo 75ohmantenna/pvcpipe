@@ -39,6 +39,9 @@ import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.Espresso.openActionBarOverflowOrOptionsMenu
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.RootMatchers.isPlatformPopup
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayingAtLeast
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
@@ -55,6 +58,7 @@ import java.net.ServerSocket
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import org.hamcrest.Matchers.endsWith
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -315,6 +319,56 @@ class Phase5PipDeviceTest {
             instrumentation.sendStatus(2, Bundle().apply { putInt("phase5PinnedPid", Process.myPid()) })
             await("the host kills this process while its window is pinned") { false }
         }
+    }
+
+    @Test
+    fun inlineQualityAndMinimizeHaveSeparateTouchTargets() = withPlayingVideo(
+        legacyRoute = true,
+        allowPhysicalInlineControls = true
+    ) { activity, player, engine, selection ->
+        val ui = main { player.UIs().get(MainPlayerUi::class.java).orElseThrow() }
+        val sheet = main { BottomSheetBehavior.from(activity.findViewById<View>(R.id.fragment_player_holder)) }
+        val qualityView = ui.binding.qualityTextView
+        val handleView = main { activity.findViewById<View>(R.id.playback_drag_handle) }
+        val compactSlot = main { activity.findViewById<View>(R.id.overlay_video_slot) }
+        await("the inline player is expanded") { main { sheet.state == BottomSheetBehavior.STATE_EXPANDED } }
+        main {
+            player.pause()
+            ui.showControls(0)
+        }
+        // Showing an initially hidden row may request layout for the next frame.
+        await("Quality and Minimize are both laid out", {
+            main {
+                " (sheet=${sheet.state}, controls=${ui.isControlsVisible}, " +
+                    "quality=${qualityView.visibility}/${qualityView.width}x${qualityView.height}, " +
+                    "minimize=${handleView.visibility}/${handleView.width}x${handleView.height})"
+            }
+        }) {
+            main {
+                val quality = Rect()
+                val handle = Rect()
+                if (!qualityView.isShown || !handleView.isShown ||
+                    !qualityView.getGlobalVisibleRect(quality) || !handleView.getGlobalVisibleRect(handle)
+                ) {
+                    false
+                } else {
+                    assertFalse("The Minimize target covers an inline control", Rect.intersects(quality, handle))
+                    true
+                }
+            }
+        }
+        onView(withId(R.id.qualityTextView)).perform(click())
+        onView(withText(endsWith(" 360p"))).inRoot(isPlatformPopup()).check(matches(isDisplayed()))
+        pressBack()
+        assertEquals(BottomSheetBehavior.STATE_EXPANDED, main { sheet.state })
+        onView(withId(R.id.playback_drag_handle)).perform(click())
+        await("Minimize moves playback into the compact video slot") {
+            main {
+                sheet.state == BottomSheetBehavior.STATE_COLLAPSED &&
+                    ui.binding.root.parent === compactSlot && surfaceBounds(player) != null
+            }
+        }
+        assertPlaybackOwner(player, engine, selection)
     }
 
     @Test
@@ -689,18 +743,22 @@ class Phase5PipDeviceTest {
     private fun withPlayingVideo(
         duplicate: Boolean = false,
         legacyRoute: Boolean = false,
+        allowPhysicalInlineControls: Boolean = false,
         observe: (MainActivity, Player, EnginePlayer, PlayQueueItem) -> Unit
     ) {
         val emulator = Build.FINGERPRINT.startsWith("generic") ||
             Build.HARDWARE in setOf("ranchu", "goldfish") ||
             Build.PRODUCT.startsWith("sdk_gphone")
         val disposablePackage = Regex("""org\.seventyfiveohmantenna\.pvcpipe\.verification\.[a-z][a-z0-9]{1,31}\.debug""")
-        check(
-            emulator && Build.VERSION.SDK_INT in setOf(34, 37) &&
-                disposablePackage.matches(context.packageName) &&
-                InstrumentationRegistry.getArguments().getString("disposablePipEmulator") == "true"
-        ) {
-            "Use an API 34 or API 37 emulator, -Ppvcpipe.debugVerificationId, and -e disposablePipEmulator true"
+        val arguments = InstrumentationRegistry.getArguments()
+        val physicalRequested = arguments.getString("disposablePhysicalInlineControls") == "true"
+        val physicalInline = physicalRequested && allowPhysicalInlineControls && !emulator &&
+            Build.VERSION.SDK_INT == 37 && Build.DEVICE == "bluejay" &&
+            arguments.getString("expectedPackage") == context.packageName
+        val disposableEmulator = !physicalRequested && emulator && Build.VERSION.SDK_INT in setOf(34, 37) &&
+            arguments.getString("disposablePipEmulator") == "true"
+        check(disposablePackage.matches(context.packageName) && (disposableEmulator || physicalInline)) {
+            "Use a disposable PiP emulator, or explicitly select the inline-only Pixel 6a test with its exact package"
         }
         assertFalse("Start from an idle disposable app", main { holder.isPlayerOpen })
         val config = automation.serviceInfo
@@ -709,9 +767,10 @@ class Phase5PipDeviceTest {
         automation.serviceInfo = config
 
         val id = UUID.randomUUID().toString()
-        // The WebM fixture uses AV1 to exercise the API 37 guest's software decoder.
-        val format = if (Build.VERSION.SDK_INT == 37) MediaFormat.WEBM else MediaFormat.MPEG_4
-        val media = instrumentation.context.assets.open("phase5-pip.${format.suffix}").use { it.readBytes() }
+        // Keep the AV1 decoder check on the API 37 emulator; the Pixel fixture has no audio track.
+        val format = if (!physicalInline && Build.VERSION.SDK_INT == 37) MediaFormat.WEBM else MediaFormat.MPEG_4
+        val asset = if (physicalInline) "phase5-pip-inline-silent.mp4" else "phase5-pip.${format.suffix}"
+        val media = instrumentation.context.assets.open(asset).use { it.readBytes() }
         val fixture = VideoFixture(media, format)
         val syntheticUrl = if (legacyRoute) {
             ServiceList.Bitchute.streamLHFactory.getUrl(id)

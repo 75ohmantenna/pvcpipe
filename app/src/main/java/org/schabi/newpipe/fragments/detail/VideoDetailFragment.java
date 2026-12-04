@@ -1259,7 +1259,7 @@ public final class VideoDetailFragment
                 && player.getExoPlayer().getCurrentTracks().isTypeSelected(C.TRACK_TYPE_VIDEO);
         binding.overlayVideoSlot.setVisibility(miniVideo ? View.VISIBLE : View.GONE);
         binding.overlayThumbnail.setVisibility(miniVideo ? View.INVISIBLE : View.VISIBLE);
-        binding.playbackDragHandle.setVisibility(
+        binding.playbackDragStrip.setVisibility(
                 lastStableBottomSheetState == BottomSheetBehavior.STATE_EXPANDED
                         ? View.VISIBLE : View.GONE);
         ui.setCompactVideoPresentation(miniVideo);
@@ -1334,6 +1334,9 @@ public final class VideoDetailFragment
 
     private void removeVideoPlayerView() {
         makeDefaultHeightForVideoPlaceholder();
+        if (binding != null) {
+            binding.playbackDragStrip.setVisibility(View.GONE);
+        }
 
         if (player != null && !(activity instanceof MainActivity main
                 && main.ownsPipVideoSlot())) {
@@ -1398,15 +1401,20 @@ public final class VideoDetailFragment
     }
 
     private void setHeightThumbnail(final int newHeight, final DisplayMetrics metrics) {
+        final boolean fullscreen = isFullscreen();
+        final int dragStripHeight = fullscreen
+                && lastStableBottomSheetState == BottomSheetBehavior.STATE_EXPANDED
+                ? getResources().getDimensionPixelSize(R.dimen.playback_drag_handle_height) : 0;
+        final int videoHeight = Math.max(1, newHeight - dragStripHeight);
         binding.detailThumbnailImageView.setLayoutParams(
                 new FrameLayout.LayoutParams(
-                        RelativeLayout.LayoutParams.MATCH_PARENT, newHeight));
-        binding.detailThumbnailImageView.setMinimumHeight(newHeight);
+                        RelativeLayout.LayoutParams.MATCH_PARENT, videoHeight));
+        binding.detailThumbnailImageView.setMinimumHeight(videoHeight);
         if (isPlayerAvailable()) {
             final int maxHeight = (int) (metrics.heightPixels * MAX_PLAYER_HEIGHT);
             player.UIs().get(VideoPlayerUi.class).ifPresent(ui ->
-                    ui.getBinding().surfaceView.setHeights(newHeight,
-                            ui.isFullscreen() ? newHeight : maxHeight));
+                    ui.getBinding().surfaceView.setHeights(videoHeight,
+                            fullscreen ? videoHeight : maxHeight));
         }
     }
 
