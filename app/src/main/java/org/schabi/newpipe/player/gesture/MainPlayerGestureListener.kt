@@ -31,6 +31,7 @@ class MainPlayerGestureListener(
     private val playerUi: MainPlayerUi
 ) : BasePlayerGestureListener(playerUi), OnTouchListener {
     private var isMoving = false
+    private var speedHoldId = 0
     private var pvcGestureHelper = PvcMainPlayerGestureListenerHelper()
 
     @SuppressLint("ClickableViewAccessibility")
@@ -39,11 +40,13 @@ class MainPlayerGestureListener(
             // Finish an interrupted gesture before clearing ownership. A new tap may
             // never scroll, but must not leave that gesture's overlay visible forever.
             if (isMoving) onScrollEnd(event)
+            finishSpeedHold()
             isMoving = false
             pvcGestureHelper.resetGesture()
         }
         super.onTouch(v, event)
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            finishSpeedHold()
             if (isMoving) {
                 isMoving = false
                 onScrollEnd(event)
@@ -63,6 +66,19 @@ class MainPlayerGestureListener(
             }
 
             else -> true
+        }
+    }
+
+    override fun onLongPress(e: MotionEvent) {
+        if (getDisplayPortion(e) == DisplayPortion.MIDDLE) {
+            speedHoldId = player.casting.beginSpeedHold(2f)
+        }
+    }
+
+    fun finishSpeedHold() {
+        if (speedHoldId != 0) {
+            player.casting.endSpeedHold(speedHoldId)
+            speedHoldId = 0
         }
     }
 
@@ -103,7 +119,7 @@ class MainPlayerGestureListener(
         val currentProgressPercent: Float = bar.progress / bar.max.toFloat()
         val currentVolume = (playbackAudio.maxSystemVolume * currentProgressPercent).toInt()
         if (player.casting.isActive) {
-            player.casting.session.setVolume(currentProgressPercent.toDouble())
+            player.casting.setVolume(currentProgressPercent.toDouble())
         } else {
             playbackAudio.systemVolume = currentVolume
         }

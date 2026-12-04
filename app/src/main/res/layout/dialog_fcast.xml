@@ -29,18 +29,105 @@
             android:layout_marginTop="8dp"
             android:indeterminate="true" />
 
-        <org.schabi.newpipe.views.NewPipeTextView
+        <LinearLayout
+            android:id="@+id/receiverControls"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="@string/fcast_controls_hint"
-            android:textColor="?android:attr/textColorSecondary" />
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <org.schabi.newpipe.views.NewPipeTextView
+                android:id="@+id/receiverClock"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp" />
+
+            <SeekBar
+                android:id="@+id/receiverSeek"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:contentDescription="@string/fcast_position"
+                android:max="1000" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:orientation="horizontal">
+
+                <androidx.appcompat.widget.AppCompatImageButton
+                    android:id="@+id/receiverPrevious"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/previous_stream"
+                    android:src="@drawable/ic_previous" />
+
+                <androidx.appcompat.widget.AppCompatImageButton
+                    android:id="@+id/receiverPlayPause"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/play"
+                    android:src="@drawable/ic_play_arrow" />
+
+                <androidx.appcompat.widget.AppCompatImageButton
+                    android:id="@+id/receiverStop"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/stop"
+                    android:src="@drawable/ic_fcast_stop" />
+
+                <androidx.appcompat.widget.AppCompatImageButton
+                    android:id="@+id/receiverNext"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/next_stream"
+                    android:src="@drawable/ic_next" />
+            </LinearLayout>
+
+            <org.schabi.newpipe.views.NewPipeTextView
+                android:id="@+id/receiverVolumeLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="@string/volume" />
+
+            <SeekBar
+                android:id="@+id/receiverVolume"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:contentDescription="@string/volume"
+                android:max="100" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/switchReceiver"
+            style="?attr/borderlessButtonStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/fcast_switch_receiver"
+            android:visibility="gone" />
 
         <LinearLayout
             android:id="@+id/discoveryControls"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical">
+
+            <Button
+                android:id="@+id/reconnectReceiver"
+                style="?attr/borderlessButtonStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/fcast_reconnect"
+                android:visibility="gone" />
 
             <org.schabi.newpipe.views.NewPipeTextView
                 android:layout_width="match_parent"

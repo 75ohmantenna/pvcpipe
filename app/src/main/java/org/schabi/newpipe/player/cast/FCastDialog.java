@@ -1,9 +1,14 @@
 package org.schabi.newpipe.player.cast;
 
+import static org.schabi.newpipe.player.helper.PlayerHelper.getTimeString;
+
 import android.Manifest;
+import android.annotation.SuppressLint;
 import android.app.Dialog;
 import android.os.Bundle;
+import android.view.MotionEvent;
 import android.view.View;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -31,6 +36,8 @@ public final class FCastDialog extends DialogFragment implements FCastDiscovery.
     private static final String TAG = "fcast_dialog";
     private static final String PERMISSION_REQUESTED = "local_network_requested";
     private static final String DISMISS_AFTER_CONNECT = "dismiss_after_connect";
+    private static final String SWITCHING = "switching_receiver";
+    private static final int SEEK_STEPS = 1000;
     private final Runnable changed = this::render;
     private final ActivityResultLauncher<String> permission = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(), granted -> {
@@ -52,6 +59,9 @@ public final class FCastDialog extends DialogFragment implements FCastDiscovery.
     @Nullable private AlertDialog addressDialog;
     private boolean permissionRequested;
     private boolean dismissAfterConnect;
+    private boolean switching;
+    private ReceiverSlider seekSlider;
+    private ReceiverSlider volumeSlider;
     private String discoveryError;
 
     public static void show(final FragmentManager manager) {
@@ -67,7 +77,40 @@ public final class FCastDialog extends DialogFragment implements FCastDiscovery.
                 && savedInstanceState.getBoolean(PERMISSION_REQUESTED);
         dismissAfterConnect = savedInstanceState != null
                 && savedInstanceState.getBoolean(DISMISS_AFTER_CONNECT);
+        switching = savedInstanceState != null && savedInstanceState.getBoolean(SWITCHING);
         binding = DialogFcastBinding.inflate(getLayoutInflater());
+        seekSlider = new ReceiverSlider(binding.receiverSeek, false);
+        volumeSlider = new ReceiverSlider(binding.receiverVolume, true);
+        binding.receiverPrevious.setOnClickListener(view -> {
+            if (player != null && casting != null && casting.snapshot().previous()) {
+                player.playPrevious();
+            }
+        });
+        binding.receiverNext.setOnClickListener(view -> {
+            if (player != null && casting != null && casting.snapshot().next()) {
+                player.playNext();
+            }
+        });
+        binding.receiverPlayPause.setOnClickListener(view -> {
+            if (player != null && casting != null && casting.isActive()) {
+                player.playPause();
+            }
+        });
+        binding.receiverStop.setOnClickListener(view -> {
+            if (player != null && casting != null && casting.isActive()) {
+                player.stopPlayback();
+            }
+        });
+        binding.switchReceiver.setOnClickListener(view -> {
+            switching = !switching;
+            render();
+        });
+        binding.reconnectReceiver.setOnClickListener(view -> {
+            if (casting != null && PermissionHelper.hasLocalNetworkPermission(requireContext())) {
+                dismissAfterConnect = true;
+                casting.reconnect();
+            }
+        });
         binding.addAddress.setOnClickListener(view -> showAddressDialog());
         binding.getReceiver.setOnClickListener(view ->
                 ShareUtils.openUrlInBrowser(requireContext(), "https://fcast.org/"));
@@ -104,9 +147,8 @@ public final class FCastDialog extends DialogFragment implements FCastDiscovery.
         }
         casting = player.getCasting();
         casting.addListener(changed);
-        if (PermissionHelper.hasLocalNetworkPermission(requireContext())) {
-            startDiscovery();
-        } else if (!permissionRequested) {
+        if (!PermissionHelper.hasLocalNetworkPermission(requireContext())
+                && !permissionRequested) {
             requestNetwork();
         }
     }
@@ -148,6 +190,11 @@ public final class FCastDialog extends DialogFragment implements FCastDiscovery.
     @Override
     public void onStop() {
         stopDiscovery();
+        if (binding != null) {
+            binding.getRoot().removeCallbacks(changed);
+            seekSlider.invalidate();
+            volumeSlider.invalidate();
+        }
         if (casting != null) {
             casting.removeListener(changed);
         }
@@ -179,6 +226,7 @@ public final class FCastDialog extends DialogFragment implements FCastDiscovery.
         super.onSaveInstanceState(state);
         state.putBoolean(PERMISSION_REQUESTED, permissionRequested);
         state.putBoolean(DISMISS_AFTER_CONNECT, dismissAfterConnect);
+        state.putBoolean(SWITCHING, switching);
     }
 
     @Override
@@ -219,10 +267,11 @@ public final class FCastDialog extends DialogFragment implements FCastDiscovery.
         if (binding == null || casting == null || !isAdded()) {
             return;
         }
-        final FCastSession session = casting.getSession();
-        final int connection = session.getConnectionState();
+        binding.getRoot().removeCallbacks(changed);
+        final CastState state = casting.snapshot();
+        final int connection = state.connection();
         final boolean connected = connection == 2;
-        final boolean busy = connection == 1 || casting.isPreparing();
+        final boolean busy = connection == 1 || state.preparing();
         final boolean allowed = PermissionHelper.hasLocalNetworkPermission(requireContext());
         if (dismissAfterConnect && connected && casting.isActive() && !casting.isPreparing()
                 && !getParentFragmentManager().isStateSaved()) {
@@ -234,6 +283,14 @@ public final class FCastDialog extends DialogFragment implements FCastDiscovery.
             dismiss();
             return;
         }
+        final boolean showDiscovery = connection == 0 || switching;
+        binding.discoveryControls.setVisibility(showDiscovery ? View.VISIBLE : View.GONE);
+        binding.switchReceiver.setVisibility(connected ? View.VISIBLE : View.GONE);
+        binding.switchReceiver.setText(switching
+                ? R.string.cancel : R.string.fcast_switch_receiver);
+        binding.reconnectReceiver.setVisibility(allowed && casting.canReconnect()
+                ? View.VISIBLE : View.GONE);
+        renderTransport(state, connected);
         binding.playHere.setVisibility(casting.isActive() ? View.VISIBLE : View.GONE);
         binding.stopCasting.setVisibility(connection != 0 ? View.VISIBLE : View.GONE);
         binding.stopCasting.setText(connection == 1
@@ -247,18 +304,138 @@ public final class FCastDialog extends DialogFragment implements FCastDiscovery.
         }
         if (connected) {
             binding.castStatus.setText(getString(casting.isPreparing()
-                    ? R.string.fcast_preparing : R.string.fcast_connected,
-                    session.getDeviceName()));
+                    ? R.string.fcast_preparing : state.active() ? R.string.fcast_connected
+                    : R.string.fcast_receiver_connected,
+                    state.receiver()));
         } else if (connection == 1) {
             binding.castStatus.setText(getString(R.string.fcast_connecting,
-                    session.getDeviceName()));
+                    state.receiver()));
         } else {
             dismissAfterConnect = false;
             final String error = casting.getError() != null ? casting.getError() : discoveryError;
             binding.castStatus.setText(!allowed ? getString(R.string.fcast_local_network)
                     : error == null ? getString(R.string.fcast_searching) : error);
         }
-        startDiscovery();
+        if (showDiscovery) {
+            startDiscovery();
+        } else {
+            stopDiscovery();
+        }
+        if (isResumed() && state.active() && state.playWhenReady()) {
+            binding.getRoot().postDelayed(changed, 1000);
+        }
+    }
+
+    private void renderTransport(final CastState state, final boolean connected) {
+        binding.receiverControls.setVisibility(state.active() ? View.VISIBLE : View.GONE);
+        if (!state.active()) {
+            seekSlider.invalidate();
+            volumeSlider.invalidate();
+            return;
+        }
+        binding.receiverPrevious.setEnabled(state.previous());
+        binding.receiverNext.setEnabled(state.next());
+        binding.receiverPlayPause.setImageResource(state.playWhenReady()
+                ? R.drawable.ic_pause : R.drawable.ic_play_arrow);
+        binding.receiverPlayPause.setContentDescription(getString(state.playWhenReady()
+                ? R.string.pause : R.string.play));
+        binding.receiverSeek.setEnabled(state.canSeek());
+        if (!seekSlider.isDragging(state)) {
+            final long position = Math.max(0, state.position());
+            binding.receiverSeek.setProgress(state.canSeek()
+                    ? (int) Math.round(SEEK_STEPS * (double) position / state.duration()) : 0);
+            renderClock(state, state.position());
+        }
+        binding.receiverVolumeLabel.setText(state.volumeSupported()
+                ? R.string.volume : R.string.fcast_fixed_volume);
+        binding.receiverVolumeLabel.setVisibility(connected ? View.VISIBLE : View.GONE);
+        binding.receiverVolume.setVisibility(connected && state.volumeSupported()
+                ? View.VISIBLE : View.GONE);
+        binding.receiverVolume.setEnabled(connected && Double.isFinite(state.volume()));
+        if (!volumeSlider.isDragging(state) && Double.isFinite(state.volume())) {
+            binding.receiverVolume.setProgress((int) Math.round(state.volume() * 100));
+        }
+    }
+
+    private void renderClock(final CastState state, final long position) {
+        final String unknown = getString(R.string.fcast_unknown_position);
+        binding.receiverClock.setText(state.live() ? getString(R.string.duration_live)
+                : getString(R.string.fcast_clock,
+                        position < 0 ? unknown : getTimeString(position),
+                        state.duration() <= 0 ? unknown : getTimeString(state.duration())));
+    }
+
+    private final class ReceiverSlider implements SeekBar.OnSeekBarChangeListener {
+        private final boolean volume;
+        private boolean dragging;
+        @Nullable private CastState owner;
+
+        @SuppressLint("ClickableViewAccessibility")
+        ReceiverSlider(final SeekBar bar, final boolean volume) {
+            this.volume = volume;
+            bar.setOnSeekBarChangeListener(this);
+            bar.setOnTouchListener((view, event) -> {
+                if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                    invalidate();
+                }
+                return false;
+            });
+        }
+
+        void invalidate() {
+            owner = null;
+        }
+
+        boolean isDragging(final CastState state) {
+            if (owner != null && !owner.hasSameOwner(state)) {
+                invalidate();
+            }
+            return dragging && owner != null;
+        }
+
+        @Override
+        public void onStartTrackingTouch(final SeekBar bar) {
+            dragging = true;
+            owner = casting == null ? null : casting.snapshot();
+        }
+
+        @Override
+        public void onProgressChanged(final SeekBar bar, final int progress,
+                                      final boolean fromUser) {
+            if (!fromUser || casting == null) {
+                return;
+            }
+            final CastState state = casting.snapshot();
+            if (!dragging) {
+                send(state, progress);
+            } else if (!volume && isDragging(state)) {
+                renderClock(state, seekPosition(state, progress));
+            }
+        }
+
+        @Override
+        public void onStopTrackingTouch(final SeekBar bar) {
+            final CastState state = casting == null ? null : casting.snapshot();
+            final boolean commit = state != null && isDragging(state);
+            dragging = false;
+            invalidate();
+            if (commit) {
+                send(state, bar.getProgress());
+            }
+            render();
+        }
+
+        private void send(final CastState state, final int progress) {
+            if (volume && casting != null && state.volumeSupported()) {
+                casting.setVolume(progress / 100.0);
+            } else if (!volume && player != null && state.canSeek()) {
+                player.seekTo(seekPosition(state, progress));
+            }
+        }
+
+        private long seekPosition(final CastState state, final int progress) {
+            return Math.round(state.duration() * (progress / (double) SEEK_STEPS));
+        }
     }
 
     private void showAddressDialog() {

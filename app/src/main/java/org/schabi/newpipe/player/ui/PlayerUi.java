@@ -209,6 +209,10 @@ public abstract class PlayerUi {
     public void onMetadataChanged(@NonNull final StreamInfo info) {
     }
 
+    /** Called when the engine delivers updated variant metadata for the current stream. */
+    public void onStreamVariantsChanged() {
+    }
+
     /**
      * Called when the thumbnail for the current metadata was loaded.
      * @param bitmap the thumbnail to process, or null if there is no thumbnail or there was an

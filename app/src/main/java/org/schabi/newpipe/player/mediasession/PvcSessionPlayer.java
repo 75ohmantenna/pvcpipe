@@ -436,7 +436,7 @@ public final class PvcSessionPlayer extends SimpleBasePlayer {
             if (volume > 0) {
                 unmutedVolume = Math.min(100, volume);
             }
-            player.getCasting().getSession().setVolume(Math.max(0, Math.min(100, volume)) / 100.0);
+            player.getCasting().setVolume(Math.max(0, Math.min(100, volume)) / 100.0);
         }
         return Futures.immediateVoidFuture();
     }

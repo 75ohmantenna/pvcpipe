@@ -369,6 +369,7 @@ public final class Player implements PlaybackListener, Listener, PlaybackControl
             return;
         }
 
+        final boolean resumeReceiver = casting.acceptSelectionAfterStop();
         playbackDecision.set(null);
         // branching parameters for below
         final boolean samePlayQueue = playQueue != null && playQueue.equalStreamsAndIndex(newQueue);
@@ -385,10 +386,16 @@ public final class Player implements PlaybackListener, Listener, PlaybackControl
                 prepareIfIdle();
                 seekToCurrentItem(newQueue.getItem().getRecoveryPosition());
                 setPlaying(playWhenReady);
+                if (resumeReceiver) {
+                    casting.onSourceChanged();
+                }
                 break;
             case KEEP_CURRENT_QUEUE:
                 prepareIfIdle();
                 setPlaying(playWhenReady);
+                if (resumeReceiver) {
+                    casting.onSourceChanged();
+                }
                 break;
             case RESUME_FROM_HISTORY:
                 resumePlaybackFromHistory(newQueue, playWhenReady);
@@ -1315,12 +1322,15 @@ public final class Player implements PlaybackListener, Listener, PlaybackControl
                 if (previousInfo == null || !previousInfo.getUrl().equals(info.getUrl())) {
                     // only update with the new stream info if it has actually changed
                     updateMetadataWith(info);
-                } else if (previousAudioTrack == null
-                        || tag.getMaybeAudioTrack()
-                        .map(t -> t.getSelectedAudioStreamIndex()
-                                != previousAudioTrack.getSelectedAudioStreamIndex())
-                        .orElse(false)) {
-                    listeners.onAudioTrackUpdate();
+                } else {
+                    UIs.call(PlayerUi::onStreamVariantsChanged);
+                    if (previousAudioTrack == null
+                            || tag.getMaybeAudioTrack()
+                            .map(t -> t.getSelectedAudioStreamIndex()
+                                    != previousAudioTrack.getSelectedAudioStreamIndex())
+                            .orElse(false)) {
+                        listeners.onAudioTrackUpdate();
+                    }
                 }
             });
             if (loadedSourceOwnsSelectedItem()) {
@@ -1687,6 +1697,10 @@ public final class Player implements PlaybackListener, Listener, PlaybackControl
     @Override
     public void stopPlayback() {
         if (!exoPlayerIsNull()) {
+            if (casting.stopPlayback()) {
+                simpleExoPlayer.pause();
+                return;
+            }
             if (casting.isActive() || casting.getSession().getConnectionState() != 0) {
                 casting.stop(false);
             }
@@ -1964,12 +1978,16 @@ public final class Player implements PlaybackListener, Listener, PlaybackControl
             return;
         }
 
+        final boolean resumeReceiver = casting.acceptSelectionAfterStop();
         if (playQueue.getIndex() == index && simpleExoPlayer.getCurrentMediaItemIndex() == index) {
             seekToDefault();
         } else {
             saveStreamProgressState();
         }
         playQueue.setIndex(index);
+        if (resumeReceiver) {
+            casting.onSourceChanged();
+        }
     }
 
     @Override

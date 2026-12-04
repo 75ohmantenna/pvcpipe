@@ -34,6 +34,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
@@ -82,6 +83,8 @@ import org.schabi.newpipe.player.helper.PlayerHelper;
 import org.schabi.newpipe.player.mediaitem.MediaItemTag;
 import org.schabi.newpipe.player.playback.SurfaceHolderCallback;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
+import org.schabi.newpipe.player.cast.CastState;
+import org.schabi.newpipe.player.gesture.MainPlayerGestureListener;
 import org.schabi.newpipe.player.playqueue.PlayQueueItem;
 import org.schabi.newpipe.player.seekbarpreview.SeekbarPreviewThumbnailHelper;
 import org.schabi.newpipe.player.seekbarpreview.SeekbarPreviewThumbnailHolder;
@@ -157,6 +160,9 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     @NonNull
     private final SeekbarPreviewThumbnailHolder seekbarPreviewThumbnailHolder =
             new SeekbarPreviewThumbnailHolder();
+    @Nullable private CastState castSeekOwner;
+    private boolean trackingSeek;
+    private boolean cancelledSeek;
 
     /*//////////////////////////////////////////////////////////////////////////
     // Constructor, setup, destroy
@@ -215,6 +221,12 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         binding.playbackSpeed.setOnClickListener(makeOnClickListener(this::onPlaybackSpeedClicked));
 
         binding.playbackSeekBar.setOnSeekBarChangeListener(this);
+        binding.playbackSeekBar.setOnTouchListener((view, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                cancelledSeek = true;
+            }
+            return false;
+        });
         binding.captionTextView.setOnClickListener(makeOnClickListener(this::onCaptionClicked));
         binding.resizeTextView.setOnClickListener(makeOnClickListener(this::onResizeClicked));
         binding.playbackLiveSync.setOnClickListener(makeOnClickListener(playback::seekToDefault));
@@ -305,6 +317,9 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         binding.audioTrackTextView.setOnClickListener(null);
         binding.playbackSpeed.setOnClickListener(null);
         binding.playbackSeekBar.setOnSeekBarChangeListener(null);
+        binding.playbackSeekBar.setOnTouchListener(null);
+        castSeekOwner = null;
+        trackingSeek = false;
         binding.captionTextView.setOnClickListener(null);
         binding.resizeTextView.setOnClickListener(null);
         binding.playbackLiveSync.setOnClickListener(null);
@@ -312,6 +327,9 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         binding.getRoot().setOnTouchListener(null);
         ViewCompat.removeAccessibilityAction(binding.getRoot(),
                 AccessibilityNodeInfoCompat.ACTION_CLICK);
+        if (playerGestureListener instanceof MainPlayerGestureListener listener) {
+            listener.finishSpeedHold();
+        }
         playerGestureListener = null;
         gestureDetector = null;
 
@@ -531,6 +549,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     public void onThumbnailLoaded(@Nullable final Bitmap bitmap) {
         super.onThumbnailLoaded(bitmap);
         updateEndScreenThumbnail(bitmap);
+        binding.castArtwork.setImageBitmap(bitmap);
     }
 
     private void updateEndScreenThumbnail(@Nullable final Bitmap thumbnail) {
@@ -579,6 +598,12 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         if (player.getCurrentState() != STATE_PAUSED || player.getCasting().isActive()) {
             updatePlayBackElementsCurrentDuration(currentProgress);
         }
+        if (player.getCasting().isActive()) {
+            final CastState cast = player.getCasting().snapshot();
+            binding.playbackSeekBar.setEnabled(cast.canSeek());
+            updateCastLabel(cast, trackingSeek ? binding.playbackSeekBar.getProgress()
+                    : cast.position());
+        }
         if (player.isLoading() || bufferPercent > 90) {
             binding.playbackSeekBar.setSecondaryProgress(
                     (int) (binding.playbackSeekBar.getMax() * ((float) bufferPercent / 100)));
@@ -598,6 +623,9 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
      * @param currentProgress the current progress, in milliseconds
      */
     private void updatePlayBackElementsCurrentDuration(final int currentProgress) {
+        if (trackingSeek) {
+            return;
+        }
         // Don't set seekbar progress while user is seeking
         if (player.getCurrentState() != STATE_PAUSED_SEEK) {
             binding.playbackSeekBar.setProgress(currentProgress);
@@ -626,6 +654,15 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         // Currently we don't need method execution when fromUser is false
         if (!fromUser) {
             return;
+        }
+        if (player.getCasting().isActive()) {
+            final CastState cast = player.getCasting().snapshot();
+            if (!trackingSeek && cast.canSeek()) {
+                playback.seekTo(progress);
+            }
+            if (trackingSeek && castSeekOwner != null && castSeekOwner.hasSameOwner(cast)) {
+                updateCastLabel(cast, progress);
+            }
         }
         if (DEBUG) {
             Log.d(TAG, "onProgressChanged() called with: "
@@ -686,7 +723,11 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         if (DEBUG) {
             Log.d(TAG, "onStartTrackingTouch() called with: seekBar = [" + seekBar + "]");
         }
-        if (player.getCurrentState() != STATE_PAUSED_SEEK) {
+        trackingSeek = true;
+        cancelledSeek = false;
+        final CastState cast = player.getCasting().snapshot();
+        castSeekOwner = cast.active() ? cast : null;
+        if (!cast.active() && player.getCurrentState() != STATE_PAUSED_SEEK) {
             player.changeState(STATE_PAUSED_SEEK);
         }
 
@@ -703,16 +744,24 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
             Log.d(TAG, "onStopTrackingTouch() called with: seekBar = [" + seekBar + "]");
         }
 
-        playback.seekTo(seekBar.getProgress());
-        if (player.getDuration() == seekBar.getProgress()) {
-            playback.play();
+        final CastState cast = player.getCasting().snapshot();
+        final boolean valid = !cancelledSeek && (castSeekOwner == null
+                ? !cast.active() : cast.canSeek() && castSeekOwner.hasSameOwner(cast));
+        castSeekOwner = null;
+        trackingSeek = false;
+        if (valid) {
+            playback.seekTo(seekBar.getProgress());
+            if (!cast.active() && player.getDuration() == seekBar.getProgress()) {
+                playback.play();
+            }
         }
 
-        binding.playbackCurrentTime.setText(getTimeString(seekBar.getProgress()));
+        binding.playbackCurrentTime.setText(getTimeString(valid
+                ? seekBar.getProgress() : player.getCurrentPosition()));
         animate(binding.currentDisplaySeek, false, 200, AnimationType.SCALE_AND_ALPHA);
         animate(binding.currentSeekbarPreviewThumbnail, false, 200, AnimationType.SCALE_AND_ALPHA);
 
-        if (player.getCasting().isActive()) {
+        if (player.getCasting().isActive() && player.getCurrentState() == STATE_PAUSED_SEEK) {
             player.changeState(player.getCasting().isPreparing() ? STATE_BUFFERING
                     : player.getPlayWhenReady() ? STATE_PLAYING : STATE_PAUSED);
         } else if (player.getCurrentState() == STATE_PAUSED_SEEK) {
@@ -1070,20 +1119,27 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
 
     @Override
     public void onCastingChanged() {
-        final boolean active = player.getCasting().isActive();
-        final boolean becameActive = active && binding.castStatus.getVisibility() != View.VISIBLE;
-        binding.castButton.setAlpha(player.getCasting().getSession().getConnectionState() == 1
-                ? 0.5f : 1.0f);
-        binding.castButton.setImageResource(active
+        final CastState cast = player.getCasting().snapshot();
+        final boolean active = cast.active();
+        final boolean becameActive = active && binding.castArtwork.getVisibility() != View.VISIBLE;
+        final boolean connected = cast.connection() == 2;
+        final boolean showCast = cast.connection() != 0;
+        binding.castButton.setAlpha(cast.connection() == 1 ? 0.5f : 1.0f);
+        binding.castButton.setImageResource(connected
                 ? R.drawable.ic_cast_connected : R.drawable.ic_cast);
-        binding.castButton.setContentDescription(active
-                ? context.getString(R.string.fcast_connected,
-                        player.getCasting().getSession().getDeviceName())
+        binding.castButton.setContentDescription(connected
+                ? context.getString(R.string.fcast_connected, cast.receiver())
                 : context.getString(R.string.fcast_title));
-        binding.castStatus.setVisibility(active ? View.VISIBLE : View.GONE);
-        binding.castStatus.setText(context.getString(R.string.fcast_connected,
-                player.getCasting().getSession().getDeviceName()));
+        binding.castStatus.setVisibility(showCast ? View.VISIBLE : View.GONE);
+        binding.castArtwork.setVisibility(active ? View.VISIBLE : View.GONE);
+        binding.castScrim.setVisibility(active ? View.VISIBLE : View.GONE);
         binding.surfaceForeground.setVisibility(active ? View.VISIBLE : View.GONE);
+        if (showCast) {
+            updateCastLabel(cast, cast.position());
+        }
+        if (becameActive) {
+            binding.castArtwork.setImageBitmap(player.getThumbnail());
+        }
         binding.resizeTextView.setEnabled(!active);
         binding.captionTextView.setEnabled(!active);
         binding.playbackSpeed.setEnabled(!active
@@ -1097,6 +1153,32 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                 showControlsThenHide();
             }
         }
+    }
+
+    private void updateCastLabel(final CastState cast, final long position) {
+        final int status;
+        if (cast.connection() == 1) {
+            status = R.string.fcast_connecting;
+        } else if (cast.preparing()) {
+            status = R.string.fcast_preparing;
+        } else {
+            status = cast.active() ? R.string.fcast_connected : R.string.fcast_receiver_connected;
+        }
+        final String receiver = context.getString(status, cast.receiver());
+        String chapter = null;
+        if (position >= 0 && cast.position() >= 0 && player.isCurrentSourceSynchronized()) {
+            final var info = player.getCurrentStreamInfo().orElse(null);
+            if (info != null) {
+                for (final var segment : info.getStreamSegments()) {
+                    if (segment.getStartTimeSeconds() * 1000L > position) {
+                        break;
+                    }
+                    chapter = segment.getTitle();
+                }
+            }
+        }
+        binding.castStatus.setText(chapter == null ? receiver
+                : context.getString(R.string.fcast_receiver_chapter, receiver, chapter));
     }
 
     private void setMuteButton(final boolean isMuted) {
@@ -1157,6 +1239,11 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                 .modeForUploader(info.getUploaderName()));
 
         setBlockSponsorsButton(binding.switchSponsorBlocking);
+    }
+
+    @Override
+    public void onStreamVariantsChanged() {
+        updateStreamRelatedViews();
     }
 
     private void updateStreamRelatedViews() {
@@ -1434,8 +1521,6 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
 
         final String newResolution = availableStreams.get(menuItemIndex).getResolution();
         player.setPlaybackQuality(newResolution);
-
-        binding.qualityTextView.setText(menuItem.getTitle());
     }
 
     private void onAudioTrackItemClick(@NonNull final MenuItem menuItem) {
@@ -1468,8 +1553,10 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
             Log.d(TAG, "onDismiss() called with: menu = [" + menu + "]");
         }
         isSomePopupMenuVisible = false;
-        player.getSelectedVideoStream()
-                .ifPresent(s -> binding.qualityTextView.setText(s.getResolution()));
+        if (menu == qualityPopupMenu) {
+            player.getSelectedVideoStream()
+                    .ifPresent(s -> binding.qualityTextView.setText(s.getResolution()));
+        }
 
         if (player.isPlaying()) {
             hideControls(DEFAULT_CONTROLS_DURATION, 0);

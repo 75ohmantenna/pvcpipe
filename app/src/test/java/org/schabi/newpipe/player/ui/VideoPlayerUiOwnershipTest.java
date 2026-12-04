@@ -53,8 +53,13 @@ import org.robolectric.util.ReflectionHelpers;
 import org.robolectric.shadows.ShadowChoreographer;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.databinding.PlayerBinding;
+import org.schabi.newpipe.extractor.MediaFormat;
+import org.schabi.newpipe.extractor.stream.StreamInfo;
+import org.schabi.newpipe.extractor.stream.StreamType;
+import org.schabi.newpipe.extractor.stream.VideoStream;
 import org.schabi.newpipe.fragments.detail.LegacyVideoControlSlot;
 import org.schabi.newpipe.player.Player;
+import org.schabi.newpipe.player.mediaitem.StreamInfoTag;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -111,6 +116,43 @@ public class VideoPlayerUiOwnershipTest {
         assertEquals(View.VISIBLE, binding.playbackControlRoot.getVisibility());
         idle(1000);
         assertEquals(View.GONE, binding.playbackControlRoot.getVisibility());
+    }
+
+    @Test
+    public void pausedQualityLabelFollowsReplacementMetadataAfterMenuDismissal() {
+        final String url = "https://example.test/video";
+        final StreamInfo info = new StreamInfo(0, url, url, StreamType.VIDEO_STREAM,
+                "video", "Video", 0);
+        final VideoStream higher = new VideoStream.Builder().setId("higher")
+                .setContent(url + "/higher", true).setMediaFormat(MediaFormat.MPEG_4)
+                .setResolution("720p60").setIsVideoOnly(true).build();
+        final VideoStream lower = new VideoStream.Builder().setId("lower")
+                .setContent(url + "/lower", true).setMediaFormat(MediaFormat.MPEG_4)
+                .setResolution("360p").setIsVideoOnly(false).build();
+        final List<VideoStream> variants = List.of(higher, lower);
+        info.setVideoOnlyStreams(List.of(higher));
+        info.setVideoStreams(List.of(lower));
+        when(player.isPlaying()).thenReturn(false);
+        when(player.getCurrentStreamInfo()).thenReturn(Optional.of(info));
+        when(player.getCurrentMetadata()).thenReturn(StreamInfoTag.of(info, variants, 0,
+                List.of(), -1));
+        when(player.getSelectedVideoStream()).thenReturn(Optional.of(higher));
+        final MainPlayerUi ui = attachUi();
+        ui.onStreamVariantsChanged();
+        assertEquals("720p60", binding.qualityTextView.getText().toString());
+
+        binding.qualityTextView.performClick();
+        final PopupMenu menu = ReflectionHelpers.getField(ui, "qualityPopupMenu");
+        menu.getMenu().performIdentifierAction(1, 0);
+        ui.onDismiss(menu);
+        verify(player).setPlaybackQuality("360p");
+        assertEquals("720p60", binding.qualityTextView.getText().toString());
+
+        when(player.getCurrentMetadata()).thenReturn(StreamInfoTag.of(info, variants, 1,
+                List.of(), -1));
+        when(player.getSelectedVideoStream()).thenReturn(Optional.of(lower));
+        ui.onStreamVariantsChanged();
+        assertEquals("360p", binding.qualityTextView.getText().toString());
     }
 
     @Test
