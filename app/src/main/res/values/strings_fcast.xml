@@ -11,6 +11,7 @@
     <string name="fcast_connecting">Connecting to %1$s…</string>
     <string name="fcast_preparing">Preparing video for %1$s…</string>
     <string name="fcast_connected">Casting to %1$s</string>
+    <string name="fcast_receiver_connected">Connected to %1$s</string>
     <string name="fcast_play_here">Play on this device</string>
     <string name="fcast_disconnect">Disconnect</string>
     <string name="fcast_cancel_connection">Cancel connection</string>
@@ -19,6 +20,13 @@
     <string name="fcast_allow_network">Allow local network access</string>
     <string name="fcast_source_error">This stream could not be prepared for casting. Local playback is still available.</string>
     <string name="fcast_no_route">Could not find a local network route to the receiver.</string>
+    <string name="fcast_link_local_route">This receiver needs an IPv4 or non-link-local IPv6 address for casting.</string>
     <string name="fcast_manual_security">Use a trusted local network. Automatic discovery also carries the receiver’s security information; a plain address does not.</string>
-    <string name="fcast_controls_hint">Use the player controls to play, pause, rewind, and fast-forward.</string>
+    <string name="fcast_switch_receiver">Switch receiver</string>
+    <string name="fcast_reconnect">Reconnect</string>
+    <string name="fcast_position">Playback position</string>
+    <string name="fcast_clock">%1$s / %2$s</string>
+    <string name="fcast_unknown_position">–:––</string>
+    <string name="fcast_fixed_volume">Volume on receiver</string>
+    <string name="fcast_receiver_chapter">%1$s · %2$s</string>
 </resources>

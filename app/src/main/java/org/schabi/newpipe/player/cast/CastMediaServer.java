@@ -22,7 +22,6 @@ import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -62,7 +61,6 @@ final class CastMediaServer implements Closeable, CastManifest.Urls {
             });
     private final Set<Socket> sockets = ConcurrentHashMap.newKeySet();
     private final Set<Call> calls = ConcurrentHashMap.newKeySet();
-    private final Set<Closeable> sources = ConcurrentHashMap.newKeySet();
     private final Map<String, Resource> routes = new LinkedHashMap<>(32, 0.75f, true);
     private final Map<String, String> keys = new HashMap<>();
     private final Set<String> retainedManifests = new HashSet<>();
@@ -388,12 +386,6 @@ final class CastMediaServer implements Closeable, CastManifest.Urls {
             throws IOException {
         final YoutubeHttpDataSource source = new YoutubeHttpDataSource.Factory()
                 .setRangeParameterEnabled(false).setRnParameterEnabled(true).createDataSource();
-        final Closeable closer = source::close;
-        sources.add(closer);
-        if (closed) {
-            sources.remove(closer);
-            throw new IOException("Cast source was closed");
-        }
         try {
             long total = resource.length;
             if (total <= 0) {
@@ -411,6 +403,9 @@ final class CastMediaServer implements Closeable, CastManifest.Urls {
             final DataSpec.Builder spec = new DataSpec.Builder().setUri(resource.url);
             if (parsed != null) {
                 spec.setPosition(parsed.start).setLength(parsed.end - parsed.start + 1);
+            }
+            if (closed) {
+                throw new IOException("Cast source was closed");
             }
             final long length = source.open(spec.build());
             if (closed) {
@@ -448,15 +443,14 @@ final class CastMediaServer implements Closeable, CastManifest.Urls {
                 @Override
                 public int read(final byte[] buffer, final int offset, final int count)
                         throws IOException {
+                    if (closed) {
+                        throw new IOException("Cast source was closed");
+                    }
                     return count == 0 ? 0 : source.read(buffer, offset, count);
                 }
             };
-            return new Upstream(status, headers, stream, resource.url, () -> {
-                sources.remove(closer);
-                source.close();
-            });
+            return new Upstream(status, headers, stream, resource.url, source::close);
         } catch (final HttpDataSource.InvalidResponseCodeException error) {
-            sources.remove(closer);
             source.close();
             final Map<String, String> headers = new HashMap<>();
             final String contentRange = firstHeader(error.headerFields, "Content-Range");
@@ -465,7 +459,6 @@ final class CastMediaServer implements Closeable, CastManifest.Urls {
             }
             throw new HttpFailure(error.responseCode, headers);
         } catch (final IOException | RuntimeException error) {
-            sources.remove(closer);
             source.close();
             throw error;
         }
@@ -583,14 +576,8 @@ final class CastMediaServer implements Closeable, CastManifest.Urls {
         workers.shutdownNow();
         sockets.forEach(CastMediaServer::closeQuietly);
         calls.forEach(Call::cancel);
-        // Closing network sources may briefly block: cancellation must never block Android's UI.
-        final List<Closeable> pending = new ArrayList<>(sources);
-        if (!pending.isEmpty()) {
-            final Thread cleanup = new Thread(() -> pending.forEach(CastMediaServer::closeQuietly),
-                    "cast-media-close");
-            cleanup.setDaemon(true);
-            cleanup.start();
-        }
+        // YouTube requests close their own streams as they unwind. An in-flight read can
+        // finish or time out without another thread touching its HttpURLConnection.
     }
 
     private static void closeQuietly(final Closeable closeable) {

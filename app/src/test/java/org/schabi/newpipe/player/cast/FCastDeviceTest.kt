@@ -6,9 +6,43 @@ import org.fcast.sender_sdk.DeviceInfo
 import org.fcast.sender_sdk.ProtocolType
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FCastDeviceTest {
+    @Test
+    fun `control connection cannot race a link-local IPv6 media route`() {
+        val scoped = InetAddress.getByName("fe80::2").toFCastAddress()
+        val ipv4 = InetAddress.getByName("192.0.2.2").toFCastAddress()
+        val ipv6 = InetAddress.getByName("fd00::2").toFCastAddress()
+        val identity = mapOf("fp" to "receiver-certificate-fingerprint", "version" to "4")
+        val receiver = DeviceInfo(
+            "Receiver",
+            ProtocolType.F_CAST,
+            listOf(scoped, ipv4, ipv6),
+            46899u.toUShort(),
+            identity
+        )
+
+        val eligible = receiver.withMediaRoutes()
+
+        assertEquals(listOf(ipv4, ipv6), eligible.addresses)
+        assertEquals(identity, eligible.txtRecords)
+        assertEquals(receiver.port, eligible.port)
+        assertEquals(receiver.name, eligible.name)
+        assertEquals(listOf(scoped, ipv4, ipv6), receiver.addresses)
+        assertEquals(listOf(ipv6), receiver.copy(addresses = listOf(ipv6)).withMediaRoutes().addresses)
+        assertTrue(receiver.copy(addresses = listOf(scoped)).withMediaRoutes().addresses.isEmpty())
+    }
+
+    @Test
+    fun `receiver links have the padding expected by the installed sender SDK`() {
+        assertEquals("fcast://r/Zg==", normalizeFCastReceiverLink(" fcast://r/Zg "))
+        assertEquals("fcast://r/Zg==", normalizeFCastReceiverLink("fcast://r/Zg=="))
+        assertEquals("fcast://r/Zm9v", normalizeFCastReceiverLink("fcast://r/Zm9v"))
+        assertEquals("fcast://other/Zg", normalizeFCastReceiverLink("fcast://other/Zg"))
+    }
+
     @Test
     fun `IPv4 octets survive signed byte conversion`() {
         val bytes = byteArrayOf(192.toByte(), 168.toByte(), 254.toByte(), 255.toByte())

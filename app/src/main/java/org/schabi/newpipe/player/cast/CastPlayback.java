@@ -10,6 +10,7 @@ import androidx.media3.common.PlaybackParameters;
 
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
+import org.schabi.newpipe.extractor.stream.StreamType;
 import org.schabi.newpipe.player.Player;
 import org.schabi.newpipe.player.mediaitem.MediaItemTag;
 import org.schabi.newpipe.player.notification.NotificationPlayerUi;
@@ -45,14 +46,22 @@ public final class CastPlayback implements FCastSession.Listener {
     private boolean reloadOnConnection;
     private boolean pendingSeek;
     private boolean clockValid;
+    private boolean waitingForSelection;
     private int generation;
     private long position;
     private long duration;
     private long updateTime;
     private float speed = 1;
     private PlaybackParameters parameters = PlaybackParameters.DEFAULT;
+    private int nextSpeedHoldId;
+    @Nullable private SpeedHold speedHold;
     private double volumeBeforeMute = 1;
     @Nullable private String error;
+    @Nullable private Runnable connectionRequest;
+    @Nullable private PlayQueueItem reconnectItem;
+
+    private record SpeedHold(int id, float speed, boolean playWhenReady) {
+    }
 
     public CastPlayback(final Player player) {
         this.player = player;
@@ -65,6 +74,22 @@ public final class CastPlayback implements FCastSession.Listener {
 
     public FCastSession getSession() {
         return session;
+    }
+
+    public CastState snapshot() {
+        final var queue = player.getPlayQueue();
+        final PlayQueueItem selected = selectedOccurrence();
+        final boolean ownsSelection = active && loadedItem != null && loadedItem == selected;
+        final StreamType type = ownsSelection && loadedTag != null
+                ? loadedTag.getStreamType() : null;
+        final boolean live = type == StreamType.LIVE_STREAM || type == StreamType.AUDIO_LIVE_STREAM;
+        return new CastState(session.getConnectionState(), session.getDeviceName(), active,
+                preparing, playWhenReady, ownsClock(selected) ? getPosition() : -1,
+                ownsSelection ? duration : 0, live,
+                queue != null && queue.getIndex() > 0,
+                queue != null && queue.getIndex() + 1 < queue.size(),
+                session.getVolumeSupported(), session.getVolumeObserved()
+                        ? session.getVolume() : Double.NaN, selected, generation);
     }
 
     public boolean isActive() {
@@ -128,22 +153,45 @@ public final class CastPlayback implements FCastSession.Listener {
     }
 
     public void connect(final FCastDevice device) {
-        prepareConnection();
-        session.connect(device);
+        connect(() -> session.connect(device));
     }
 
     public void connect(final String host, final int port) {
-        prepareConnection();
-        session.connect(host, port);
+        connect(() -> session.connect(host, port));
     }
 
     public void connectUrl(final String url) {
+        connect(() -> session.connectUrl(url));
+    }
+
+    private void connect(final Runnable request) {
+        connectionRequest = request;
+        reconnectItem = selectedOccurrence();
         prepareConnection();
-        session.connectUrl(url);
+        request.run();
+    }
+
+    @Nullable
+    private PlayQueueItem selectedOccurrence() {
+        final var queue = player.getPlayQueue();
+        return queue == null ? player.getCurrentItem() : queue.getItem();
+    }
+
+    public boolean canReconnect() {
+        return session.getConnectionState() == 0 && error != null && connectionRequest != null
+                && reconnectItem != null && reconnectItem == selectedOccurrence();
+    }
+
+    public void reconnect() {
+        final Runnable request = connectionRequest;
+        if (request != null && canReconnect()) {
+            connect(request);
+        }
     }
 
     private void prepareConnection() {
         error = null;
+        waitingForSelection = false;
         final long currentPosition = getPosition();
         cancelPreparation();
         receiverTag = null;
@@ -166,6 +214,10 @@ public final class CastPlayback implements FCastSession.Listener {
             reloadOnConnection = false;
             loadCurrent(reload);
         } else if (session.getConnectionState() == 0) {
+            if (active) {
+                reconnectItem = selectedOccurrence();
+            }
+            waitingForSelection = false;
             returnToDevice(false);
         }
         player.onCastingChanged();
@@ -180,7 +232,7 @@ public final class CastPlayback implements FCastSession.Listener {
     }
 
     private void loadCurrent(final boolean force) {
-        if (closed) {
+        if (closed || waitingForSelection) {
             return;
         }
         final PlayQueueItem item = player.getCurrentItem();
@@ -205,17 +257,16 @@ public final class CastPlayback implements FCastSession.Listener {
             onError(player.getContext().getString(R.string.fcast_no_route));
             return;
         }
-        final boolean continuing = active && loadedTag != null
-                && loadedTag.getStreamUrl().equals(tag.getStreamUrl());
-        // URL continuation cannot carry an unowned preview past a synchronized recovery seek.
-        final long start = active && (pendingSeek || clockValid)
+        final boolean continuing = active && loadedItem == item && loadedTag != null;
+        // A different occurrence cannot inherit an earlier source's receiver clock.
+        final long start = active && loadedItem == item && (pendingSeek || clockValid)
                 ? getPosition() : player.getExoPlayer().getCurrentPosition();
-        final boolean shouldPlay = active ? playWhenReady : player.getPlayWhenReady();
         if (continuing && !force && canControlReceiver()) {
             // Freeze the old source at the position used by a quality/audio replacement.
             session.pause();
         }
         cancelPreparation();
+        final boolean shouldPlay = active ? playWhenReady : player.getPlayWhenReady();
         loadedTag = tag;
         loadedItem = item;
         preparing = true;
@@ -368,6 +419,14 @@ public final class CastPlayback implements FCastSession.Listener {
     }
 
     private void cancelPreparation() {
+        if (speedHold != null) {
+            position = getPosition();
+            updateTime = SystemClock.elapsedRealtime();
+            speed = speedHold.speed();
+            parameters = new PlaybackParameters(speed);
+            playWhenReady = speedHold.playWhenReady();
+            speedHold = null;
+        }
         generation++;
         preparation.set(null);
         if (preparingResolver != null) {
@@ -383,6 +442,11 @@ public final class CastPlayback implements FCastSession.Listener {
     }
 
     public void play() {
+        cancelSpeedHold(false);
+        playReceiver();
+    }
+
+    private void playReceiver() {
         if (ended) {
             ended = false;
             seek(0);
@@ -398,6 +462,11 @@ public final class CastPlayback implements FCastSession.Listener {
     }
 
     public void pause() {
+        cancelSpeedHold(false);
+        pauseReceiver();
+    }
+
+    private void pauseReceiver() {
         position = getPosition();
         playWhenReady = false;
         if (canControlReceiver()) {
@@ -409,6 +478,7 @@ public final class CastPlayback implements FCastSession.Listener {
     }
 
     public void seek(final long target) {
+        cancelSpeedHold(true);
         pendingSeek = active && preparing;
         // Explicit sender intent is resumable even before the receiver accepts its load.
         clockValid = active && loadedItem != null;
@@ -425,6 +495,11 @@ public final class CastPlayback implements FCastSession.Listener {
     }
 
     public void setSpeed(final float value) {
+        cancelSpeedHold(true);
+        setReceiverSpeed(value);
+    }
+
+    private void setReceiverSpeed(final float value) {
         position = getPosition();
         updateTime = SystemClock.elapsedRealtime();
         speed = value;
@@ -437,8 +512,42 @@ public final class CastPlayback implements FCastSession.Listener {
         notifyListeners();
     }
 
+    public int beginSpeedHold(final float temporarySpeed) {
+        if (!Float.isFinite(temporarySpeed) || temporarySpeed <= 0
+                || !active || ended || preparing || speedHold != null || !canControlReceiver()
+                || !session.getSpeedSupported() || loadedItem == null
+                || loadedItem != selectedOccurrence()) {
+            return 0;
+        }
+        final int id = ++nextSpeedHoldId;
+        speedHold = new SpeedHold(id, speed, playWhenReady);
+        if (!playWhenReady) {
+            playReceiver();
+        }
+        setReceiverSpeed(temporarySpeed);
+        return id;
+    }
+
+    public void endSpeedHold(final int id) {
+        if (speedHold != null && speedHold.id() == id) {
+            cancelSpeedHold(true);
+        }
+    }
+
+    private void cancelSpeedHold(final boolean restorePlayback) {
+        final SpeedHold previous = speedHold;
+        speedHold = null;
+        if (previous == null) {
+            return;
+        }
+        setReceiverSpeed(previous.speed());
+        if (restorePlayback && !previous.playWhenReady()) {
+            pauseReceiver();
+        }
+    }
+
     public void toggleMute() {
-        if (!canControlReceiver()) {
+        if (!canControlReceiver() || !session.getVolumeSupported()) {
             return;
         }
         if (session.getVolume() > 0) {
@@ -449,7 +558,42 @@ public final class CastPlayback implements FCastSession.Listener {
         }
     }
 
+    public void setVolume(final double volume) {
+        if (!closed && session.getConnectionState() == 2 && session.getVolumeSupported()) {
+            session.setVolume(volume);
+        }
+    }
+
+    /**
+     * End the active run while holding the receiver for another explicit selection.
+     *
+     * @return whether the connected receiver handled the Stop request
+     */
+    public boolean stopPlayback() {
+        if (session.getConnectionState() != 2) {
+            return false;
+        }
+        waitingForSelection = true;
+        returnToDevice(false);
+        session.stopPlayback();
+        player.onCastingChanged();
+        notifyListeners();
+        return true;
+    }
+
+    public boolean acceptSelectionAfterStop() {
+        final boolean wasStopped = waitingForSelection;
+        waitingForSelection = false;
+        return wasStopped;
+    }
+
     public void stop(final boolean playHere) {
+        connectionRequest = null;
+        reconnectItem = null;
+        disconnect(playHere);
+    }
+
+    private void disconnect(final boolean playHere) {
         returnToDevice(playHere);
         session.disconnect(true);
         player.onCastingChanged();
@@ -558,7 +702,10 @@ public final class CastPlayback implements FCastSession.Listener {
         }
         error = message;
         Toast.makeText(player.getContext(), message, Toast.LENGTH_LONG).show();
-        stop(false);
+        if (active) {
+            reconnectItem = selectedOccurrence();
+        }
+        disconnect(false);
     }
 
     public void close() {

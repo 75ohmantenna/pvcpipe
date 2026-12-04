@@ -46,6 +46,7 @@ class FCastSession(context: Context, private val listener: Listener) : AutoClose
     }
 
     private val appName = context.applicationContext.getString(R.string.app_name)
+    private val linkLocalRouteError = context.getString(R.string.fcast_link_local_route)
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "FCast session").apply { isDaemon = true }
@@ -67,6 +68,8 @@ class FCastSession(context: Context, private val listener: Listener) : AutoClose
     @Volatile private var currentVolume = 1.0
     val volume: Double
         get() = currentVolume
+    var volumeObserved: Boolean = false
+        private set
 
     @Volatile var speedSupported: Boolean = false
         private set
@@ -102,13 +105,16 @@ class FCastSession(context: Context, private val listener: Listener) : AutoClose
 
     /** Receiver links carry the identity fingerprint required by modern secure receivers. */
     fun connectUrl(url: String) = beginConnect("FCast") {
-        val info = requireNotNull(deviceInfoFromUrl(url.trim())) { "Invalid FCast receiver link" }
+        val info = requireNotNull(deviceInfoFromUrl(normalizeFCastReceiverLink(url))) {
+            "Invalid FCast receiver link"
+        }
         require(info.protocol == ProtocolType.F_CAST) { "This is not an FCast receiver link" }
         info
     }
 
     private fun beginConnect(name: String, deviceInfo: () -> DeviceInfo) = onMain {
         if (closed) return@onMain
+        val stopPrevious = playback.hasSource
         val token = ++generation
         cancelTimeout()
         deviceName = name
@@ -121,15 +127,20 @@ class FCastSession(context: Context, private val listener: Listener) : AutoClose
         timeout = deadline
         main.postDelayed(deadline, CONNECTION_TIMEOUT_MS)
         io.execute {
-            releaseActive(null, true)
+            releaseActive(null, stopPrevious)
             if (!isCurrent(token)) return@execute
             val attempt = Attempt(token)
             active = attempt
             try {
-                val info = deviceInfo()
-                require(info.protocol == ProtocolType.F_CAST && info.addresses.isNotEmpty() && info.port != 0.toUShort()) {
+                val receiverInfo = deviceInfo()
+                require(
+                    receiverInfo.protocol == ProtocolType.F_CAST &&
+                        receiverInfo.addresses.isNotEmpty() && receiverInfo.port != 0.toUShort()
+                ) {
                     "FCast receiver has no resolved address or port"
                 }
+                val info = receiverInfo.withMediaRoutes()
+                require(info.addresses.isNotEmpty()) { linkLocalRouteError }
                 if (!isCurrent(token)) {
                     releaseActive(token, false)
                     return@execute
@@ -229,6 +240,22 @@ class FCastSession(context: Context, private val listener: Listener) : AutoClose
         if (speed.isFinite() && speed > 0f) command { it.changeSpeed(speed.toDouble()) }
     }
 
+    fun stopPlayback() = onMain {
+        if (connectionState == 2 && playback.stopOwned()) {
+            val token = generation
+            // A switch may invalidate the UI generation before the queued Stop reaches
+            // the SDK. Stop the same attempt in IO order before its queued release.
+            io.execute {
+                val attempt = active?.takeIf { it.generation == token } ?: return@execute
+                try {
+                    attempt.device?.stopPlayback()
+                } catch (error: Exception) {
+                    post(attempt) { listener.onError(error.message ?: "FCast stop failed") }
+                }
+            }
+        }
+    }
+
     fun disconnect(stopPlayback: Boolean) = onMain {
         if (!closed) disconnectOnMain(stopPlayback)
     }
@@ -237,6 +264,7 @@ class FCastSession(context: Context, private val listener: Listener) : AutoClose
         if (closed) return@onMain
         closed = true
         val previous = generation++
+        val stopPrevious = playback.hasSource
         cancelTimeout()
         main.removeCallbacksAndMessages(null)
         connectionState = 0
@@ -244,12 +272,13 @@ class FCastSession(context: Context, private val listener: Listener) : AutoClose
         speedSupported = false
         volumeSupported = false
         resetPlayback()
-        io.execute { releaseActive(previous, true) }
+        io.execute { releaseActive(previous, stopPrevious) }
         io.shutdown()
     }
 
     private fun disconnectOnMain(stopPlayback: Boolean) {
         val previous = generation++
+        val stopPrevious = stopPlayback && playback.hasSource
         val wasConnected = connectionState != 0
         cancelTimeout()
         connectionState = 0
@@ -257,7 +286,7 @@ class FCastSession(context: Context, private val listener: Listener) : AutoClose
         speedSupported = false
         volumeSupported = false
         resetPlayback()
-        io.execute { releaseActive(previous, stopPlayback) }
+        io.execute { releaseActive(previous, stopPrevious) }
         if (wasConnected) listener.onConnectionChanged()
     }
 
@@ -297,6 +326,7 @@ class FCastSession(context: Context, private val listener: Listener) : AutoClose
                             val legacyCompletionWithoutEcho =
                                 device.supportsFeature(DeviceFeature.LOAD_PLAYLIST)
                             val address = state.localAddr.toInetAddress()
+                            require(!address.isLinkLocalIpv6()) { linkLocalRouteError }
                             post(attempt) {
                                 cancelTimeout()
                                 localAddress = address
@@ -329,6 +359,7 @@ class FCastSession(context: Context, private val listener: Listener) : AutoClose
         override fun volumeChanged(volume: Double) = post(attempt) {
             if (volume.isFinite()) {
                 currentVolume = volume.coerceIn(0.0, 1.0)
+                volumeObserved = true
                 listener.onVolumeChanged(currentVolume)
             }
         }
@@ -399,6 +430,7 @@ class FCastSession(context: Context, private val listener: Listener) : AutoClose
     private fun resetPlayback() {
         playback.reset()
         currentVolume = 1.0
+        volumeObserved = false
     }
 
     private fun cancelTimeout() {
@@ -462,6 +494,8 @@ internal class FCastPlaybackState(
     private var endedReported = false
     private var playedThisLoad = false
     private var revision = 0L
+    val hasSource: Boolean
+        get() = expectedSource != null
 
     fun load(source: Source, positionMs: Long, speed: Double, playWhenReady: Boolean) {
         revision++
@@ -545,6 +579,18 @@ internal class FCastPlaybackState(
     fun stopped() {
         // SDK v4 can relay a stop of the previous source before accepting our pending load.
         if (expectedSource != null && !pendingLoad) relinquish()
+    }
+
+    fun stopOwned(): Boolean {
+        if (!hasSource) return false
+        revision++
+        expectedSource = null
+        sourceAcknowledged = false
+        pendingLoad = false
+        hasObservedPosition = false
+        pauseOnLoad = false
+        receiverState = PlaybackState.IDLE
+        return true
     }
 
     fun setPlayWhenReady(ready: Boolean) {

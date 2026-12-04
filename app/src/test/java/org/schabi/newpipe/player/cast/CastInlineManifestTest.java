@@ -12,6 +12,7 @@ import android.content.Context;
 import org.junit.Test;
 import org.schabi.newpipe.extractor.MediaFormat;
 import org.schabi.newpipe.extractor.ServiceList;
+import org.schabi.newpipe.extractor.services.youtube.ItagItem;
 import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.DeliveryMethod;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
@@ -28,6 +29,56 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 public class CastInlineManifestTest {
+    @Test
+    public void indexedDashProfileDescribesTheWholePublishedReceiverManifest() throws Exception {
+        final String watchUrl = "https://www.youtube.com/watch?v=indexed";
+        final StreamInfo info = new StreamInfo(ServiceList.YouTube.getServiceId(),
+                watchUrl, watchUrl, StreamType.VIDEO_STREAM, "indexed", "indexed", 0);
+        info.setDuration(38);
+        final VideoStream video = new VideoStream.Builder().setId("video")
+                .setContent("https://cdn.example/video", true)
+                .setMediaFormat(MediaFormat.MPEG_4)
+                .setDeliveryMethod(DeliveryMethod.PROGRESSIVE_HTTP)
+                .setResolution("720p").setIsVideoOnly(true)
+                .setItagItem(indexedTrack(136, "avc1.64001f")).build();
+
+        for (final boolean mp4Audio : new boolean[]{true, false}) {
+            final AudioStream audio = new AudioStream.Builder().setId("audio")
+                    .setContent("https://cdn.example/audio-" + (mp4Audio ? "mp4" : "webm"), true)
+                    .setMediaFormat(mp4Audio ? MediaFormat.M4A : MediaFormat.WEBMA_OPUS)
+                    .setDeliveryMethod(DeliveryMethod.PROGRESSIVE_HTTP).setAverageBitrate(128)
+                    .setItagItem(indexedTrack(mp4Audio ? 140 : 251,
+                            mp4Audio ? "mp4a.40.2" : "opus"))
+                    .build();
+            final StreamInfoTag tag = StreamInfoTag.of(info, List.of(video), 0, List.of(audio), 0);
+            final Context context = mock(Context.class);
+            when(context.getApplicationContext()).thenReturn(context);
+            try (CastMediaServer server = new CastMediaServer(InetAddress.getLoopbackAddress());
+                 CastMediaResolver resolver = new CastMediaResolver(context)) {
+                final CastMedia media = resolver.resolve(info, tag, server);
+                final String manifest = body(request(media.url(), "GET"));
+                final String profile = mp4Audio ? "isoff-on-demand" : "full";
+                assertTrue(manifest.contains("profiles=\"urn:mpeg:dash:profile:"
+                        + profile + ":2011\""));
+                assertEquals(2, manifest.split("indexRange=\"800-899\"", -1).length - 1);
+            }
+        }
+    }
+
+    private static ItagItem indexedTrack(final int id, final String codec) throws Exception {
+        final ItagItem track = ItagItem.getItag(id);
+        track.setCodec(codec);
+        track.setBitrate(128000);
+        track.setAudioChannels(2);
+        track.setWidth(1280);
+        track.setHeight(720);
+        track.setInitStart(0);
+        track.setInitEnd(799);
+        track.setIndexStart(800);
+        track.setIndexEnd(899);
+        return track;
+    }
+
     @Test
     public void youtubeOnDemandManifestUsesTheExistingReceiverRelay() throws Exception {
         final String upstream = "https://manifest.googlevideo.com/only.m3u8?sig=a%2fb";

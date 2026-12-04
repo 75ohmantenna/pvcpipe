@@ -14,6 +14,14 @@ class FCastDevice internal constructor(info: DeviceInfo) {
     val port: Int = info.port.toInt()
 }
 
+internal fun DeviceInfo.withMediaRoutes(): DeviceInfo = copy(
+    // The SDK races the entire list. A scoped IPv6 address can win the control
+    // connection, but a sender interface identifier cannot scope the receiver's HTTP route.
+    addresses = addresses.filterNot { it.toInetAddress().isLinkLocalIpv6() }
+)
+
+internal fun InetAddress.isLinkLocalIpv6() = this is Inet6Address && isLinkLocalAddress
+
 internal fun InetAddress.toFCastAddress(): IpAddr {
     val bytes = address
     return when (this) {
@@ -51,4 +59,15 @@ internal fun IpAddr.toInetAddress(): InetAddress = when (this) {
         ),
         scopeId.toInt()
     )
+}
+
+private const val RECEIVER_LINK_PREFIX = "fcast://r/"
+
+/** The pinned sender SDK accepts padded Base64. FCast links allow omitted padding. */
+internal fun normalizeFCastReceiverLink(value: String): String {
+    val link = value.trim()
+    if (!link.startsWith(RECEIVER_LINK_PREFIX)) return link
+
+    val payload = link.removePrefix(RECEIVER_LINK_PREFIX)
+    return RECEIVER_LINK_PREFIX + payload.padEnd((payload.length + 3) / 4 * 4, '=')
 }

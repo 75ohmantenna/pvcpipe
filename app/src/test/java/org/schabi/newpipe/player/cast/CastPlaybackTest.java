@@ -8,6 +8,7 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyFloat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -35,6 +36,7 @@ import org.schabi.newpipe.player.Player;
 import org.schabi.newpipe.player.event.PlayerListeners;
 import org.schabi.newpipe.player.mediaitem.MediaItemTag;
 import org.schabi.newpipe.player.mediaitem.PlaceholderTag;
+import org.schabi.newpipe.player.playqueue.PlayQueue;
 import org.schabi.newpipe.player.playqueue.PlayQueueItem;
 import org.schabi.newpipe.player.playqueue.SinglePlayQueue;
 
@@ -51,6 +53,93 @@ import io.reactivex.rxjava3.plugins.RxJavaPlugins;
 
 @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public class CastPlaybackTest extends CastPlaybackTestFixture {
+
+    @Test
+    public void volumeAndMuteRequireReceiverVolumeSupport() {
+        final FCastSession session = playback.getSession();
+        when(session.getVolumeSupported()).thenReturn(false);
+        playback.onPlaybackChanged(2, 12_000, 90_000, 1);
+
+        playback.setVolume(0.25);
+        playback.toggleMute();
+
+        verify(session, never()).setVolume(anyDouble());
+        when(session.getVolumeSupported()).thenReturn(true);
+        when(session.getVolume()).thenReturn(0.5);
+
+        playback.setVolume(0.25);
+        playback.toggleMute();
+
+        verify(session).setVolume(0.25);
+        verify(session).setVolume(0);
+    }
+
+    @Test
+    public void bothSurfacesUseTheSameOwnedClockAndInvalidateAnEarlierDrag() {
+        final PlayQueue queue = mock(PlayQueue.class);
+        final PlayQueueItem first = player.getCurrentItem();
+        final PlayQueueItem second = mock(PlayQueueItem.class);
+        final String url = "https://example.invalid/video";
+        when(first.getUrl()).thenReturn(url);
+        when(second.getUrl()).thenReturn(url);
+        when(player.getPlayQueue()).thenReturn(queue);
+        when(queue.getItem()).thenReturn(first, first, second);
+        when(queue.size()).thenReturn(2);
+        playback.onPlaybackChanged(1, 12_000, 90_000, 1);
+
+        final CastState video = playback.snapshot();
+        final CastState dialog = playback.snapshot();
+        assertEquals(video, dialog);
+        assertTrue(dialog.canSeek());
+        assertTrue(dialog.next());
+        assertFalse(dialog.previous());
+
+        final CastState pending = playback.snapshot();
+        assertFalse(dialog.hasSameOwner(pending));
+        assertEquals(-1, pending.position());
+        assertFalse(pending.canSeek());
+    }
+
+    @Test
+    public void userStopKeepsReceiverAndRejectsLatePlaybackUntilSelection() {
+        final FCastSession session = playback.getSession();
+        assertTrue(playback.stopPlayback());
+        playback.onSourceChanged();
+        playback.onEnded();
+        assertFalse(playback.isActive());
+        assertEquals(-1, playback.snapshot().position());
+        verify(session).stopPlayback();
+        verify(session, never()).disconnect(anyBoolean());
+        verify(player, never()).onCastingEnded();
+        assertTrue(playback.acceptSelectionAfterStop());
+        assertFalse(playback.acceptSelectionAfterStop());
+    }
+
+    @Test
+    public void speedHoldRestoresPausedIntentAndDoesNotReachTheNextReceiver() {
+        final FCastSession session = playback.getSession();
+        when(session.getSpeedSupported()).thenReturn(true);
+        playback.onPlaybackChanged(2, 12_000, 90_000, 1.25);
+        final int hold = playback.beginSpeedHold(2f);
+        assertTrue(hold != 0);
+        assertTrue(playback.getPlayWhenReady());
+        assertEquals(2f, playback.getSpeed(), 0f);
+
+        playback.endSpeedHold(hold);
+        assertFalse(playback.getPlayWhenReady());
+        assertEquals(1.25f, playback.getSpeed(), 0f);
+        verify(session).setSpeed(1.25f);
+        verify(session).pause();
+
+        final int interrupted = playback.beginSpeedHold(2f);
+        playback.connect("192.0.2.10", 46899);
+        clearInvocations(session);
+        playback.endSpeedHold(interrupted);
+        assertFalse(playback.getPlayWhenReady());
+        assertEquals(1.25f, playback.getSpeed(), 0f);
+        verify(session, never()).setSpeed(anyFloat());
+        verify(session, never()).pause();
+    }
 
     @Test
     public void remoteClockFollowsSpeedStopsWhilePausedAndClampsAtEnd() {

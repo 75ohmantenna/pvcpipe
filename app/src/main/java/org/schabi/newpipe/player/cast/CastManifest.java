@@ -26,8 +26,12 @@ import javax.xml.transform.stream.StreamResult;
 final class CastManifest {
     static final String DASH = "application/dash+xml";
     static final String HLS = "application/vnd.apple.mpegurl";
+    private static final String FULL_DASH_PROFILE = "urn:mpeg:dash:profile:full:2011";
+    private static final String ISOFF_ON_DEMAND_PROFILE =
+            "urn:mpeg:dash:profile:isoff-on-demand:2011";
     private static final int MAX_XML_DEPTH = 64;
     private static final Pattern HLS_URI = Pattern.compile("URI=\"([^\"]+)\"");
+    private static final Pattern CLOSED_BYTE_RANGE = Pattern.compile("([0-9]{1,18})-([0-9]{1,18})");
     private static final String[] URL_ATTRIBUTES =
             {"media", "initialization", "sourceURL", "index"};
 
@@ -75,6 +79,53 @@ final class CastManifest {
         final Document document = parse(text);
         rewriteDash(document.getDocumentElement(), base, null, urls);
         return serialize(document);
+    }
+
+    static String indexedOnDemandDash(final String manifest) throws Exception {
+        final Document document = parse(manifest);
+        final Element root = document.getDocumentElement();
+        final List<Element> periods = children(root, "Period");
+        if (!FULL_DASH_PROFILE.equals(root.getAttribute("profiles"))
+                || !"static".equals(root.getAttribute("type")) || periods.size() != 1) {
+            return manifest;
+        }
+        final List<Element> adaptations = children(periods.get(0), "AdaptationSet");
+        if (adaptations.isEmpty()) {
+            return manifest;
+        }
+        for (final Element adaptation : adaptations) {
+            final List<Element> representations = children(adaptation, "Representation");
+            if (representations.isEmpty() || !representations.stream()
+                    .allMatch(track -> isIndexedMp4(track, adaptation.getAttribute("mimeType")))) {
+                return manifest;
+            }
+        }
+        // GStreamer's DASH demuxer uses this profile to seek through the SIDX byte indexes.
+        root.setAttribute("profiles", ISOFF_ON_DEMAND_PROFILE);
+        return serialize(document);
+    }
+
+    private static boolean isIndexedMp4(final Element track, final String inheritedMime) {
+        final String mime = track.hasAttribute("mimeType") ? track.getAttribute("mimeType")
+                : inheritedMime;
+        final List<Element> bases = children(track, "BaseURL");
+        final List<Element> segments = children(track, "SegmentBase");
+        if (!("video/mp4".equals(mime) || "audio/mp4".equals(mime))
+                || bases.size() != 1 || bases.get(0).getTextContent().isBlank()
+                || segments.size() != 1) {
+            return false;
+        }
+        final Element segment = segments.get(0);
+        final List<Element> initialization = children(segment, "Initialization");
+        if (initialization.size() != 1 || initialization.get(0).hasAttribute("sourceURL")
+                || !children(segment, "RepresentationIndex").isEmpty()) {
+            return false;
+        }
+        final Matcher init = CLOSED_BYTE_RANGE.matcher(initialization.get(0).getAttribute("range"));
+        final Matcher index = CLOSED_BYTE_RANGE.matcher(segment.getAttribute("indexRange"));
+        return init.matches() && index.matches() && Long.parseLong(init.group(1)) == 0
+                && Long.parseLong(init.group(2)) < Long.parseLong(index.group(1))
+                && Long.parseLong(index.group(1)) < Long.parseLong(index.group(2));
     }
 
     // Merge extractor-generated single-period tracks, retaining timing/index metadata verbatim.

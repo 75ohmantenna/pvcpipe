@@ -9,6 +9,20 @@ import org.junit.Test
 
 class FCastObservedPositionTest {
     @Test
+    fun `late receiver samples cannot revive a sender stop`() {
+        val fixture = Fixture()
+        fixture.load()
+        fixture.state.timeChanged(43.0)
+        assertTrue(fixture.state.stopOwned())
+        fixture.state.sourceChanged(fixture.first)
+        fixture.state.playbackStateChanged(PlaybackState.PLAYING)
+        fixture.state.timeChanged(44.0)
+        fixture.state.stopped()
+        assertFalse(fixture.state.hasObservedPosition)
+        assertFalse(fixture.state.stopOwned())
+    }
+
+    @Test
     fun `v2 and no echo v3 and v4 accept receiver time without source acknowledgement`() {
         for (version in 2..4) {
             val fixture = Fixture(version)

@@ -217,8 +217,10 @@ public final class CastMediaResolver implements Closeable {
     }
 
     private CastMedia localManifest(final CastMediaServer mediaServer, final String manifest,
-                                    final String mime) throws IOException {
-        return new CastMedia(mime, mediaServer.content(manifest, mime), null, Map.of());
+                                    final String mime) throws Exception {
+        final String content = CastManifest.DASH.equals(mime)
+                ? CastManifest.indexedOnDemandDash(manifest) : manifest;
+        return new CastMedia(mime, mediaServer.content(content, mime), null, Map.of());
     }
 
     private static long contentLength(final Stream stream) {
